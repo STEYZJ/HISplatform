@@ -41,6 +41,7 @@ from ..models import (
     RunParam,
     RunSummary,
     RunTag,
+    User,
     encode_value,
 )
 from .adapters import load_adapter_files, parse_log_result, parse_result
@@ -616,6 +617,7 @@ def import_records(
         return report
 
     settings = get_settings()
+    owner = session.scalar(select(User).where(User.role == "admin").order_by(User.id))
     for index, record in enumerate(records, start=1):
         try:
             model = session.get(ModelRegistry, record.model_id) if record.model_id else None
@@ -636,6 +638,7 @@ def import_records(
                 seed=record.seed,
                 device="历史",
                 stage="历史导入",
+                owner_id=owner.id if owner else None,
                 notes=f"[history:{record.history_key}] 导入自历史结果：{record.relative}",
                 best_epoch=record.best_epoch,
                 duration_sec=_num(record.payload.get("train_seconds")) or None,

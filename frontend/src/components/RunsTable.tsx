@@ -1,14 +1,15 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { RiArrowDownLine, RiArrowUpDownLine, RiArrowUpLine } from "@remixicon/react";
 import type { RunSummary } from "@/types";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { StatusChip } from "./ui";
 import { Tag } from "./Tag";
+import { ColumnPicker } from "./ColumnPicker";
 import { formatDateTime, formatDuration, formatMetric } from "@/lib/format";
 
 export type RunsSortKey =
-  | "name" | "model" | "owner" | "status"
+  | "name" | "model" | "dataset" | "owner" | "status"
   | "oa" | "aa" | "kappa"
   | "seed" | "stage" | "duration" | "created_at";
 
@@ -17,10 +18,54 @@ export interface RunsSort {
   dir: "asc" | "desc";
 }
 
+type ColumnKey =
+  | "model" | "dataset" | "owner" | "status"
+  | "oa" | "aa" | "kappa"
+  | "seed" | "stage" | "tags" | "notes" | "duration" | "created_at";
+
+interface ColumnDef {
+  key: ColumnKey;
+  label: string;
+  sort?: RunsSortKey;
+  align?: "left" | "right";
+  compact?: boolean;
+}
+
+const COLUMNS: ColumnDef[] = [
+  { key: "model", label: "模型", sort: "model", compact: true },
+  { key: "dataset", label: "数据集", sort: "dataset", compact: true },
+  { key: "owner", label: "用户", sort: "owner" },
+  { key: "status", label: "状态", sort: "status", compact: true },
+  { key: "oa", label: "OA", sort: "oa", align: "right", compact: true },
+  { key: "aa", label: "AA", sort: "aa", align: "right" },
+  { key: "kappa", label: "Kappa", sort: "kappa", align: "right" },
+  { key: "seed", label: "种子", sort: "seed", compact: true },
+  { key: "stage", label: "阶段", sort: "stage" },
+  { key: "tags", label: "标签" },
+  { key: "notes", label: "备注" },
+  { key: "duration", label: "耗时", sort: "duration", align: "right" },
+  { key: "created_at", label: "创建", sort: "created_at", align: "right" },
+];
+
 const DESC_FIRST: RunsSortKey[] = ["oa", "aa", "kappa", "seed", "duration", "created_at"];
+const STORAGE_KEY = "hsi:run-columns";
 
 export function defaultSortDirection(key: RunsSortKey): "asc" | "desc" {
   return DESC_FIRST.includes(key) ? "desc" : "asc";
+}
+
+function defaultVisible(): Record<ColumnKey, boolean> {
+  return Object.fromEntries(COLUMNS.map((column) => [column.key, true])) as Record<ColumnKey, boolean>;
+}
+
+function loadVisible(): Record<ColumnKey, boolean> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) return { ...defaultVisible(), ...JSON.parse(raw) };
+  } catch {
+    // ignore invalid local state
+  }
+  return defaultVisible();
 }
 
 function SortHeader({
@@ -50,6 +95,52 @@ function SortHeader({
   );
 }
 
+function cellClass(column: ColumnDef) {
+  return column.align === "right" ? "text-right" : undefined;
+}
+
+function renderCell(run: RunSummary, key: ColumnKey) {
+  switch (key) {
+    case "model":
+      return <span className="text-body-regular text-text-secondary">{run.model?.name || "—"}</span>;
+    case "dataset":
+      return (
+        <>
+          <div className="text-body-regular text-text-secondary">{run.dataset?.name || "—"}</div>
+          <div className="text-caption-2-regular text-text-tertiary">v{run.dataset?.version ?? "?"}</div>
+        </>
+      );
+    case "owner":
+      return <span className="text-caption-1-medium text-text-secondary">{run.owner?.username ? `@${run.owner.username}` : "—"}</span>;
+    case "status":
+      return <StatusChip status={run.status} />;
+    case "oa":
+      return <span className="font-mono text-body-regular tabular-nums text-text-primary">{formatMetric(run.metrics?.oa)}</span>;
+    case "aa":
+      return <span className="font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.aa)}</span>;
+    case "kappa":
+      return <span className="font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.kappa)}</span>;
+    case "seed":
+      return <span className="font-mono text-caption-1-medium text-text-secondary">{run.seed}</span>;
+    case "stage":
+      return <span className="text-caption-1-medium text-text-secondary">{run.stage || "—"}</span>;
+    case "tags":
+      return run.tags.length ? (
+        <span className="flex flex-wrap gap-1">
+          {run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}
+        </span>
+      ) : <span className="text-text-tertiary">—</span>;
+    case "notes":
+      return <span className="block max-w-[220px] truncate text-caption-1-medium text-text-tertiary" title={run.notes}>{run.notes || "—"}</span>;
+    case "duration":
+      return <span className="text-caption-1-medium text-text-tertiary">{formatDuration(run.duration_sec)}</span>;
+    case "created_at":
+      return <span className="whitespace-nowrap text-caption-1-medium text-text-tertiary">{formatDateTime(run.created_at)}</span>;
+    default:
+      return null;
+  }
+}
+
 export function RunsTable({
   runs,
   compact = false,
@@ -61,62 +152,64 @@ export function RunsTable({
   sort?: RunsSort;
   onSortChange?: (key: RunsSortKey) => void;
 }) {
+  const [visible, setVisible] = useState<Record<ColumnKey, boolean>>(loadVisible);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(visible));
+    } catch {
+      // ignore storage failures
+    }
+  }, [visible]);
+
+  const shownColumns = compact ? COLUMNS.filter((column) => column.compact) : COLUMNS.filter((column) => visible[column.key]);
   const header = (id: RunsSortKey, label: ReactNode, align: "left" | "right" = "left") => (
     onSortChange
       ? <SortHeader id={id} label={label} sort={sort} onSortChange={onSortChange} align={align} />
       : label
   );
+
   return (
-    <Table aria-label="实验列表" size={compact ? "md" : "sm"} containerClassName="w-full">
-      <TableHeader>
-        <TableColumn isRowHeader>{header("name", "实验")}</TableColumn>
-        <TableColumn>{header("model", "模型 / 数据集")}</TableColumn>
-        {!compact && <TableColumn>{header("owner", "用户")}</TableColumn>}
-        <TableColumn>{header("status", "状态")}</TableColumn>
-        <TableColumn className="text-right">{header("oa", "OA", "right")}</TableColumn>
-        {!compact && <TableColumn className="text-right">{header("aa", "AA", "right")}</TableColumn>}
-        {!compact && <TableColumn className="text-right">{header("kappa", "Kappa", "right")}</TableColumn>}
-        <TableColumn>{header("seed", "种子")}</TableColumn>
-        {!compact && <TableColumn>{header("stage", "阶段 / 标签 / 备注")}</TableColumn>}
-        {!compact && <TableColumn className="text-right">{header("duration", "耗时", "right")}</TableColumn>}
-        {!compact && <TableColumn className="text-right">{header("created_at", "创建", "right")}</TableColumn>}
-      </TableHeader>
-      <TableBody>
-        {runs.map((run) => (
-          <TableRow key={run.id} id={String(run.id)}>
-            <TableCell>
-              <Link to={`/runs/${run.id}`} className="flex min-w-0 flex-col">
-                <span className="truncate text-body-medium text-text-primary hover:text-accent-400">
-                  <span className="me-1.5 font-mono text-caption-1-medium text-text-tertiary">#{run.id}</span>
-                  {run.name}
-                </span>
-                <span className="text-caption-2-regular text-text-tertiary">{run.tmux_session ? `${run.device} · tmux ${run.tmux_session}` : run.device}</span>
-              </Link>
-            </TableCell>
-            <TableCell>
-              <div className="text-body-regular text-text-secondary">{run.model?.name || "—"}</div>
-              <div className="text-caption-2-regular text-text-tertiary">
-                {run.dataset?.slug || "—"}{run.dataset?.version ? ` v${run.dataset.version}` : ""}
-              </div>
-            </TableCell>
-            {!compact && <TableCell className="text-caption-1-medium text-text-secondary">{run.owner?.display_name || "—"}</TableCell>}
-            <TableCell><StatusChip status={run.status} /></TableCell>
-            <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-primary">{formatMetric(run.metrics?.oa)}</TableCell>
-            {!compact && <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.aa)}</TableCell>}
-            {!compact && <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.kappa)}</TableCell>}
-            <TableCell className="font-mono text-caption-1-medium text-text-secondary">{run.seed}</TableCell>
-            {!compact && (
-              <TableCell className="max-w-[200px]">
-                <div className="truncate text-caption-1-medium text-text-secondary" title={run.stage || "—"}>{run.stage || "—"}</div>
-                {run.tags.length > 0 && <div className="flex flex-wrap gap-1">{run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}</div>}
-                {run.notes && <div className="truncate text-caption-2-regular text-text-tertiary" title={run.notes}>{run.notes}</div>}
+    <div className="flex flex-col gap-2">
+      {!compact && (
+        <div className="flex justify-end">
+          <ColumnPicker
+            options={COLUMNS.map(({ key, label }) => ({ key, label }))}
+            visible={visible}
+            onChange={setVisible}
+          />
+        </div>
+      )}
+      <Table aria-label="实验列表" size={compact ? "md" : "sm"} containerClassName="w-full">
+        <TableHeader>
+          <TableColumn isRowHeader>{header("name", "实验")}</TableColumn>
+          {shownColumns.map((column) => (
+            <TableColumn key={column.key} className={column.align === "right" ? "text-right" : undefined}>
+              {column.sort ? header(column.sort, column.label, column.align) : column.label}
+            </TableColumn>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {runs.map((run) => (
+            <TableRow key={run.id} id={String(run.id)}>
+              <TableCell>
+                <Link to={`/runs/${run.id}`} className="flex min-w-0 flex-col">
+                  <span className="truncate text-body-medium text-text-primary hover:text-accent-400">
+                    <span className="me-1.5 font-mono text-caption-1-medium text-text-tertiary">#{run.id}</span>
+                    {run.name}
+                  </span>
+                  <span className="text-caption-2-regular text-text-tertiary">{run.tmux_session ? `${run.device} · tmux ${run.tmux_session}` : run.device}</span>
+                </Link>
               </TableCell>
-            )}
-            {!compact && <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDuration(run.duration_sec)}</TableCell>}
-            {!compact && <TableCell className="whitespace-nowrap text-right text-caption-1-medium text-text-tertiary">{formatDateTime(run.created_at)}</TableCell>}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+              {shownColumns.map((column) => (
+                <TableCell key={column.key} className={cellClass(column)}>
+                  {renderCell(run, column.key)}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
