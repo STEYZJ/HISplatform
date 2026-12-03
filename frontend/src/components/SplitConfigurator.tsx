@@ -7,6 +7,14 @@ import type { DatasetVersion } from "@/types";
 export type SplitMode = "auto" | "existing" | "ratio" | "fixed" | "manual";
 type Counts = { train: string; val: string; test: string };
 
+const MODE_HINTS: Record<SplitMode, string> = {
+  auto: "按数据集的默认协议自动创建划分",
+  existing: "使用已经保存的划分",
+  ratio: "按每个类别的样本比例划分",
+  fixed: "每个类别取固定数量的训练和验证样本",
+  manual: "逐类填写训练、验证、测试数量",
+};
+
 export interface SplitSelection {
   mode: SplitMode;
   splitId: string;
@@ -124,23 +132,30 @@ export function SplitConfigurator({
 
   return (
     <div className="flex flex-col gap-4">
-      <Select
-        label="划分方式"
-        selectedKey={selection.mode}
-        onSelectionChange={(key) => changeMode(String(key) as SplitMode)}
-      >
-        <SelectItem id="auto">自动默认</SelectItem>
-        {!multiple && <SelectItem id="existing">已有划分</SelectItem>}
-        <SelectItem id="ratio">百分比</SelectItem>
-        <SelectItem id="fixed">每类固定数量</SelectItem>
-        {!multiple && <SelectItem id="manual">手动每类</SelectItem>}
-      </Select>
-
-      {!multiple && selection.mode === "existing" && (
-        <Select label="已有划分" selectedKey={selection.splitId || (version.splits[0] ? String(version.splits[0].id) : "")} onSelectionChange={(key) => update({ splitId: String(key) })}>
-          {version.splits.map((split) => <SelectItem key={split.id} id={String(split.id)}>{split.name}</SelectItem>)}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Select
+          label="划分方式"
+          selectedKey={selection.mode}
+          onSelectionChange={(key) => changeMode(String(key) as SplitMode)}
+        >
+          <SelectItem id="auto">自动默认</SelectItem>
+          {!multiple && <SelectItem id="existing">已有划分</SelectItem>}
+          <SelectItem id="ratio">百分比</SelectItem>
+          <SelectItem id="fixed">每类固定数量</SelectItem>
+          {!multiple && <SelectItem id="manual">手动每类</SelectItem>}
         </Select>
-      )}
+        {!multiple && selection.mode === "existing" ? (
+          <Select label="已有划分" selectedKey={selection.splitId || (version.splits[0] ? String(version.splits[0].id) : "")} onSelectionChange={(key) => update({ splitId: String(key) })}>
+            {version.splits.map((split) => <SelectItem key={split.id} id={String(split.id)}>{split.name}</SelectItem>)}
+          </Select>
+        ) : (
+          <div className="flex h-[60px] items-end">
+            <p className="flex h-9 w-full items-center rounded-2lg bg-background-primary-default px-3 text-caption-1-medium text-text-tertiary">
+              {MODE_HINTS[selection.mode]}
+            </p>
+          </div>
+        )}
+      </div>
 
       {selection.mode === "ratio" && (
         <div className="grid gap-3 sm:grid-cols-3">
