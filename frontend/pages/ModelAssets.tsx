@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { RiArrowDownSLine, RiArrowUpSLine, RiSearchLine, RiSparkling2Line } from "@remixicon/react";
+import { RiArrowDownSLine, RiArrowUpSLine, RiSparkling2Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -11,6 +11,7 @@ import { Chip } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { AssetTable } from "@/src/components/AssetTable";
+import { EMPTY_MODEL_ASSET_FILTERS, ModelAssetFilterBar, modelAssetFilterParams, type ModelAssetFilterState } from "@/src/components/ModelAssetFilterBar";
 import { EmptyState, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
 import type { ModelAsset, ModelAssetGroup } from "@/types";
@@ -18,11 +19,12 @@ import type { ModelAsset, ModelAssetGroup } from "@/types";
 const PAGE_SIZE = 50;
 const RECORD_PAGE_SIZE = 25;
 
-function RecordTable({ baseModel, onRename, canManage }: { baseModel: string; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
+function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: string; filters: ModelAssetFilterState; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
   const [page, setPage] = useState(0);
+  const params = modelAssetFilterParams(filters);
   const { data, isLoading } = useQuery({
-    queryKey: ["model-assets", "records", baseModel, page],
-    queryFn: () => api.modelAssets({ base_model: baseModel, limit: RECORD_PAGE_SIZE, offset: page * RECORD_PAGE_SIZE }),
+    queryKey: ["model-assets", "records", baseModel, filters, page],
+    queryFn: () => api.modelAssets({ ...params, base_model: filters.baseModel || baseModel, limit: RECORD_PAGE_SIZE, offset: page * RECORD_PAGE_SIZE }),
   });
   const assets = data?.items || [];
   const total = data?.total ?? 0;
@@ -46,7 +48,7 @@ function RecordTable({ baseModel, onRename, canManage }: { baseModel: string; on
   );
 }
 
-function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
+function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAssetGroup; filters: ModelAssetFilterState; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Surface className="overflow-hidden p-0">
@@ -105,7 +107,7 @@ function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; on
               ))}
             </div>
           </div>
-          <RecordTable baseModel={group.base_model} onRename={onRename} canManage={canManage} />
+          <RecordTable baseModel={group.base_model} filters={filters} onRename={onRename} canManage={canManage} />
         </div>
       )}
     </Surface>
@@ -116,33 +118,28 @@ export default function ModelAssetsPage() {
   const queryClient = useQueryClient();
   const { canEdit } = useAuth();
   const [view, setView] = useState<"groups" | "all">("groups");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<ModelAssetFilterState>({ ...EMPTY_MODEL_ASSET_FILTERS });
   const [page, setPage] = useState(0);
   const [renameTarget, setRenameTarget] = useState<ModelAsset | null>(null);
   const [name, setName] = useState("");
 
-  const groupsQuery = useQuery({ queryKey: ["model-asset-groups"], queryFn: api.modelAssetGroups });
+  const filterParams = modelAssetFilterParams(filters);
+  const groupsQuery = useQuery({
+    queryKey: ["model-asset-groups", filters],
+    queryFn: () => api.modelAssetGroups(filterParams),
+  });
   const flatQuery = useQuery({
-    queryKey: ["model-assets", query, page],
-    queryFn: () => api.modelAssets({ q: query || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+    queryKey: ["model-assets", "flat", filters, page],
+    queryFn: () => api.modelAssets({ ...filterParams, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
     enabled: view === "all",
   });
 
-  const groups = (groupsQuery.data?.items || []).filter((group) => {
-    const target = query.trim().toLowerCase();
-    if (!target) return true;
-    return [
-      group.model.name,
-      group.model.slug,
-      group.model.family,
-      ...group.variants.flatMap((variant) => [variant.name, variant.slug, variant.variant_label, variant.source_path]),
-      ...group.datasets.map((item) => item.name),
-    ].some((value) => value.toLowerCase().includes(target));
-  });
+  const groups = groupsQuery.data?.items || [];
   const assets = flatQuery.data?.items || [];
   const total = flatQuery.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const recordTotal = groups.reduce((sum, group) => sum + group.asset_count, 0);
+  const groupRecordTotal = groups.reduce((sum, group) => sum + group.asset_count, 0);
+  const recordTotal = view === "all" ? total : groupRecordTotal;
 
   const rename = async () => {
     if (!renameTarget || !name.trim()) return;
@@ -159,19 +156,12 @@ export default function ModelAssetsPage() {
 
   return (
     <AppFrame title="模型资产" eyebrow="模型资产" actions={canEdit ? <Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link> : undefined}>
-      <Surface className="flex flex-wrap items-end gap-3">
-        <Input
-          aria-label="搜索实验记录"
-          placeholder="搜索模型、数据集或备注"
-          className="min-w-[260px] flex-1"
-          value={query}
-          onChange={(value) => { setQuery(value); setPage(0); }}
-          leadingIcon={RiSearchLine}
-        />
-        <span className="ms-auto text-body-regular text-text-tertiary">
-          <span className="font-mono text-text-primary">{groups.length}</span> 个模型 ·{" "}
-          <span className="font-mono text-text-primary">{recordTotal}</span> 条实验记录
-        </span>
+      <Surface className="flex flex-col gap-3">
+        <ModelAssetFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
+        <div className="flex justify-end text-body-regular text-text-tertiary">
+          <span className="font-mono text-text-primary">{groups.length}</span>&nbsp;个模型 ·&nbsp;
+          <span className="font-mono text-text-primary">{recordTotal}</span>&nbsp;条实验记录
+        </div>
       </Surface>
 
       <Tabs selectedKey={view} onSelectionChange={(key) => setView(key as "groups" | "all")}>
@@ -183,7 +173,7 @@ export default function ModelAssetsPage() {
           {groupsQuery.isLoading ? (
             <Surface><div className="py-16 text-center text-text-tertiary">加载模型分组…</div></Surface>
           ) : groups.length ? (
-            groups.map((group) => <ModelGroup key={group.model.id} group={group} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />)
+            groups.map((group) => <ModelGroup key={group.model.id} group={group} filters={filters} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />)
           ) : (
             <Surface><EmptyState icon={<RiSparkling2Line className="size-6" />} title="没有匹配的模型" description="换个关键词，或先完成一次训练。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} /></Surface>
           )}

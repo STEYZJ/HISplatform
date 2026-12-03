@@ -319,7 +319,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、RGB/GT 预览、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）、搜索、同步注册表、环境自检（doctor） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
-| 模型资产 | `/model-assets` | 按基模型分组；展开查看代码变体和实验记录（数据集/种子/参数），重命名、下载 checkpoint、回到实验 |
+| 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、阶段、日期和关键词筛选；展开查看代码变体和实验记录（数据集/种子/参数），重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；搜索覆盖名称、模型、数据集、阶段、标签和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；表格展示阶段/标签/备注 |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
@@ -420,7 +420,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - 每个 `completed` 的训练 run 自动生成一个 `model_assets` 记录，绑定 best checkpoint（无 checkpoint 的模型允许为空）。
 - 资产名称可编辑，run、checkpoint、指标和 split 指纹保持不变；同一 run 只允许一个资产。
 - 有资产关联的 run 不能直接删除，需先删除资产；资产删除不会删除训练记录或权重文件。
-- 页面：`/model-assets`，默认按基模型分组；展开后先列出代码变体，再列出实验记录（数据集/种子/参数）。接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`base_model`、`dataset_id`、`q` 过滤。
+- 页面：`/model-assets`，默认按基模型分组；展开后先列出代码变体，再列出实验记录（数据集/种子/参数）。页面支持按基模型、数据集、阶段、日期和关键词筛选。接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`base_model`、`dataset_id`、`stage`、`date_from`、`date_to`、`q` 过滤。
 
 ### 容器化外部模型
 

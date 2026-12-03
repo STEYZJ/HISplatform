@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { RiDownload2Line, RiEditLine, RiStackLine } from "@remixicon/react";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { Button } from "@/components/base/buttons/button";
-import { formatDate, formatMetric, metricTone } from "@/lib/format";
+import { formatDateTime, formatMetric, metricTone } from "@/lib/format";
 import type { ModelAsset } from "@/types";
 
 const PARAM_PRIORITY = [
@@ -71,7 +71,7 @@ export function AssetTable({
             <TableCell className="max-w-[200px] text-caption-1-medium text-text-tertiary">
               <span className="block truncate" title={formatParams(asset.params)}>{formatParams(asset.params)}</span>
             </TableCell>
-            <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDate(asset.created_at)}</TableCell>
+            <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDateTime(asset.created_at)}</TableCell>
             <TableCell>
               <div className="flex items-center gap-1">
                 {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}

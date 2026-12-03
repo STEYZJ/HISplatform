@@ -333,7 +333,7 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - Each completed training run creates one `model_assets` row bound to the best checkpoint (nullable for models without weights).
 - Asset names are editable; run, checkpoint, metrics and split fingerprint stay unchanged. One run has at most one asset.
 - A run with an asset cannot be deleted until the asset is deleted. Deleting an asset does not delete the run or checkpoint file.
-- UI: `/model-assets`, grouped by base model with expandable code variants and experiment records (dataset/seed/parameters); API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets` with `model_id`, `base_model`, `dataset_id`, and `q` filters.
+- UI: `/model-assets`, grouped by base model, filterable by base model, dataset, stage, date and keyword, with expandable code variants and experiment records (dataset/seed/parameters); API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets` with `model_id`, `base_model`, `dataset_id`, `stage`, `date_from`, `date_to`, and `q` filters.
 
 ### Containerized external models
 
