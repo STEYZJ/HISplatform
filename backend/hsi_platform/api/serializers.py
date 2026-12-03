@@ -20,7 +20,7 @@ from ..models import (
     RunResource,
     Split,
 )
-from ..services.literature import model_literature
+from ..services.literature import dataset_literature, model_literature
 
 
 def file_url(file_id: int | None, download: bool = False) -> str | None:
@@ -95,6 +95,7 @@ def dataset_summary(session: Session, dataset: Dataset, include_versions: bool =
         "default_patch_size": dataset.default_patch_size,
         "class_names": dataset.class_names,
         "notes": dataset.notes,
+        "literature": dataset_literature(dataset.slug),
         "version_count": len(versions),
         "latest_version": dataset_version_summary(session, latest) if latest else None,
         "created_at": dataset.created_at.isoformat() if dataset.created_at else None,

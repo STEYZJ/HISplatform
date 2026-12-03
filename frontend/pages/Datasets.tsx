@@ -105,7 +105,7 @@ export default function DatasetsPage() {
                   </div>
                   <div className="flex items-center justify-between text-caption-2-regular text-text-tertiary">
                     <span>{dataset.latest_version?.labeled_pixels?.toLocaleString()} 标注像素</span>
-                    <span>{formatDate(dataset.updated_at)}</span>
+                    <span>发布于 {formatDate(dataset.created_at)}</span>
                   </div>
                 </div>
               </Surface>

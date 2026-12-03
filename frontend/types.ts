@@ -67,6 +67,7 @@ export interface Dataset {
   default_patch_size: number;
   class_names: string[];
   notes: string;
+  literature: ModelLiterature[];
   version_count: number;
   latest_version: DatasetVersion | null;
   versions?: DatasetVersion[];

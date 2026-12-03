@@ -1,0 +1,164 @@
+{
+  "Botswana": [
+    {
+      "title": "Investigation of the random forest framework for classification of hyperspectral data",
+      "authors": "J. Ham, Y. Chen, M. M. Crawford, J. Ghosh",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2005,
+      "doi": "10.1109/TGRS.2004.842481",
+      "url": "https://doi.org/10.1109/TGRS.2004.842481",
+      "note": "Botswana Hyperion 数据集的常用引用；数据由 NASA EO-1 Hyperion 获取。"
+    }
+  ],
+  "KSC": [
+    {
+      "title": "Investigation of the random forest framework for classification of hyperspectral data",
+      "authors": "J. Ham, Y. Chen, M. M. Crawford, J. Ghosh",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2005,
+      "doi": "10.1109/TGRS.2004.842481",
+      "url": "https://doi.org/10.1109/TGRS.2004.842481",
+      "note": "Kennedy Space Center AVIRIS 数据集的常用引用；数据由 NASA AVIRIS 于 1996 年获取。"
+    }
+  ],
+  "Indian_pines": [
+    {
+      "title": "220 Band AVIRIS Hyperspectral Image Data Set: June 12, 1992 Indian Pine Test Site 3",
+      "authors": "M. F. Baumgardner, L. L. Biehl, D. A. Landgrebe",
+      "venue": "Purdue University Research Repository",
+      "year": 2015,
+      "doi": "10.4231/R7RX991C",
+      "url": "https://doi.org/10.4231/R7RX991C",
+      "note": "Indian Pines 数据集的标准引用；原始影像由 NASA/JPL AVIRIS 于 1992 年获取。"
+    }
+  ],
+  "Pavia": [
+    {
+      "title": "Classification of Hyperspectral Images by Using Extended Morphological Attribute Profiles and Independent Component Analysis",
+      "authors": "M. Dalla Mura, A. Villa, J. A. Benediktsson, J. Chanussot, L. Bruzzone",
+      "venue": "IEEE Geoscience and Remote Sensing Letters",
+      "year": 2011,
+      "doi": "10.1109/LGRS.2010.2091253",
+      "url": "https://doi.org/10.1109/LGRS.2010.2091253",
+      "note": "ROSIS Pavia 场景由帕维亚大学 Paolo Gamba 提供；该文为常用基准引用。"
+    }
+  ],
+  "PaviaU": [
+    {
+      "title": "Classification of Hyperspectral Images by Using Extended Morphological Attribute Profiles and Independent Component Analysis",
+      "authors": "M. Dalla Mura, A. Villa, J. A. Benediktsson, J. Chanussot, L. Bruzzone",
+      "venue": "IEEE Geoscience and Remote Sensing Letters",
+      "year": 2011,
+      "doi": "10.1109/LGRS.2010.2091253",
+      "url": "https://doi.org/10.1109/LGRS.2010.2091253",
+      "note": "ROSIS Pavia University 场景由帕维亚大学 Paolo Gamba 提供；该文为常用基准引用。"
+    }
+  ],
+  "Salinas": [
+    {
+      "title": "Imaging Spectroscopy and the Airborne Visible/Infrared Imaging Spectrometer (AVIRIS)",
+      "authors": "R. O. Green, M. L. Eastwood, C. M. Sarture, et al.",
+      "venue": "Remote Sensing of Environment",
+      "year": 1998,
+      "doi": "10.1016/S0034-4257(98)00064-9",
+      "url": "https://doi.org/10.1016/S0034-4257(98)00064-9",
+      "note": "Salinas 场景由 NASA/JPL AVIRIS 于 1998 年获取，UPV/EHU 分发；无单独数据集论文，此处引用 AVIRIS 传感器论文。"
+    }
+  ],
+  "WHU-Hi-HanChuan": [
+    {
+      "title": "WHU-Hi: UAV-borne hyperspectral with high spatial resolution (H2) benchmark datasets and classifier for precise crop identification based on deep convolutional neural network with CRF",
+      "authors": "Y. Zhong, X. Hu, C. Luo, X. Wang, J. Zhao, L. Zhang",
+      "venue": "Remote Sensing of Environment",
+      "year": 2020,
+      "doi": "10.1016/j.rse.2020.112012",
+      "url": "https://doi.org/10.1016/j.rse.2020.112012",
+      "note": "WHU-Hi 无人机高光谱基准数据集论文，覆盖 HanChuan、HongHu、LongKou 三个场景。"
+    }
+  ],
+  "WHU-Hi-HongHu": [
+    {
+      "title": "WHU-Hi: UAV-borne hyperspectral with high spatial resolution (H2) benchmark datasets and classifier for precise crop identification based on deep convolutional neural network with CRF",
+      "authors": "Y. Zhong, X. Hu, C. Luo, X. Wang, J. Zhao, L. Zhang",
+      "venue": "Remote Sensing of Environment",
+      "year": 2020,
+      "doi": "10.1016/j.rse.2020.112012",
+      "url": "https://doi.org/10.1016/j.rse.2020.112012",
+      "note": "WHU-Hi 无人机高光谱基准数据集论文，覆盖 HanChuan、HongHu、LongKou 三个场景。"
+    }
+  ],
+  "WHU-Hi-LongKou": [
+    {
+      "title": "WHU-Hi: UAV-borne hyperspectral with high spatial resolution (H2) benchmark datasets and classifier for precise crop identification based on deep convolutional neural network with CRF",
+      "authors": "Y. Zhong, X. Hu, C. Luo, X. Wang, J. Zhao, L. Zhang",
+      "venue": "Remote Sensing of Environment",
+      "year": 2020,
+      "doi": "10.1016/j.rse.2020.112012",
+      "url": "https://doi.org/10.1016/j.rse.2020.112012",
+      "note": "WHU-Hi 无人机高光谱基准数据集论文，覆盖 HanChuan、HongHu、LongKou 三个场景。"
+    }
+  ],
+  "Washington_DC": [
+    {
+      "title": "Signal Theory Methods in Multispectral Remote Sensing",
+      "authors": "D. A. Landgrebe",
+      "venue": "John Wiley & Sons",
+      "year": 2003,
+      "note": "HYDICE Washington DC Mall 数据集的常用引用。"
+    }
+  ],
+  "Xiongan": [
+    {
+      "title": "Aerial Hyperspectral Remote Sensing Application Dataset in XiongAn (Matiwan Village) of Hebei Province of China",
+      "authors": "Y. Cen, L. Zhang, X. Zhang, Y. Wang, W. Qi, S. Tang, P. Zhang",
+      "venue": "Digital Journal of Global Change Data Repository",
+      "year": 2021,
+      "doi": "10.3974/geodb.2021.01.02.V1",
+      "url": "https://doi.org/10.3974/geodb.2021.01.02.V1",
+      "note": "雄安新区马蹄湾村航空高光谱遥感数据集。"
+    }
+  ],
+  "Xuzhou": [
+    {
+      "title": "Xuzhou HYSPEX dataset",
+      "authors": "K. Tan, F. Wu, X. Wang",
+      "venue": "IEEE Dataport",
+      "year": 2018,
+      "doi": "10.21227/t3c9-h862",
+      "url": "https://doi.org/10.21227/t3c9-h862",
+      "note": "Xuzhou HYSPEX 航空高光谱数据集。"
+    }
+  ],
+  "chikusei": [
+    {
+      "title": "Airborne hyperspectral data over Chikusei",
+      "authors": "N. Yokoya, A. Iwasaki",
+      "venue": "Technical Report SAL-2016-05-27, University of Tokyo",
+      "year": 2016,
+      "url": "https://naotoyokoya.com/Download.html",
+      "note": "Chikusei 航空高光谱数据集的技术报告。"
+    }
+  ],
+  "Houston": [
+    {
+      "title": "Hyperspectral and LiDAR Data Fusion: Outcome of the 2013 GRSS Data Fusion Contest",
+      "authors": "C. Debes, A. Merentitis, R. Heremans, et al.",
+      "venue": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+      "year": 2014,
+      "doi": "10.1109/JSTARS.2014.2305441",
+      "url": "https://doi.org/10.1109/JSTARS.2014.2305441",
+      "note": "Houston 2013 高光谱与 LiDAR 数据集来源论文。"
+    }
+  ],
+  "HoustonU": [
+    {
+      "title": "Hyperspectral and LiDAR Data Fusion: Outcome of the 2013 GRSS Data Fusion Contest",
+      "authors": "C. Debes, A. Merentitis, R. Heremans, et al.",
+      "venue": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+      "year": 2014,
+      "doi": "10.1109/JSTARS.2014.2305441",
+      "url": "https://doi.org/10.1109/JSTARS.2014.2305441",
+      "note": "Houston 校区高光谱场景；与 Houston 2013 使用同一公开数据来源。"
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
+import { LiteratureList } from "@/src/components/LiteratureList";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
 export default function DatasetDetailPage() {
@@ -79,6 +80,7 @@ export default function DatasetDetailPage() {
                 { label: "标注像素", value: version.labeled_pixels.toLocaleString() },
                 { label: "数据类型", value: version.dtype || "—" },
                 { label: "源目录", value: dataset.source, wrap: true },
+                { label: "发布时间", value: formatDate(dataset.created_at) },
                 { label: "入库时间", value: formatDate(version.created_at) },
                 { label: "文件数", value: `${version.file_count} 个对象` },
               ]}
@@ -86,6 +88,11 @@ export default function DatasetDetailPage() {
           </div>
         </Surface>
       </div>
+
+      <Surface>
+        <SectionHeader title="来源论文" subtitle="数据集对应的论文与数据说明" />
+        <LiteratureList items={dataset.literature} emptyText="暂无来源论文。" />
+      </Surface>
 
       <Surface>
         <SectionHeader title="类别分布" subtitle="仅统计 GT 标注像素" />

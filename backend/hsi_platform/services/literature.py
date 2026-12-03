@@ -7,22 +7,32 @@ from urllib.parse import quote
 
 from ..config import get_settings
 
-CATALOG_PATH = Path(__file__).resolve().parents[1] / "data" / "model_literature.json"
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+MODEL_CATALOG_PATH = DATA_DIR / "model_literature.json"
+DATASET_CATALOG_PATH = DATA_DIR / "dataset_literature.json"
 
 
-@lru_cache
-def _catalog() -> dict[str, list[dict]]:
-    if not CATALOG_PATH.is_file():
+def _read_catalog(path: Path) -> dict[str, list[dict]]:
+    if not path.is_file():
         return {}
     try:
-        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def model_literature(slug: str) -> list[dict]:
-    entries = _catalog().get(slug, [])
+@lru_cache
+def _model_catalog() -> dict[str, list[dict]]:
+    return _read_catalog(MODEL_CATALOG_PATH)
+
+
+@lru_cache
+def _dataset_catalog() -> dict[str, list[dict]]:
+    return _read_catalog(DATASET_CATALOG_PATH)
+
+
+def _hydrate(entries: list[dict]) -> list[dict]:
     literature_dir = get_settings().data_dir / "literature"
     result = []
     for entry in entries:
@@ -34,3 +44,11 @@ def model_literature(slug: str) -> list[dict]:
             item.pop("pdf", None)
         result.append(item)
     return result
+
+
+def model_literature(slug: str) -> list[dict]:
+    return _hydrate(_model_catalog().get(slug, []))
+
+
+def dataset_literature(slug: str) -> list[dict]:
+    return _hydrate(_dataset_catalog().get(slug, []))
