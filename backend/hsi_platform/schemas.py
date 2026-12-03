@@ -22,11 +22,18 @@ class SplitCreate(BaseModel):
     method: Literal[
         "reference", "reference_protocol", "paper_protocol", "predefined", "official",
         "ratio", "stratified_ratio", "fixed_count", "stratified_fixed_count",
+        "manual", "manual_counts",
     ] = "stratified_fixed_count"
     seed: int = 42
     train_count_per_class: int | None = Field(default=None, ge=1)
+    val_count_per_class: int | None = Field(default=None, ge=0)
+    test_count_per_class: int | None = Field(default=None, ge=0)
+    train_counts: dict[int, int] | None = None
+    val_counts: dict[int, int] | None = None
+    test_counts: dict[int, int] | None = None
     train_ratio: float | None = Field(default=0.1, gt=0, lt=1)
     val_ratio: float = Field(default=0.0, ge=0, le=0.9)
+    test_ratio: float | None = Field(default=None, ge=0, le=0.99)
     use_train_as_val: bool = True
     sample_size: int | None = Field(default=None, ge=1)
     name: str | None = None

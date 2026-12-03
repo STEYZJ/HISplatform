@@ -11,7 +11,7 @@ Version `0.1.0` targets single-machine experiments. The API binds to localhost b
 Implemented and verified:
 
 - Dataset ingestion, versioning, class statistics, RGB/GT previews.
-- Four split methods, content fingerprints, and `.npz` persistence.
+- Split methods (ratio, per-class fixed count, manual per-class counts, reference protocol, predefined masks), reusable presets, content fingerprints, and `.npz` persistence.
 - Training for six native models: SVM, MLP, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN.
 - OA/AA/Kappa, per-class accuracy/F1/support, confusion matrices, checkpoints, and classification maps.
 - Checkpoint-based inference for native PyTorch models. SVM (scikit-learn/joblib) inference is not wired yet.
@@ -23,14 +23,14 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: ten pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, and model-package import.
+- **Automated tests**: thirteen pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, and model-package import.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
 
 - **Dataset ingestion**: scan a local directory or upload `.mat`, `.npy`, `.npz`, `.tif/.tiff`, and official split masks; auto-detect the 3-D cube and 2-D ground truth; compute class counts and labeled pixels; generate RGB/GT previews.
 - **Versioned datasets**: each dataset can have multiple versions with shape, bands, dtype, class table, file list, and warnings.
-- **Four split methods**: stratified fixed count, stratified ratio, paper reference protocol, and predefined Train/Test masks. Seeds, validation ratios, and train-as-validation fallback are supported and recorded.
+- **Splits and presets**: automatic defaults, per-class ratios, per-class fixed counts, and manual per-class train/val/test counts; presets can be saved/reused, with built-in generic and dataset reference-protocol presets.
 - **Split fingerprints**: splits are stored as `.npz` and hashed by content; identical splits are reused for reproducibility.
 - **Native training**: SVM, MLP, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN; PCA, patches, dihedral augmentation, AMP, cosine/step schedulers, and early stopping.
 - **Per-epoch metrics**: OA, AA, Kappa, per-class accuracy/F1/support, and confusion matrices; metrics are committed every epoch and streamed to the UI.
@@ -61,7 +61,7 @@ FastAPI (backend/hsi_platform)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 35-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
+See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 37-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
 
 ## Directory layout
 
@@ -71,7 +71,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (35 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (37 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
@@ -294,7 +294,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 ## Workflow (dataset → split → run → compare)
 
 1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
-2. **Split**: create a fixed-count, ratio, reference-protocol, or predefined-mask split. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
+2. **Split**: create a per-class fixed-count, per-class ratio, manual per-class train/val/test, reference-protocol, or predefined-mask split. In manual mode, leaving the test count blank assigns the class remainder to test. Presets can be saved from the new-run page: generic percentage/fixed-count presets and dataset reference protocols are built in, and model-specific presets default to `model · mode` naming. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
 3. **Run**: choose the dataset version, split, model, parameters, seed/repeats, and device. If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. Settings lists live tmux sessions and their platform runs.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
 5. **Infer**: for native PyTorch models, launch an inference run from a checkpoint; it creates a new run linked by `parent_run_id`. SVM inference is not wired yet.
@@ -393,7 +393,7 @@ python scripts/import_history.py --apply
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 35 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; users/sessions; comparisons/links/options; reserved audit events.
+- 37 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; users/sessions; comparisons/links/options; reserved audit events.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -556,7 +556,7 @@ Recommended next steps:
 
 ## Related documents
 
-- [Architecture (Chinese)](docs/architecture.md): components, data flows, 35-table 3NF schema, object-storage layout, known limitations.
+- [Architecture (Chinese)](docs/architecture.md): components, data flows, 37-table 3NF schema, object-storage layout, known limitations.
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

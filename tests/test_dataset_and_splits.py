@@ -4,6 +4,7 @@ import numpy as np
 
 from hsi_platform.services.dataset_reader import detect_cube_and_gt, load_array_file, dataset_metadata
 from hsi_platform.services.splits import (
+    build_explicit_counts_split,
     build_reference_split,
     build_stratified_fixed_count_split,
     build_stratified_ratio_split,
@@ -55,4 +56,40 @@ def test_ratio_split_covers_all_samples():
     split = build_stratified_ratio_split(gt, 0.2, seed=1, val_ratio=0.2)
     assert split.counts["train"] == 20
     assert split.counts["train"] + split.counts["val"] + split.counts["test"] == 100
+
+
+def test_ratio_split_honors_explicit_test_ratio():
+    gt = np.ones((10, 10), dtype=np.uint8)
+    split = build_stratified_ratio_split(gt, 0.1, seed=1, val_ratio=0.1, test_ratio=0.8)
+    assert split.counts == {"train": 10, "val": 10, "test": 80}
+    assert split.metadata["test_ratio"] == 0.8
+
+
+def test_explicit_counts_split_per_class():
+    gt = np.zeros((10, 10), dtype=np.uint8)
+    gt[:5, :] = 1
+    gt[5:, :] = 2
+    split = build_explicit_counts_split(
+        gt,
+        {1: 7, 2: 8},
+        {1: 2, 2: 1},
+        {1: 0, 2: 3},
+        seed=3,
+    )
+    assert split.counts == {"train": 15, "val": 3, "test": 3}
+    assert split.metadata["split_mode"] == "manual_counts"
+    assert split.train_labels.min() == 0
+    assert split.train_labels.max() == 1
+    assert np.sum(split.train_labels == 0) == 7
+    assert np.sum(split.train_labels == 1) == 8
+
+
+def test_explicit_counts_split_rejects_overflow():
+    gt = np.ones((4, 4), dtype=np.uint8)
+    try:
+        build_explicit_counts_split(gt, {1: 10}, {1: 10}, {1: 0}, seed=1)
+    except ValueError as error:
+        assert "> 16" in str(error) or "> 4" in str(error)
+    else:
+        raise AssertionError("overflow should raise ValueError")
 

@@ -940,6 +940,46 @@ class RunResource(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SplitPreset(Base):
+    __tablename__ = "split_presets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(256), unique=True)
+    scope: Mapped[str] = mapped_column(String(32), default="custom")
+    method: Mapped[str] = mapped_column(String(64), default="ratio")
+    dataset_slug: Mapped[str | None] = mapped_column(String(128), index=True)
+    model_id: Mapped[int | None] = mapped_column(ForeignKey("models.id", ondelete="SET NULL"), index=True)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    seed: Mapped[int] = mapped_column(Integer, default=42)
+    train_ratio: Mapped[float | None] = mapped_column(Float)
+    val_ratio: Mapped[float | None] = mapped_column(Float)
+    test_ratio: Mapped[float | None] = mapped_column(Float)
+    train_count_per_class: Mapped[int | None] = mapped_column(Integer)
+    val_count_per_class: Mapped[int | None] = mapped_column(Integer)
+    test_count_per_class: Mapped[int | None] = mapped_column(Integer)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    class_counts: Mapped[list["SplitPresetClass"]] = relationship(
+        back_populates="preset", cascade="all, delete-orphan", order_by="SplitPresetClass.id"
+    )
+
+
+class SplitPresetClass(Base):
+    __tablename__ = "split_preset_classes"
+    __table_args__ = (UniqueConstraint("preset_id", "class_id", "split", name="uq_split_preset_class"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    preset_id: Mapped[int] = mapped_column(
+        ForeignKey("split_presets.id", ondelete="CASCADE"), index=True
+    )
+    class_id: Mapped[int] = mapped_column(Integer)
+    split: Mapped[str] = mapped_column(String(16))
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+    preset: Mapped["SplitPreset"] = relationship(back_populates="class_counts")
+
+
 class ModelAsset(Base):
     __tablename__ = "model_assets"
     __table_args__ = (UniqueConstraint("run_id", name="uq_model_asset_run"),)

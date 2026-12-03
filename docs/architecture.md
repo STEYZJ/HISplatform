@@ -286,7 +286,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（35 张）
+### 5.2 表清单（37 张）
 
 #### 文件与数据集
 
@@ -336,6 +336,13 @@ SQLite + 对象存储
 | `model_assets` | 每次训练产出的不可变模型资产 | `id` PK；`name`、`notes`；`run_id` FK UNIQUE（RESTRICT）；`checkpoint_id` FK（RESTRICT，可为空）；`model_id`/`dataset_version_id` FK；时间戳 |
 | `run_resources` | 单次 run 的资源开销 | `run_id` PK/FK；`gpu_index`、`gpu_memory_peak_mb`、`gpu_memory_avg_mb`、`gpu_util_avg/max`、`cpu_peak_percent`、`ram_peak_mb`、`samples`、`scope`、`created_at` |
 
+#### 划分预设
+
+| 表 | 作用 | 关键字段与约束 |
+| --- | --- | --- |
+| `split_presets` | 可复用的划分配置 | `id` PK；`name` UNIQUE；`scope`、`method`、`dataset_slug`、`model_id`、`builtin`、`seed`、比例/每类数量、`created_by`、`created_at` |
+| `split_preset_classes` | 手动每类预设的逐类计数 | `id` PK；`preset_id` FK；`class_id`、`split`、`count`；UNIQUE(`preset_id`,`class_id`,`split`) |
+
 #### 用户与会话
 
 | 表 | 作用 | 关键字段与约束 |
@@ -361,6 +368,8 @@ datasets 1---N dataset_versions 1---N dataset_classes
                                  1---N dataset_files N---1 files
                                  1---N splits 1---N split_params
                                                1---N split_class_stats
+split_presets 1---N split_preset_classes
+               N---1 models / users（model_id、created_by，可空）
 models 1---N model_datasets
        1---N model_params 1---N model_param_choices
        1---N model_defaults / model_capabilities / model_attributes

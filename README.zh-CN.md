@@ -28,7 +28,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **数据集入库**：扫描本地目录或通过页面上传 `.mat`、`.npy`、`.npz`、`.tif/.tiff`、官方 split 掩膜等文件；自动识别三维 cube 和二维 GT，统计类别与标注像素数，生成 RGB/GT 预览图。
 - **版本化数据集**：同一数据集可保留多个版本；每个版本有形状、波段数、数据类型、类别表、文件清单和警告信息。
-- **四种数据划分**：逐类固定数量、逐类比例、论文 reference protocol、预定义 Train/Test 掩膜；支持 seed、验证集比例、无独立验证集时复用训练集（会标记乐观偏差）。
+- **数据划分与预设**：支持自动默认、逐类比例、每类固定数量、手动填写每类 train/val/test；可保存和复用划分预设，内置通用比例/固定数量预设和数据集参考协议预设。
 - **Split 指纹**：split 保存为 `.npz` 并计算内容指纹；相同版本和相同划分内容自动复用，保证实验可追溯。
 - **原生模型训练**：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；支持 PCA、patch、数据增强、AMP、cosine/step 调度、早停。
 - **逐 epoch 指标**：OA、AA、Kappa、逐类 accuracy/F1/support、混淆矩阵；每个 epoch 落库，前端可实时查看曲线和日志。
@@ -50,7 +50,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 已实现并验证：
 
 - 数据集入库、版本管理、类别统计、预览。
-- 四种 split 方式、split 指纹、split `.npz` 持久化。
+- 多种 split 方式（比例、每类固定、手动每类、参考协议、预定义掩膜）、划分预设、split 指纹、split `.npz` 持久化。
 - 六种原生模型的训练；SVM 走 scikit-learn，其余走 PyTorch。
 - 指标、逐类指标、混淆矩阵、checkpoint、分类图。
 - 原生 PyTorch 模型 checkpoint 推理；SVM（scikit-learn/joblib）推理尚未接入。
@@ -62,7 +62,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。
+- **自动化测试**：已有 13 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -90,7 +90,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（35 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（37 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
@@ -342,10 +342,12 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 
 在数据集详情页创建 split，或在新建实验页直接新建：
 
-- **逐类固定数量**：适合 few-shot/每类 N 样本协议，例如每类 20 个训练样本。
-- **逐类比例**：适合按比例划分，例如 10% 训练、10% 验证。
+- **逐类固定数量**：适合 few-shot/每类 N 样本协议，例如每类 20 个训练样本；可指定每类验证/测试数量，测试留空表示剩余样本。
+- **逐类比例**：适合按比例划分，例如 10% 训练、10% 验证、80% 测试。
+- **手动每类**：逐类填写训练、验证、测试样本数；测试留空表示该类剩余样本；三类合计不能超过该类像素总数。
 - **Reference Protocol**：当前覆盖 Botswana、KSC、PaviaU、WHU-Hi-LongKou；其他数据集没有内置协议。
 - **预定义掩膜**：需要数据集中有 `Train{ N }`/`Test{ N }` 形式的掩膜文件。
+- **划分预设**：新建实验页可直接保存当前配置为预设；内置通用百分比/固定数量预设和各数据集参考协议；有模型时默认以「模型名 · 划分方式」命名并作为模型预设保存，也可自定义名称。
 
 没有独立验证集时，平台可以选择“用训练集作为验证集”，但会记录 `val_is_train=True`；训练选择模式会变为 `final`，不会拿测试集挑 epoch。
 
@@ -495,7 +497,7 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 35 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、用户/会话、对比/关联/选项、审计预留。
+- 37 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、用户/会话、对比/关联/选项、审计预留。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -597,13 +599,13 @@ doctor:
 
 ## 测试与验证
 
-已有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。已有验证包括：
+已有 13 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
 - Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 35 张业务表，与 `models.py` 的 `Base.metadata` 一致。
+- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 37 张业务表，与 `models.py` 的 `Base.metadata` 一致。
 
 常用检查命令：
 
@@ -660,7 +662,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、35 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、37 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

@@ -248,6 +248,7 @@ def build_stratified_ratio_split(
     train_ratio: float,
     seed: int,
     val_ratio: float = 0.1,
+    test_ratio: float | None = None,
     dataset_name: str = "",
 ) -> SplitData:
     if not 0 < train_ratio < 1:
@@ -266,7 +267,13 @@ def build_stratified_ratio_split(
         n_val = max(1, int(round(n * val_ratio))) if n - n_train > 2 else 0
         n_train = min(n_train, n - 1)
         n_val = min(n_val, max(0, n - n_train - 1))
-        train, val, test = shuffled[:n_train], shuffled[n_train : n_train + n_val], shuffled[n_train + n_val :]
+        if test_ratio is None:
+            test = shuffled[n_train + n_val:]
+        else:
+            n_test = max(0, int(round(n * test_ratio)))
+            n_test = min(n_test, max(0, n - n_train - n_val))
+            test = shuffled[n_train + n_val:n_train + n_val + n_test]
+        train, val = shuffled[:n_train], shuffled[n_train:n_train + n_val]
         label = class_id - 1
         train_c.append(train.astype(np.int32, copy=False))
         train_l.append(np.full(len(train), label, dtype=np.int64))
@@ -290,7 +297,75 @@ def build_stratified_ratio_split(
         "split_mode": "stratified_ratio",
         "train_ratio": float(train_ratio),
         "val_ratio": float(val_ratio),
+        "test_ratio": float(test_ratio) if test_ratio is not None else None,
         "val_source": "ratio",
+        "class_stats": class_stats,
+    }
+    return SplitData(
+        np.concatenate(train_c) if train_c else empty_coords(),
+        np.concatenate(train_l) if train_l else empty_labels(),
+        np.concatenate(val_c) if val_c else empty_coords(),
+        np.concatenate(val_l) if val_l else empty_labels(),
+        np.concatenate(test_c) if test_c else empty_coords(),
+        np.concatenate(test_l) if test_l else empty_labels(),
+        metadata,
+    )
+
+
+def build_explicit_counts_split(
+    gt: np.ndarray,
+    train_counts: dict[int, int],
+    val_counts: dict[int, int],
+    test_counts: dict[int, int] | None,
+    seed: int,
+    dataset_name: str = "",
+) -> SplitData:
+    """Split each class by explicit train/val/test counts (0-based output labels)."""
+    rng = np.random.default_rng(seed)
+    class_ids = sorted(int(v) for v in np.unique(gt) if int(v) > 0)
+    train_c, val_c, test_c = [], [], []
+    train_l, val_l, test_l = [], [], []
+    class_stats = []
+    for class_id in class_ids:
+        positions = np.column_stack(np.where(gt == class_id))
+        total = int(len(positions))
+        train_count = int((train_counts or {}).get(class_id, 0))
+        val_count = int((val_counts or {}).get(class_id, 0))
+        if test_counts is not None:
+            test_count = int(test_counts.get(class_id, 0))
+        else:
+            test_count = total - train_count - val_count
+        if train_count < 1:
+            raise ValueError(f"class {class_id}: train count must be at least 1")
+        if val_count < 0 or test_count < 0:
+            raise ValueError(f"class {class_id}: validation/test counts cannot be negative")
+        if train_count + val_count + test_count > total:
+            raise ValueError(
+                f"class {class_id}: {train_count}+{val_count}+{test_count} > {total}"
+            )
+        shuffled = positions[rng.permutation(total)]
+        train = shuffled[:train_count]
+        val = shuffled[train_count:train_count + val_count]
+        test = shuffled[train_count + val_count:train_count + val_count + test_count]
+        label = class_id - 1
+        train_c.append(train.astype(np.int32, copy=False))
+        train_l.append(np.full(len(train), label, dtype=np.int64))
+        if len(val):
+            val_c.append(val.astype(np.int32, copy=False))
+            val_l.append(np.full(len(val), label, dtype=np.int64))
+        if len(test):
+            test_c.append(test.astype(np.int32, copy=False))
+            test_l.append(np.full(len(test), label, dtype=np.int64))
+        class_stats.append({
+            "class_id": class_id,
+            "total_count": total,
+            "train_count": train_count,
+            "val_count": val_count,
+            "test_count": test_count,
+        })
+    metadata = {
+        "dataset": dataset_name,
+        "split_mode": "manual_counts" if test_counts is not None else "fixed_count",
         "class_stats": class_stats,
     }
     return SplitData(
@@ -438,23 +513,51 @@ def create_split_record(
     if gt is None:
         raise ValueError("Dataset version has no ground truth; cannot create split")
 
+    def count_map(value) -> dict[int, int]:
+        if not isinstance(value, dict):
+            return {}
+        return {int(key): int(count) for key, count in value.items()}
+
+    train_counts = count_map(config.get("train_counts"))
+    val_counts = count_map(config.get("val_counts"))
+    test_counts = count_map(config.get("test_counts")) if config.get("test_counts") is not None else None
+    fixed_train = config.get("train_count_per_class")
+    fixed_val = config.get("val_count_per_class")
+    fixed_test = config.get("test_count_per_class")
+
     if method in {"reference", "reference_protocol", "paper_protocol"}:
         split = build_reference_split(gt, version.dataset.slug if version.dataset else "", seed)
     elif method in {"predefined", "official"}:
         sample_size = int(config.get("sample_size", 25))
         split = build_predefined_split(session, version, sample_size, use_train_as_val, store)
+    elif method in {"manual", "manual_counts"} or train_counts:
+        split = build_explicit_counts_split(
+            gt, train_counts, val_counts, test_counts, seed,
+            dataset_name=version.dataset.slug if version.dataset else "",
+        )
     elif method in {"ratio", "stratified_ratio"}:
         split = build_stratified_ratio_split(
             gt,
             float(config.get("train_ratio", 0.1)),
             seed,
             val_ratio=val_ratio,
+            test_ratio=config.get("test_ratio"),
+            dataset_name=version.dataset.slug if version.dataset else "",
+        )
+    elif fixed_val is not None or fixed_test is not None:
+        class_ids = [int(value) for value in np.unique(gt) if int(value) > 0]
+        split = build_explicit_counts_split(
+            gt,
+            {class_id: int(fixed_train or 20) for class_id in class_ids},
+            {class_id: int(fixed_val or 0) for class_id in class_ids},
+            {class_id: int(fixed_test or 0) for class_id in class_ids} if fixed_test is not None else None,
+            seed,
             dataset_name=version.dataset.slug if version.dataset else "",
         )
     else:
         split = build_stratified_fixed_count_split(
             gt,
-            int(config.get("train_count_per_class", 20)),
+            int(fixed_train or 20),
             seed,
             val_ratio=val_ratio,
             use_train_as_val=use_train_as_val,

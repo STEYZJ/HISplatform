@@ -10,6 +10,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
 import { Chip } from "@/components/base/badges/chip";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
+import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
 import type { ParamSpec } from "@/types";
 
 export default function NewRunPage() {
@@ -22,7 +23,11 @@ export default function NewRunPage() {
   const { data: system } = useQuery({ queryKey: ["system"], queryFn: api.system });
 
   const [datasetId, setDatasetId] = useState<number | null>(Number(params.get("dataset_version_id")) || null);
-  const [splitId, setSplitId] = useState<string>(params.get("split_id") || "auto");
+  const initialSplitId = params.get("split_id") || "";
+  const [splitSelection, setSplitSelection] = useState<SplitSelection>(() => {
+    const base = emptySplitSelection();
+    return initialSplitId ? { ...base, mode: "existing", splitId: initialSplitId } : base;
+  });
   const [modelId, setModelId] = useState<number | null>(Number(params.get("model_id")) || null);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [seed, setSeed] = useState("42");
@@ -71,7 +76,8 @@ export default function NewRunPage() {
     try {
       const result = await api.createRuns({
         dataset_version_id: availableVersion.id,
-        split_id: splitId === "auto" ? null : Number(splitId),
+        split_id: splitSelection.mode === "existing" && splitSelection.splitId ? Number(splitSelection.splitId) : null,
+        split_config: splitConfigPayload(splitSelection, availableVersion.class_counts),
         model_id: model.id,
         params: values,
         seed: Number(seed),
@@ -104,7 +110,7 @@ export default function NewRunPage() {
             <div className="mt-3">
               <KeyValue label="数据集" value={dataset?.name || "—"} />
               <KeyValue label="版本" value={availableVersion ? `v${availableVersion.version}` : "—"} />
-              <KeyValue label="数据划分" value={splitId === "auto" ? "自动创建" : `${splits.find((s) => String(s.id) === splitId)?.name || splitId}`} />
+              <KeyValue label="数据划分" value={splitSelection.mode === "existing" ? (splits.find((s) => String(s.id) === splitSelection.splitId)?.name || "已有划分") : splitSelection.mode === "auto" ? "自动创建" : splitSelection.mode === "preset" ? "预设划分" : ({ ratio: "百分比", fixed: "每类固定", manual: "手动每类" } as Record<string, string>)[splitSelection.mode]} />
               <KeyValue label="模型" value={model?.name || "—"} />
               <KeyValue label="重复次数" value={`${repeats} 个 · 种子 ${seed}–${Number(seed) + Number(repeats) - 1}`} />
             </div>
@@ -124,13 +130,21 @@ export default function NewRunPage() {
       <Surface>
         <SectionHeader title="1 · 数据集与划分" subtitle="选择版本和划分" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Select label="数据集" selectedKey={String(datasetId || "")} onSelectionChange={(key) => { setDatasetId(Number(key)); setSplitId("auto"); }}>
+          <Select label="数据集" selectedKey={String(datasetId || "")} onSelectionChange={(key) => { setDatasetId(Number(key)); setSplitSelection(emptySplitSelection()); }}>
             {(datasets || []).map((item) => <SelectItem key={item.id} id={String(item.id)}>{item.name}</SelectItem>)}
           </Select>
-          <Select label="数据划分" selectedKey={splitId} onSelectionChange={(key) => setSplitId(String(key))}>
-            <SelectItem id="auto">自动创建默认划分</SelectItem>
-            {splits.map((split) => <SelectItem key={split.id} id={String(split.id)}>{split.name}</SelectItem>)}
-          </Select>
+          {availableVersion && (
+            <div className="sm:col-span-2">
+              <SplitConfigurator
+                version={availableVersion}
+                datasetSlug={dataset?.slug || ""}
+                modelId={modelId}
+                modelName={model?.name || ""}
+                selection={splitSelection}
+                onChange={setSplitSelection}
+              />
+            </div>
+          )}
         </div>
         {availableVersion && (
           <div className="mt-3 flex flex-wrap gap-2">

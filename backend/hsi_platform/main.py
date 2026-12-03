@@ -9,11 +9,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, search, system
+from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, search, split_presets, system
 from .config import get_settings
 from .db import get_session_factory, init_db
 from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
+from .services.split_presets import ensure_builtin_presets
 from .services.object_store import get_object_store
 from .services.run_queue import get_scheduler
 
@@ -38,7 +39,8 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         session = get_session_factory()()
         try:
             sync_all_models(session)
-            logger.info("Model registry synchronized")
+            ensure_builtin_presets(session)
+            logger.info("Model registry and split presets synchronized")
         except Exception:
             logger.exception("Model registry sync failed")
             session.rollback()
@@ -87,6 +89,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         comparisons.router,
         files.router,
         search.router,
+        split_presets.router,
     ):
         app.include_router(router, dependencies=[Depends(require_editor_for_write)])
 
