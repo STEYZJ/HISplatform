@@ -41,7 +41,7 @@ In progress / not finished:
 - **Resource cost**: runs sample GPU memory/utilization, CPU and RAM peaks every 3 seconds; run detail shows the cost, and the scheduler uses the same model's historical GPU peak to avoid starting on a GPU without enough free memory.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
-- **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Assets are grouped by base model, with datasets, seeds and parameter variants under each group; renaming never overwrites older models.
+- **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Groups are keyed by base model; code variants from model folders are listed first, followed by experiment records grouped by dataset/seed/parameters. Renaming never overwrites older records.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
 - **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts, auth card), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
@@ -333,7 +333,7 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - Each completed training run creates one `model_assets` row bound to the best checkpoint (nullable for models without weights).
 - Asset names are editable; run, checkpoint, metrics and split fingerprint stay unchanged. One run has at most one asset.
 - A run with an asset cannot be deleted until the asset is deleted. Deleting an asset does not delete the run or checkpoint file.
-- UI: `/model-assets`, grouped by base model with expandable dataset/seed/parameter variants; API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets`.
+- UI: `/model-assets`, grouped by base model with expandable code variants and experiment records (dataset/seed/parameters); API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets` with `model_id`, `base_model`, `dataset_id`, and `q` filters.
 
 ### Containerized external models
 

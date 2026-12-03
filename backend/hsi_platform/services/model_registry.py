@@ -61,6 +61,8 @@ def _upsert_model(
     slug: str,
     name: str,
     family: str,
+    base_model: str,
+    variant_label: str,
     description: str,
     source_type: str,
     source_path: str,
@@ -81,6 +83,8 @@ def _upsert_model(
         session.flush()
     record.name = name
     record.family = family
+    record.base_model = base_model or name
+    record.variant_label = variant_label
     record.description = description
     record.source_type = source_type
     record.source_path = source_path
@@ -107,6 +111,8 @@ def sync_native_models(session: Session) -> list[ModelRegistry]:
             slug=spec.slug,
             name=spec.name,
             family=spec.family,
+            base_model=spec.name,
+            variant_label="平台原生",
             description=spec.description,
             source_type="native",
             source_path="backend/hsi_platform/training/native_models.py",
@@ -147,6 +153,8 @@ def sync_adapters(session: Session) -> list[ModelRegistry]:
             slug=spec.slug,
             name=spec.name,
             family=spec.family,
+            base_model=spec.base_model or spec.name,
+            variant_label=spec.variant_label,
             description=spec.description,
             source_type="external",
             source_path=str(spec.source_path),

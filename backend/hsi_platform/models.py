@@ -326,6 +326,8 @@ class ModelRegistry(Base):
     slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(256))
     family: Mapped[str] = mapped_column(String(64), default="other")
+    base_model: Mapped[str] = mapped_column(String(256), default="")
+    variant_label: Mapped[str] = mapped_column(String(128), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     source_type: Mapped[str] = mapped_column(String(32), default="native")
     source_path: Mapped[str] = mapped_column(String(512), default="")

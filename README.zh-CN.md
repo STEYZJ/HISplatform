@@ -42,7 +42,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
-- **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；模型资产按基础模型分组，展开后查看不同数据集、种子和参数变体，新训练不会覆盖旧资产。
+- **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；页面按基模型分组，展开后先看到来自模型文件夹的代码变体，再看到按数据集/种子/参数区分的实验记录，新训练不会覆盖旧记录。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
 
@@ -317,9 +317,9 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 仪表盘 | `/` | 数据集/模型/实验计数，对象存储与 GPU 状态，最近/运行中/OA 最高的实验 |
 | 数据集 | `/datasets` | 搜索、从源目录入库、上传文件、预览缩略图 |
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、RGB/GT 预览、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
-| 模型库 | `/models` | 按 family 分组、搜索、同步注册表、环境自检（doctor） |
+| 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）、搜索、同步注册表、环境自检（doctor） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
-| 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
+| 模型资产 | `/model-assets` | 按基模型分组；展开查看代码变体和实验记录（数据集/种子/参数），重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；参数使用可折叠表单，可添加多个参数条件（同时满足）；分页浏览全部记录 |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
@@ -421,7 +421,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - 每个 `completed` 的训练 run 自动生成一个 `model_assets` 记录，绑定 best checkpoint（无 checkpoint 的模型允许为空）。
 - 资产名称可编辑，run、checkpoint、指标和 split 指纹保持不变；同一 run 只允许一个资产。
 - 有资产关联的 run 不能直接删除，需先删除资产；资产删除不会删除训练记录或权重文件。
-- 页面：`/model-assets`，默认按基础模型分组，展开查看数据集/种子/参数变体；接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`dataset_id`、`q` 过滤。
+- 页面：`/model-assets`，默认按基模型分组；展开后先列出代码变体，再列出实验记录（数据集/种子/参数）。接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`base_model`、`dataset_id`、`q` 过滤。
 
 ### 容器化外部模型
 

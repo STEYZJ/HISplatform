@@ -311,7 +311,7 @@ SQLite + 对象存储
 
 | 表 | 作用 | 关键字段与约束 |
 | --- | --- | --- |
-| `models` | 模型身份、来源和状态 | `id` PK；`slug` UNIQUE；`name`、`family`、`description`、`source_type`、`source_path`、`entry`、`python_path`、`adapter_file`、`status`、`status_detail`、时间戳 |
+| `models` | 模型代码实现、来源和状态 | `id` PK；`slug` UNIQUE；`name`、`family`、`base_model`（同一论文/基模型分组）、`variant_label`（第几次复现/代码变体说明）、`description`、`source_type`、`source_path`、`entry`、`python_path`、`adapter_file`、`status`、`status_detail`、时间戳 |
 | `model_datasets` | 模型支持的数据集模式 | `id` PK；`model_id` FK；`dataset_pattern`；UNIQUE(`model_id`,`dataset_pattern`) |
 | `model_params` | 模型参数 schema | `id` PK；`model_id` FK；`key`、`label`、`type`、`default_text/default_type/default_number`、`min_value/max_value/step_value`、`help_text`、`cli_flag`、`applies_to`、`sort_order`；UNIQUE(`model_id`,`key`) |
 | `model_param_choices` | 参数的枚举值 | `id` PK；`param_id` FK；`value`；UNIQUE(`param_id`,`value`) |

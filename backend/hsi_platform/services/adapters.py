@@ -22,6 +22,8 @@ class AdapterSpec:
     slug: str
     name: str
     family: str = "Other"
+    base_model: str = ""
+    variant_label: str = ""
     description: str = ""
     source_path: Path = Path(".")
     entry: str = ""
@@ -143,6 +145,8 @@ def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
         slug=str(data["slug"]).strip(),
         name=str(data.get("name", data["slug"])),
         family=str(data.get("family", "Other")),
+        base_model=str(data.get("base_model", "")).strip(),
+        variant_label=str(data.get("variant_label", "")).strip(),
         description=str(data.get("description", "")),
         source_path=Path(data.get("source_path", ".")).expanduser(),
         entry=str(data.get("entry", "")),

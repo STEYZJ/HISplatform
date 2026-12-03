@@ -111,6 +111,8 @@ def model_summary(session: Session, model: ModelRegistry, include_counts: bool =
         "slug": model.slug,
         "name": model.name,
         "family": model.family,
+        "base_model": model.base_model or model.name,
+        "variant_label": model.variant_label or "",
         "description": model.description,
         "source_type": model.source_type,
         "source_path": model.source_path,
@@ -373,6 +375,8 @@ def model_asset_summary(session: Session, asset) -> dict:
             "slug": model.slug,
             "name": model.name,
             "family": model.family,
+            "base_model": model.base_model or model.name,
+            "variant_label": model.variant_label or "",
         }
         if model
         else None,

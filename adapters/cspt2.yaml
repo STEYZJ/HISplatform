@@ -1,6 +1,8 @@
 slug: cspt2
 name: CSPT2
 family: Transformer
+base_model: CSPT
+variant_label: 第二次复现
 description: Independent CSPT2 reproduction with reference-protocol splits.
 source_path: vendor/models/compare/CSPT2
 entry: train.py

@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api", tags=["model-assets"])
 @router.get("/model-assets")
 def list_model_assets(
     model_id: int | None = None,
+    base_model: str | None = None,
     dataset_id: int | None = None,
     q: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
@@ -26,6 +27,13 @@ def list_model_assets(
     conditions = []
     if model_id:
         conditions.append(ModelAsset.model_id == model_id)
+    if base_model:
+        model_ids = session.scalars(
+            select(ModelRegistry.id).where(
+                func.coalesce(func.nullif(ModelRegistry.base_model, ""), ModelRegistry.name) == base_model
+            )
+        ).all()
+        conditions.append(ModelAsset.model_id.in_(model_ids or [-1]))
     if dataset_id:
         version_ids = session.scalars(
             select(DatasetVersion.id).where(DatasetVersion.dataset_id == dataset_id)
@@ -45,50 +53,88 @@ def list_model_assets(
 
 @router.get("/model-assets/groups")
 def list_model_asset_groups(session: Session = Depends(get_db)):
-    """One row per base model; variants (datasets/seeds/params) stay under it."""
+    """One row per base model; code variants and experiment records stay under it."""
     rows = session.execute(
         select(
             ModelRegistry.id,
             ModelRegistry.slug,
             ModelRegistry.name,
             ModelRegistry.family,
+            ModelRegistry.base_model,
+            ModelRegistry.variant_label,
+            ModelRegistry.source_path,
+            ModelRegistry.status,
             func.count(ModelAsset.id).label("asset_count"),
             func.max(ModelAsset.created_at).label("latest_created_at"),
         )
         .join(ModelAsset, ModelAsset.model_id == ModelRegistry.id)
         .group_by(ModelRegistry.id)
-        .order_by(func.count(ModelAsset.id).desc(), ModelRegistry.name)
+        .order_by(ModelRegistry.id)
     ).all()
 
-    items = []
+    grouped: dict[str, dict] = {}
     for row in rows:
+        base_name = (row.base_model or "").strip() or row.name
+        group = grouped.get(base_name)
+        if group is None:
+            group = {
+                "base_model": base_name,
+                "family": row.family,
+                "variants": [],
+                "asset_count": 0,
+                "latest_created_at": None,
+            }
+            grouped[base_name] = group
+        group["variants"].append({
+            "id": row.id,
+            "slug": row.slug,
+            "name": row.name,
+            "variant_label": row.variant_label or "",
+            "source_path": row.source_path,
+            "status": row.status,
+            "asset_count": int(row.asset_count),
+        })
+        group["asset_count"] += int(row.asset_count)
+        if row.latest_created_at and (
+            group["latest_created_at"] is None or row.latest_created_at > group["latest_created_at"]
+        ):
+            group["latest_created_at"] = row.latest_created_at
+
+    items = []
+    for group in grouped.values():
+        variants = sorted(group["variants"], key=lambda item: item["id"])
+        model_ids = [item["id"] for item in variants]
         datasets = session.execute(
             select(Dataset.id, Dataset.slug, Dataset.name)
             .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
             .join(ModelAsset, ModelAsset.dataset_version_id == DatasetVersion.id)
-            .where(ModelAsset.model_id == row.id)
+            .where(ModelAsset.model_id.in_(model_ids))
             .distinct()
             .order_by(Dataset.name)
         ).all()
         seed_count = int(session.scalar(
             select(func.count(func.distinct(Run.seed)))
             .join(ModelAsset, ModelAsset.run_id == Run.id)
-            .where(ModelAsset.model_id == row.id)
+            .where(ModelAsset.model_id.in_(model_ids))
         ) or 0)
         best_oa = session.scalar(
             select(func.max(RunMetric.oa))
             .join(Run, Run.id == RunMetric.run_id)
             .join(ModelAsset, ModelAsset.run_id == Run.id)
-            .where(ModelAsset.model_id == row.id, RunMetric.phase == "test")
+            .where(ModelAsset.model_id.in_(model_ids), RunMetric.phase == "test")
         )
+        representative = variants[0]
         items.append({
             "model": {
-                "id": row.id,
-                "slug": row.slug,
-                "name": row.name,
-                "family": row.family,
+                "id": representative["id"],
+                "slug": representative["slug"],
+                "name": group["base_model"],
+                "base_model": group["base_model"],
+                "family": group["family"],
             },
-            "asset_count": int(row.asset_count),
+            "base_model": group["base_model"],
+            "variants": variants,
+            "asset_count": group["asset_count"],
             "dataset_count": len(datasets),
             "seed_count": seed_count,
             "datasets": [
@@ -96,8 +142,9 @@ def list_model_asset_groups(session: Session = Depends(get_db)):
                 for item in datasets
             ],
             "best_oa": best_oa,
-            "latest_created_at": row.latest_created_at.isoformat() if row.latest_created_at else None,
+            "latest_created_at": group["latest_created_at"].isoformat() if group["latest_created_at"] else None,
         })
+    items.sort(key=lambda item: (-item["asset_count"], item["base_model"]))
     return {"items": items, "total": len(items)}
 
 

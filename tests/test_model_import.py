@@ -14,6 +14,8 @@ def test_import_model_package(isolated_platform):
         "slug": "imported_demo",
         "name": "Imported Demo",
         "family": "Test",
+        "base_model": "Imported Base",
+        "variant_label": "第一次复现",
         "entry": "train.py",
         "python": sys.executable,
         "supported_datasets": ["*"],
@@ -42,6 +44,8 @@ def test_import_model_package(isolated_platform):
         payload = response.json()
         assert payload["slug"] == "imported-demo"
         assert payload["source_type"] == "external"
+        assert payload["base_model"] == "Imported Base"
+        assert payload["variant_label"] == "第一次复现"
         models = client.get("/api/models").json()
         assert any(item["slug"] == "imported-demo" for item in models)
 

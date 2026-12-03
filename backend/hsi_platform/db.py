@@ -94,6 +94,17 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
         }
         if "owner_id" not in dataset_columns:
             connection.exec_driver_sql("ALTER TABLE datasets ADD COLUMN owner_id INTEGER")
+        model_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(models)")
+        }
+        if "base_model" not in model_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE models ADD COLUMN base_model VARCHAR(256) DEFAULT ''"
+            )
+        if "variant_label" not in model_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE models ADD COLUMN variant_label VARCHAR(128) DEFAULT ''"
+            )
 
 
 def reset_database_state() -> None:

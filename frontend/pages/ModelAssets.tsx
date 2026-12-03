@@ -16,25 +16,25 @@ import { formatMetric } from "@/lib/format";
 import type { ModelAsset, ModelAssetGroup } from "@/types";
 
 const PAGE_SIZE = 50;
-const VARIANT_PAGE_SIZE = 25;
+const RECORD_PAGE_SIZE = 25;
 
-function VariantTable({ modelId, onRename, canManage }: { modelId: number; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
+function RecordTable({ baseModel, onRename, canManage }: { baseModel: string; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
   const [page, setPage] = useState(0);
   const { data, isLoading } = useQuery({
-    queryKey: ["model-assets", "variants", modelId, page],
-    queryFn: () => api.modelAssets({ model_id: modelId, limit: VARIANT_PAGE_SIZE, offset: page * VARIANT_PAGE_SIZE }),
+    queryKey: ["model-assets", "records", baseModel, page],
+    queryFn: () => api.modelAssets({ base_model: baseModel, limit: RECORD_PAGE_SIZE, offset: page * RECORD_PAGE_SIZE }),
   });
   const assets = data?.items || [];
   const total = data?.total ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / VARIANT_PAGE_SIZE));
-  if (isLoading) return <div className="py-10 text-center text-body-regular text-text-tertiary">加载变体…</div>;
-  if (!assets.length) return <EmptyState title="这个模型还没有资产" description="训练完成后会自动生成。 " />;
+  const pageCount = Math.max(1, Math.ceil(total / RECORD_PAGE_SIZE));
+  if (isLoading) return <div className="py-10 text-center text-body-regular text-text-tertiary">加载实验记录…</div>;
+  if (!assets.length) return <EmptyState title="这个模型还没有实验记录" description="训练完成后会自动生成。 " />;
   return (
     <div>
       <AssetTable assets={assets} onRename={onRename} compact grouped canManage={canManage} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
-          第 {page * VARIANT_PAGE_SIZE + 1}–{Math.min((page + 1) * VARIANT_PAGE_SIZE, total)} 条，共 {total} 个变体
+          第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 条，共 {total} 条实验记录
         </span>
         <div className="flex items-center gap-2">
           <Button size="small" variant="secondary" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>上一页</Button>
@@ -63,7 +63,8 @@ function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; on
             <Chip variant="caption" color="neutral">{group.model.family}</Chip>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption-1-medium text-text-tertiary">
-            <span>{group.asset_count} 个变体</span>
+            <span>{group.variants.length} 个代码变体</span>
+            <span>{group.asset_count} 条实验记录</span>
             <span>{group.dataset_count} 个数据集</span>
             <span>{group.seed_count} 个种子</span>
             {group.latest_created_at && <span>最近 {group.latest_created_at.slice(0, 10)}</span>}
@@ -81,14 +82,30 @@ function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; on
             <div className="font-mono text-title-2-medium tabular-nums text-text-primary">{formatMetric(group.best_oa)}</div>
           </div>
           <span className="flex items-center gap-1 text-caption-1-medium text-accent-400">
-            {open ? "收起" : "展开变体"}
+            {open ? "收起" : "展开实验记录"}
             {open ? <RiArrowUpSLine className="size-4" /> : <RiArrowDownSLine className="size-4" />}
           </span>
         </div>
       </button>
       {open && (
         <div className="border-t border-border-secondary p-4">
-          <VariantTable modelId={group.model.id} onRename={onRename} canManage={canManage} />
+          <div className="mb-4 flex flex-col gap-2">
+            <span className="text-caption-2-medium uppercase text-text-tertiary">代码变体 · 模型代码实现</span>
+            <div className="flex flex-wrap gap-1.5">
+              {group.variants.map((variant) => (
+                <Link
+                  key={variant.id}
+                  to={`/models/${variant.id}`}
+                  title={variant.source_path}
+                  className="rounded-lg border border-border-secondary bg-background-primary-default px-2.5 py-1.5 text-caption-1-medium text-text-secondary transition hover:text-accent-400"
+                >
+                  {variant.name}
+                  {variant.variant_label ? ` · ${variant.variant_label}` : ""}
+                </Link>
+              ))}
+            </div>
+          </div>
+          <RecordTable baseModel={group.base_model} onRename={onRename} canManage={canManage} />
         </div>
       )}
     </Surface>
@@ -114,13 +131,18 @@ export default function ModelAssetsPage() {
   const groups = (groupsQuery.data?.items || []).filter((group) => {
     const target = query.trim().toLowerCase();
     if (!target) return true;
-    return [group.model.name, group.model.slug, group.model.family, ...group.datasets.map((item) => item.name)]
-      .some((value) => value.toLowerCase().includes(target));
+    return [
+      group.model.name,
+      group.model.slug,
+      group.model.family,
+      ...group.variants.flatMap((variant) => [variant.name, variant.slug, variant.variant_label, variant.source_path]),
+      ...group.datasets.map((item) => item.name),
+    ].some((value) => value.toLowerCase().includes(target));
   });
   const assets = flatQuery.data?.items || [];
   const total = flatQuery.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const variantTotal = groups.reduce((sum, group) => sum + group.asset_count, 0);
+  const recordTotal = groups.reduce((sum, group) => sum + group.asset_count, 0);
 
   const rename = async () => {
     if (!renameTarget || !name.trim()) return;
@@ -139,7 +161,7 @@ export default function ModelAssetsPage() {
     <AppFrame title="模型资产" eyebrow="模型资产" actions={canEdit ? <Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link> : undefined}>
       <Surface className="flex flex-wrap items-end gap-3">
         <Input
-          aria-label="搜索模型资产"
+          aria-label="搜索实验记录"
           placeholder="搜索模型、数据集或备注"
           className="min-w-[260px] flex-1"
           value={query}
@@ -148,14 +170,14 @@ export default function ModelAssetsPage() {
         />
         <span className="ms-auto text-body-regular text-text-tertiary">
           <span className="font-mono text-text-primary">{groups.length}</span> 个模型 ·{" "}
-          <span className="font-mono text-text-primary">{variantTotal}</span> 个变体
+          <span className="font-mono text-text-primary">{recordTotal}</span> 条实验记录
         </span>
       </Surface>
 
       <Tabs selectedKey={view} onSelectionChange={(key) => setView(key as "groups" | "all")}>
         <TabList aria-label="模型资产视图">
           <Tab id="groups">按模型分组</Tab>
-          <Tab id="all">全部资产</Tab>
+          <Tab id="all">全部实验记录</Tab>
         </TabList>
         <TabPanel id="groups" className="flex flex-col gap-3">
           {groupsQuery.isLoading ? (
@@ -167,16 +189,16 @@ export default function ModelAssetsPage() {
           )}
           {!groupsQuery.isLoading && groups.length > 0 && (
             <div className="text-center text-caption-1-medium text-text-tertiary">
-              共 {groups.length} 个模型、{variantTotal} 个模型资产；展开任一模型查看不同数据集、种子和参数变体。
+              共 {groups.length} 个模型、{recordTotal} 条实验记录；展开任一模型查看代码变体和实验记录。
             </div>
           )}
         </TabPanel>
         <TabPanel id="all" className="flex flex-col gap-4">
           <Surface>
-            {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载模型资产…</div> : assets.length ? (
+            {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验记录…</div> : assets.length ? (
               <AssetTable assets={assets} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />
             ) : (
-              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="每次训练完成都会生成一个新模型资产；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
+              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有实验记录" description="每次训练完成都会生成一条实验记录；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
             )}
             {assets.length ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { RiArrowLeftLine, RiAddLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
@@ -30,7 +30,10 @@ export default function ModelDetailPage() {
   const navigate = useNavigate();
   const { canEdit } = useAuth();
   const { data: model } = useQuery({ queryKey: ["model", Number(id)], queryFn: () => api.model(Number(id)) });
+  const { data: models } = useQuery({ queryKey: ["models"], queryFn: api.models, enabled: Boolean(model) });
   if (!model) return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><div className="py-16 text-center text-text-tertiary">加载模型…</div></Surface></AppFrame>;
+  const baseModel = model.base_model || model.name;
+  const siblings = (models || []).filter((item) => (item.base_model || item.name) === baseModel);
   return (
     <AppFrame
       title={model.name}
@@ -60,6 +63,8 @@ export default function ModelDetailPage() {
           <SectionHeader title="模型信息" actions={<StatusChip status={model.status} />} />
           <div className="mt-2">
             <KeyValue label="来源" value={model.source_type === "native" ? "平台原生" : "外部适配器"} />
+            <KeyValue label="基模型" value={baseModel} />
+            {siblings.length > 1 && model.variant_label && <KeyValue label="代码变体" value={model.variant_label} />}
             <KeyValue label="支持数据集" value={model.supported_datasets.includes("*") ? "全部" : model.supported_datasets.join(", ")} />
             <KeyValue label="实验次数" value={model.run_count ?? 0} />
             <KeyValue label="Python" value={model.python_path || "hsi-platform"} />
@@ -78,6 +83,27 @@ export default function ModelDetailPage() {
           </div>
         </Surface>
       </div>
+      {siblings.length > 1 && (
+        <Surface>
+          <SectionHeader title="代码变体" subtitle={`${baseModel} 的不同代码实现，来自不同模型文件夹`} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            {siblings.map((item) => (
+              <Link
+                key={item.id}
+                to={`/models/${item.id}`}
+                className={`rounded-lg border px-3 py-2 text-caption-1-medium transition ${
+                  item.id === model.id
+                    ? "border-accent-400 bg-accent-500/10 text-text-primary"
+                    : "border-border-secondary bg-background-primary-default text-text-secondary hover:text-accent-400"
+                }`}
+              >
+                {item.name}{item.variant_label ? ` · ${item.variant_label}` : ""}
+              </Link>
+            ))}
+          </div>
+        </Surface>
+      )}
+
       <Surface>
         <SectionHeader
           title="实验记录"

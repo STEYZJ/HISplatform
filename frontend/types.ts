@@ -104,6 +104,8 @@ export interface ModelInfo {
   slug: string;
   name: string;
   family: string;
+  base_model: string;
+  variant_label: string;
   description: string;
   source_type: "native" | "external";
   source_path: string;
@@ -253,7 +255,17 @@ export interface RunDetail extends RunSummary {
 }
 
 export interface ModelAssetGroup {
-  model: { id: number; slug: string; name: string; family: string };
+  model: { id: number; slug: string; name: string; base_model?: string; family: string };
+  base_model: string;
+  variants: {
+    id: number;
+    slug: string;
+    name: string;
+    variant_label: string;
+    source_path: string;
+    status: string;
+    asset_count: number;
+  }[];
   asset_count: number;
   dataset_count: number;
   seed_count: number;
@@ -270,7 +282,7 @@ export interface ModelAsset {
   checkpoint_id: number | null;
   created_at: string | null;
   updated_at: string | null;
-  model: { id: number; slug: string; name: string; family: string } | null;
+  model: { id: number; slug: string; name: string; family: string; base_model?: string; variant_label?: string } | null;
   dataset: {
     id: number;
     slug: string;
