@@ -8,7 +8,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
-import { Switch } from "@/components/base/switch/switch";
+import { SwitchField } from "@/src/components/SwitchField";
 import { Chip } from "@/components/base/badges/chip";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
@@ -220,10 +220,13 @@ export default function NewRunPage() {
             const value = values[item.key];
             if (item.type === "bool") {
               return (
-                <div key={item.key} className="flex items-center justify-between gap-3 rounded-xl bg-background-primary-default p-3">
-                  <span className="text-body-regular text-text-secondary">{item.label}</span>
-                  <Switch isSelected={Boolean(value)} onChange={(selected) => setValues((prev) => ({ ...prev, [item.key]: selected }))} aria-label={item.label} />
-                </div>
+                <SwitchField
+                  key={item.key}
+                  label={item.label}
+                  isSelected={Boolean(value)}
+                  onChange={(selected) => setValues((prev) => ({ ...prev, [item.key]: selected }))}
+                  hint={item.help}
+                />
               );
             }
             if (item.type === "select" || item.choices?.length) {
