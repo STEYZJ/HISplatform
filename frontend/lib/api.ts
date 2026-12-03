@@ -4,6 +4,7 @@ import type {
   Dataset,
   DatasetVersion,
   ModelAsset,
+  ModelAssetGroup,
   GroupInfo,
   ModelInfo,
   RunDetail,
@@ -74,6 +75,8 @@ export const api = {
 
   modelAssets: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<{ items: ModelAsset[]; total: number }>(`/model-assets${qs(params)}`),
+  modelAssetGroups: () =>
+    request<{ items: ModelAssetGroup[]; total: number }>("/model-assets/groups"),
   modelAsset: (id: number) => request<ModelAsset>(`/model-assets/${id}`),
   renameModelAsset: (id: number, name: string) =>
     request<ModelAsset>(`/model-assets/${id}`, {

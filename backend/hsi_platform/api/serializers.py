@@ -376,6 +376,7 @@ def model_asset_summary(session: Session, asset) -> dict:
         if run
         else None,
         "metrics": metrics,
+        "params": run.params if run is not None else {},
         "checkpoint": {
             "id": checkpoint.id,
             "epoch": checkpoint.epoch,

@@ -39,7 +39,7 @@ In progress / not finished:
 - **Comparison**: compare runs or groups by final metrics, training curves, per-class accuracy, confusion matrices, classification maps, and configuration differences; warns when splits/datasets differ; exports JSON/CSV/Markdown.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters.
-- **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint; assets can be renamed without overwriting older models.
+- **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Assets are grouped by base model, with datasets, seeds and parameter variants under each group; renaming never overwrites older models.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
 - **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
@@ -322,7 +322,7 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - Each completed training run creates one `model_assets` row bound to the best checkpoint (nullable for models without weights).
 - Asset names are editable; run, checkpoint, metrics and split fingerprint stay unchanged. One run has at most one asset.
 - A run with an asset cannot be deleted until the asset is deleted. Deleting an asset does not delete the run or checkpoint file.
-- UI: `/model-assets`; API: `GET/PATCH/DELETE /api/model-assets`.
+- UI: `/model-assets`, grouped by base model with expandable dataset/seed/parameter variants; API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets`.
 
 ### Containerized external models
 

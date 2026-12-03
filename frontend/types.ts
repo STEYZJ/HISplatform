@@ -177,6 +177,16 @@ export interface RunDetail extends RunSummary {
   has_map: boolean;
 }
 
+export interface ModelAssetGroup {
+  model: { id: number; slug: string; name: string; family: string };
+  asset_count: number;
+  dataset_count: number;
+  seed_count: number;
+  datasets: { id: number; slug: string; name: string }[];
+  best_oa: number | null;
+  latest_created_at: string | null;
+}
+
 export interface ModelAsset {
   id: number;
   name: string;
@@ -206,6 +216,7 @@ export interface ModelAsset {
     created_at: string | null;
   } | null;
   metrics: Record<string, any>;
+  params: Record<string, any>;
   checkpoint: {
     id: number;
     epoch: number;
