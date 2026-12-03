@@ -71,6 +71,13 @@ def _counts(session: Session) -> dict:
     }
 
 
+def _relative(path: Path, root: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def _storage(session: Session) -> dict:
     settings = get_settings()
     store = get_object_store()
@@ -94,10 +101,10 @@ def _storage(session: Session) -> dict:
         "object_bytes": int(stored[1] or 0),
         "disk": disk,
         "paths": {
-            "root": str(settings.root_dir),
-            "var": str(settings.var_dir),
-            "cache": str(settings.cache_dir),
-            "work": str(settings.work_dir),
+            "root": ".",
+            "var": "var",
+            "cache": _relative(settings.cache_dir, settings.root_dir),
+            "work": _relative(settings.work_dir, settings.root_dir),
         },
     }
 

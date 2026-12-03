@@ -224,18 +224,29 @@ def run_external_training(
     if not artifacts:
         artifacts = collect_artifacts(spec, spec.resolved_source_path)
 
-    uploaded_checkpoints: list[tuple[Path, str]] = []
+    uploaded_checkpoints: list[Path] = []
     for path, kind in artifacts:
         if kind == "checkpoint":
-            uploaded_checkpoints.append((path, kind))
+            uploaded_checkpoints.append(path)
             continue
         try:
             _upload(session, run, store, path, kind)
         except Exception:
             print(f"warning: failed to upload artifact {path}", flush=True)
-    for path, kind in uploaded_checkpoints:
-        try:
-            record = _upload(session, run, store, path, kind)
+    try:
+        if len(uploaded_checkpoints) == 1:
+            ckpt_path = uploaded_checkpoints[0]
+        elif len(uploaded_checkpoints) > 1:
+            import zipfile
+
+            ckpt_path = work_dir / "checkpoints.zip"
+            with zipfile.ZipFile(ckpt_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in uploaded_checkpoints:
+                    archive.write(path, arcname=path.name)
+        else:
+            ckpt_path = None
+        if ckpt_path is not None:
+            record = _upload(session, run, store, ckpt_path, "checkpoint")
             session.add(
                 Checkpoint(
                     run_id=run.id,
@@ -244,8 +255,8 @@ def run_external_training(
                     is_best=True,
                 )
             )
-        except Exception:
-            print(f"warning: failed to upload checkpoint {path}", flush=True)
+    except Exception:
+        print("warning: failed to upload checkpoint bundle", flush=True)
 
     # Logs are uploaded by the runner after status is finalized.
     summary = {

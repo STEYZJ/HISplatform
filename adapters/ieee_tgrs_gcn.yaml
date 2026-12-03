@@ -74,6 +74,30 @@ param_schema:
   min: 1
   max: 63
   step: 2
+- key: max-train-samples
+  label: Max train samples
+  type: int
+  default: 0
+  cli: --max-train-samples
+  min: 0
+  max: 1000000
+  step: 1
+- key: max-val-samples
+  label: Max val samples
+  type: int
+  default: 0
+  cli: --max-val-samples
+  min: 0
+  max: 1000000
+  step: 1
+- key: max-test-samples
+  label: Max test samples
+  type: int
+  default: 0
+  cli: --max-test-samples
+  min: 0
+  max: 1000000
+  step: 1
 defaults:
   epochs: 200
   batch-size: 32
@@ -82,6 +106,9 @@ defaults:
   dropout: 0.0
   knn-k: 10
   patch-size: 13
+  max-train-samples: 0
+  max-val-samples: 0
+  max-test-samples: 0
 result:
   glob: '**/metrics.json'
   metrics:
@@ -109,4 +136,8 @@ capabilities:
 meta:
   paper: IEEE TGRS GCN
   entry_notes: TensorFlow 1.x; likely unavailable
+  runtime_note: TensorFlow venv runs on host; Docker image does not include TF1
 python: $HOME/lab/.venvs/compare_tf/bin/python
+device_flag: --device
+device_mode: name
+runtime: host

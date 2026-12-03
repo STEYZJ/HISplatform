@@ -1,0 +1,97 @@
+import { chromium } from "playwright";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const outDir = join(root, "var", "ui-smoke");
+mkdirSync(outDir, { recursive: true });
+
+const base = process.env.HISPLATFORM_URL || "http://127.0.0.1:8010";
+const browser = await chromium.launch({ headless: true });
+const report = { base, pages: [], consoleErrors: [], pageErrors: [], failedRequests: [], layout: {} };
+
+async function openPage(path, screenshotName, viewport = { width: 1440, height: 1000 }) {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  page.on("console", (message) => {
+    if (message.type() === "error") report.consoleErrors.push(`${path}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => report.pageErrors.push(`${path}: ${error.message}`));
+  page.on("requestfailed", (request) => report.failedRequests.push(`${path}: ${request.url()} ${request.failure()?.errorText}`));
+  const response = await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1200);
+  const title = await page.title();
+  const h1 = await page.locator("h1").first().textContent().catch(() => null);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  await page.screenshot({ path: join(outDir, `${screenshotName}.png`), fullPage: true });
+  report.pages.push({ path, status: response?.status(), title, h1: h1?.trim(), overflow });
+  return { page, context };
+}
+
+for (const [path, name] of [
+  ["/", "dashboard"],
+  ["/datasets", "datasets"],
+  ["/models", "models"],
+  ["/model-assets", "model-assets"],
+  ["/runs", "runs"],
+  ["/compare", "compare"],
+  ["/settings", "settings"],
+  ["/runs/new", "new-run"],
+]) {
+  const { context } = await openPage(path, name);
+  await context.close();
+}
+
+// Dataset detail and preview
+{
+  const { page, context } = await openPage("/datasets", "datasets-before-detail");
+  const firstCard = page.locator('a[href^="/datasets/"]').first();
+  if (await firstCard.count()) {
+    await firstCard.click();
+    await page.waitForTimeout(900);
+    const heading = await page.locator("h1").first().textContent().catch(() => "");
+    const image = page.locator("img").first();
+    const loaded = await image.evaluate((node) => node.complete && node.naturalWidth > 0).catch(() => false);
+    await page.screenshot({ path: join(outDir, "dataset-detail.png"), fullPage: true });
+    report.pages.push({ path: "/datasets/:id", h1: heading?.trim(), previewLoaded: loaded });
+  }
+  await context.close();
+}
+
+// Mobile layout
+{
+  const { page, context } = await openPage("/", "dashboard-mobile", { width: 390, height: 844 });
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  report.layout.mobile = overflow;
+  await context.close();
+}
+
+// Centering of the content shell
+{
+  const { page, context } = await openPage("/", "dashboard-centering");
+  report.layout.centering = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const rect = main.getBoundingClientRect();
+    return {
+      mainLeft: rect.left,
+      mainRight: rect.right,
+      mainWidth: rect.width,
+      viewport: window.innerWidth,
+      centerDelta: Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2),
+    };
+  });
+  await context.close();
+}
+
+await browser.close();
+writeFileSync(join(outDir, "report.json"), JSON.stringify(report, null, 2));
+console.log(JSON.stringify(report, null, 2));

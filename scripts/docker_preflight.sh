@@ -9,6 +9,7 @@ fi
 if ! id -nG | tr ' ' '\n' | grep -qx docker; then
   echo "Current user is not in the docker group." >&2
   echo "Run: sudo usermod -aG docker $USER   (then log out/in)" >&2
+  echo "Or run: sg docker -c \"$0\"" >&2
   echo "Or use a rootless Docker/Apptainer setup." >&2
   exit 2
 fi

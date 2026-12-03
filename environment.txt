@@ -204,15 +204,19 @@ License:        GNU AGPLv3
    HISplatform 的直接依赖，不应据此推断平台需要这些包。
 
 4) 端口
-   config.py 代码默认 API 端口为 8000；scripts/start.sh 加载 .env 后使用 8010。
-   scripts/dev.sh 将 API 启动在 8000，而 frontend/vite.config.ts 代理到 8010；
-   开发模式需先统一端口。
+   config.py 代码默认 API 端口为 8000；.env、scripts/start.sh、scripts/dev.sh 和
+   frontend/vite.config.ts 均使用 8010。
 
 5) 外部模型适配器
-   adapters/ 已有一批 YAML（CSPT/CSPT2、NoCode 系列等），models 注册表中已出现
-   external 模型；但截至本次快照，外部模型仍在逐个接入和调试，已有 external run
-   完成记录，也仍有失败记录。services/adapters.py 和 services/runner_external.py 的框架已存在，
-   不能把“已注册/可启动”当作端到端完成。
+   adapters/ 有 19 个 YAML；19 个外部模型均完成真实 1 epoch smoke（PaviaU），
+   包括 GCN 的 CPU 路径。GCN GPU 受 TensorFlow/CUDA 兼容性限制，默认 CPU。
+   services/adapters.py 和 services/runner_external.py 已支持 JSON/文本/stdout 解析、
+   checkpoint bundle、docker 运行时和 sandbox。
+
+6) 前端测试
+   Playwright 1.65.2（devDependency），Chromium headless 已下载；
+   `cd frontend && npm run ui-smoke` 会检查页面加载、console/page errors、
+   横向溢出和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
    tests/ 当前为空；pytest 已安装并配置，但不会收集到测试用例。

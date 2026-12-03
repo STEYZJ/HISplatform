@@ -2,6 +2,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+# If the user was just added to the docker group but the current shell still
+# has the old group set, re-exec under sg docker so the build can proceed.
+if ! id -nG | tr ' ' '\n' | grep -qx docker; then
+  echo "Re-executing under 'sg docker' (current shell has stale groups) ..."
+  exec sg docker -c "cd '$ROOT' && '$ROOT/scripts/build_model_image.sh'"
+fi
+
 source "$HOME/miniconda3/etc/profile.d/conda.sh"
 
 IMAGE="${HISPLATFORM_DOCKER_IMAGE:-hsi-model-runner:cu118}"

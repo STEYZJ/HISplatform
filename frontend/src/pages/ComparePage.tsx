@@ -130,7 +130,15 @@ export default function ComparePage() {
                 }
               />
             ) : (
-              <EmptyState title="没有可对比的已完成实验" description="先完成至少两个实验。" />
+              <EmptyState
+                title="没有可对比的已完成实验"
+                description="先完成至少两个实验，再回到这里做指标、曲线和分类图对比。"
+                action={
+                  <Link className="btn btn-primary" to="/runs/new">
+                    新建实验
+                  </Link>
+                }
+              />
             )}
           </Panel>
           <div className="space-y-5">
@@ -166,7 +174,11 @@ export default function ComparePage() {
                 <div className="px-4 py-8 text-center text-xs text-slate-500">暂无实验组</div>
               )}
             </Panel>
-            <button className="btn btn-primary w-full" onClick={startCompare}>
+            <button
+              className="btn btn-primary w-full"
+              onClick={startCompare}
+              disabled={pickerRuns.size + pickerGroups.size === 0}
+            >
               <GitCompareArrows size={15} /> 开始对比 ({pickerRuns.size + pickerGroups.size})
             </button>
             <Panel className="p-4">

@@ -13,6 +13,11 @@ if [ -f "$ROOT/.env" ]; then
   set +a
 fi
 
+if [ "${HISPLATFORM_MODEL_RUNTIME:-host}" = "docker" ] && ! id -nG | tr ' ' '\n' | grep -qx docker; then
+  echo "Docker runtime requested; re-executing platform under 'sg docker' ..."
+  exec sg docker -c "cd '$ROOT' && HISPLATFORM_MODEL_RUNTIME=docker '$ROOT/scripts/start.sh'"
+fi
+
 if [ "${HISPLATFORM_STORAGE_BACKEND:-minio}" = "minio" ]; then
   "$ROOT/scripts/start_minio.sh"
 fi

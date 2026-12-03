@@ -462,7 +462,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 ## 10. 已知限制与后续演进
 
 1. **外部适配器未全部完成**：`adapters/` 已有一批 YAML，external 模型已注册；截至本文档整理时已有 external run 完成记录，也仍有失败记录。`runner_external.py` 和 `adapters.py` 框架已就绪，仍需逐个仓库验证命令、日志、结果和产物。不能把“外部模型已注册/已有单个 run 完成”当作全部适配已完成。
-2. **自动化测试覆盖有限**：已有 7 个 pytest 用例覆盖入库、split 指纹、原生训练、API 和 fake 外部适配器；其余外部模型和前端页面仍需更完整的 E2E 测试。
+2. **自动化测试覆盖有限**：已有 10 个 pytest 用例覆盖入库、split 指纹、原生训练、API、fake 外部适配器、Docker 命令构造和模型包导入；前端已有 Playwright 页面 smoke，但表单提交/拖拽上传等交互仍需更完整的 E2E。
 3. **开发端口**：`scripts/dev.sh`、`frontend/vite.config.ts` 和 `.env` 均使用 8010；修改端口时需三处同步。
 4. **前端构建缓存**：`scripts/start.sh` 只在 `frontend/dist/index.html` 不存在时构建；修改前端源码后需要手动 `npm run build`。
 5. **`files` 孤儿记录**：删除 run/dataset 时服务层删除对象并级联删除关联表，但 `files` 行不会自动删除，长期使用可能需要清理任务。

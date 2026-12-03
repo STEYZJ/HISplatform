@@ -118,7 +118,22 @@ export default function DashboardPage() {
               查看全部
             </Link>
           </div>
-          <RunTable runs={data.recent_runs} compact />
+          {data.recent_runs.length ? (
+            <RunTable runs={data.recent_runs} compact />
+          ) : (
+            <div className="flex min-h-[420px] flex-col items-center justify-center px-6 text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-panel2 text-slate-400">
+                <FlaskConical size={22} />
+              </div>
+              <div className="text-[15px] font-medium text-slate-200">还没有实验记录</div>
+              <div className="mt-1 max-w-sm text-[12px] leading-6 text-slate-500">
+                创建第一个实验后，最新的训练与推理会出现在这里。
+              </div>
+              <Link className="btn btn-primary mt-4" to="/runs/new">
+                <Plus size={14} /> 新建实验
+              </Link>
+            </div>
+          )}
         </Panel>
 
         <div className="space-y-5">

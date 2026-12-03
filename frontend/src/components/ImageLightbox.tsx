@@ -8,11 +8,13 @@ export function ImageLightbox({
   alt,
   className,
   caption,
+  fit = "contain",
 }: {
   src: string | null;
   alt: string;
   className?: string;
   caption?: string;
+  fit?: "contain" | "cover";
 }) {
   const [open, setOpen] = useState(false);
   if (!src) {
@@ -29,7 +31,7 @@ export function ImageLightbox({
         className={cn("group relative overflow-hidden rounded-xl border border-line bg-black/40", className)}
         onClick={() => setOpen(true)}
       >
-        <img src={src} alt={alt} className="h-full w-full object-contain transition duration-300 group-hover:scale-[1.02]" />
+        <img src={src} alt={alt} className={cn("h-full w-full transition duration-300 group-hover:scale-[1.02]", fit === "cover" ? "object-cover" : "object-contain")} />
         <span className="absolute right-2 top-2 rounded-md bg-black/60 p-1 text-slate-300 opacity-0 transition group-hover:opacity-100">
           <Maximize2 size={14} />
         </span>

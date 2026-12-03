@@ -129,14 +129,16 @@ export default function DatasetDetailPage() {
             <ImageLightbox
               src={version.preview_rgb_url}
               alt={`${dataset.name} 假彩色预览`}
-              className="aspect-square"
-              caption="假彩色预览"
+              className="aspect-[4/3]"
+              caption="假彩色预览 · 点击查看完整图"
+              fit="cover"
             />
             <ImageLightbox
               src={version.preview_gt_url}
               alt={`${dataset.name} 真值`}
-              className="aspect-square"
-              caption="Ground Truth"
+              className="aspect-[4/3]"
+              caption="Ground Truth · 点击查看完整图"
+              fit="cover"
             />
           </div>
           {Array.isArray((version.meta as any)?.warnings) && (version.meta as any).warnings.length > 0 && (
@@ -245,7 +247,7 @@ export default function DatasetDetailPage() {
               ))}
             </div>
           ) : (
-            <div className="px-4 py-10 text-center text-sm text-slate-500">还没有 split。右侧创建第一个。</div>
+            <div className="px-4 py-10 text-center text-sm text-slate-500">还没有 split，在下方创建第一个。</div>
           )}
           <div className="border-t border-line/60 p-4">
             <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">

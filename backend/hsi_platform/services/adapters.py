@@ -564,15 +564,19 @@ def build_docker_command(
     root = str(get_settings().root_dir)
     source = str(spec.resolved_source_path)
     pythonpath = _os.pathsep.join([source, str(spec.resolved_source_path.parent)])
-    mounts = [root]
+    mounts = [(root, False)]
     if not source.startswith(root.rstrip("/") + "/"):
-        mounts.append(source)
+        mounts.append((source, True))
     command = ["docker", "run", "--rm", "--ipc=host"]
     if str(device).lower().startswith("cuda"):
         command.extend(["--gpus", "all"])
     command.extend(["--user", f"{_os.getuid()}:{_os.getgid()}"])
-    for path in dict.fromkeys(mounts):
-        command.extend(["-v", f"{path}:{path}"])
+    seen = set()
+    for path, read_only in mounts:
+        if path in seen:
+            continue
+        seen.add(path)
+        command.extend(["-v", f"{path}:{path}{':ro' if read_only else ''}"])
     command.extend(["-w", str(work_dir)])
     command.extend(["-e", f"HSI_DATA_ROOT={data_root}"])
     command.extend(["-e", f"PYTHONPATH={pythonpath}"])

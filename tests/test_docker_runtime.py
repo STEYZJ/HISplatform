@@ -28,3 +28,4 @@ def test_docker_command_contains_mounts_and_image(isolated_platform):
     assert "/opt/env/bin/python" in command
     assert "/abs/demo/train.py" in command
     assert "-v" in command
+    assert any(str(arg).endswith(":ro") for arg in command)

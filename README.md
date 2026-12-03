@@ -22,7 +22,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 
 In progress / not finished:
 
-- **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); Real one-epoch smoke runs have completed for CSPT2, WD-SSMamba, NoCode MSCDM, DGFNet, SSEFN, SCMT, SpectralFormer, HGTFN, CSCANet, DBMGNet, SS-Mamba, and Mamba-in-Mamba; the remaining variants/GCN still need per-model validation. Capability gaps (no checkpoint/map) are recorded in the model catalog.
+- **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
 - **Automated tests**: ten pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, and model-package import.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
@@ -450,7 +450,7 @@ Recommended next steps:
 
 - pytest integration tests with a temporary SQLite DB and local object store (ingest, split fingerprints, run lifecycle, metric serialization).
 - Adapter command building, log parsing, result mapping, and a fake external adapter end-to-end test.
-- Frontend TypeScript production build.
+- Frontend TypeScript production build and Playwright UI smoke (`npm run ui-smoke`).
 - Migration tests after introducing Alembic are still future work.
 
 ## Troubleshooting
