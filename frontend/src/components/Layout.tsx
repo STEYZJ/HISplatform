@@ -179,7 +179,7 @@ export function Layout() {
         <header className="sticky top-0 z-30 border-b border-line/60 bg-[#060a15]/85 backdrop-blur-xl">
           <div className="page-shell flex h-16 items-center justify-between px-4 md:px-6 lg:px-8">
             <div className="flex items-center gap-3">
-              <button className="btn btn-ghost btn-sm lg:hidden" onClick={() => setMobileOpen(true)}>
+              <button className="btn btn-ghost btn-sm lg:hidden" aria-label="打开导航" onClick={() => setMobileOpen(true)}>
                 <Menu size={18} />
               </button>
               <div>

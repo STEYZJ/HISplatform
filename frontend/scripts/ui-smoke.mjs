@@ -63,7 +63,19 @@ for (const [path, name] of [
   await context.close();
 }
 
-// Mobile layout
+// Model import modal
+{
+  const { page, context } = await openPage("/models", "models-before-import");
+  await page.getByRole("button", { name: /导入模型包/ }).click();
+  await page.waitForTimeout(300);
+  const modalVisible = await page.getByText("导入模型包").first().isVisible();
+  await page.screenshot({ path: join(outDir, "model-import-modal.png"), fullPage: false });
+  report.pages.push({ path: "/models#import", modalVisible });
+  await page.getByRole("button", { name: "取消" }).click();
+  await context.close();
+}
+
+// Mobile layout and navigation
 {
   const { page, context } = await openPage("/", "dashboard-mobile", { width: 390, height: 844 });
   const overflow = await page.evaluate(() => ({
@@ -71,6 +83,10 @@ for (const [path, name] of [
     innerWidth: window.innerWidth,
   }));
   report.layout.mobile = overflow;
+  await page.getByRole("button", { name: "打开导航" }).click();
+  await page.waitForTimeout(250);
+  report.layout.mobileNav = await page.locator("aside").last().getByText("模型资产").first().isVisible();
+  await page.screenshot({ path: join(outDir, "dashboard-mobile-nav.png"), fullPage: false });
   await context.close();
 }
 

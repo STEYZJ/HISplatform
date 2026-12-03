@@ -317,7 +317,7 @@ HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
 ./scripts/start.sh
 ```
 
-The image uses `nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04` plus a conda-pack of `Mamba_test`. Runs use `docker run --gpus all`, mount the platform root and external repo (read-only), and keep the source repositories untouched. Docker group permission is required; `scripts/docker_preflight.sh` reports the exact remediation.
+The image uses the locally available `ubuntu:24.04` base plus a conda-pack of `Mamba_test`; CUDA user-space libraries come from the conda env and the NVIDIA runtime injects the driver. It is built and verified locally (15.9GB, CUDA available). Runs use `docker run --gpus all`, mount the platform root and external repo (read-only), and keep the source repositories untouched. The local user is now in the docker group; scripts auto re-exec via `sg docker` when the current shell has stale groups. GCN stays on the host TF venv.
 
 ## Database and object storage
 

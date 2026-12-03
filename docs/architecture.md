@@ -139,7 +139,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 逐行解析日志中的 epoch/loss/OA/AA/Kappa，写入 `run_metrics`。
 - 训练结束后按 `result.glob` 找结果 JSON，按 `result.metrics` 的路径和 `scale` 解析指标；按 `artifacts[].glob` 收集产物并上传；checkpoint 类型同时写 `checkpoints` 表。
 - `doctor()` 检查入口文件、Python 解释器和可选 imports，结果写入 `models.status/status_detail`。
-- 容器运行时：`HISPLATFORM_MODEL_RUNTIME=docker` 时，外部命令被包装为 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache；镜像由 `scripts/build_model_image.sh` 基于 conda-pack 的 `Mamba_test` 环境构建。
+- 容器运行时：`HISPLATFORM_MODEL_RUNTIME=docker` 时，外部命令被包装为 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache；镜像由 `scripts/build_model_image.sh` 基于本地 `ubuntu:24.04` + conda-pack 的 `Mamba_test` 环境构建；已在容器内验证 CUDA 可用。
 
 当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。12 个代表性外部模型已完成真实 1 epoch smoke；其余模型已通过 doctor 和命令构造验证，但仍需逐模型真实训练。
 

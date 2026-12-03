@@ -406,13 +406,15 @@ HISPLATFORM_MODEL_RUNTIME=docker
 HISPLATFORM_DOCKER_IMAGE=hsi-model-runner:cu118
 HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
 
-# 3) 重启平台
+# 3) 重启平台（脚本会自动用 sg docker 处理旧 shell 组）
 ./scripts/start.sh
 ```
 
+本机已实际构建 `hsi-model-runner:cu118`（15.9GB），并在容器内验证 `torch 2.3.1+cu118 / CUDA True / 2 GPUs`；CSPT2 已通过 Docker 运行时完成 1 epoch 训练、结果解析和产物上传。当前 `.env` 使用 `HISPLATFORM_MODEL_RUNTIME=docker`；GCN 适配器显式 `runtime: host` 使用 TF venv。
+
 - 运行时会用 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache 目录；外部模型仍只读源码。
-- 镜像基于 `nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04`，内含 conda-pack 的 `Mamba_test` 环境；GCN 的 TensorFlow 环境可单独构建镜像。
-- 当前机器用户不在 `docker` 组，脚本会提示先执行 `sudo usermod -aG docker $USER` 并重新登录；平台代码已支持，镜像构建需用户完成该权限配置。
+- 镜像基于本地 `ubuntu:24.04` + conda-pack 的 `Mamba_test` 环境（避免构建时访问镜像仓库），CUDA 用户态库来自 conda 环境，NVIDIA runtime 注入驱动；GCN 的 TensorFlow 环境不在该镜像中，继续用 host。
+- 本机 `lzj` 已加入 `docker` 组；旧 shell 可通过脚本自动 `sg docker` 或重新登录。Docker 根目录剩余空间较紧（约 12GB），如后续构建更多镜像，建议把 Docker data-root 迁到 `/data2` 或清理未使用镜像。
 - 未启用 Docker 时保持 `HISPLATFORM_MODEL_RUNTIME=host`，沿用 `Mamba_test` 环境。
 
 ### 拖拽导入

@@ -29,6 +29,7 @@ def isolated_platform(tmp_path, monkeypatch):
     monkeypatch.setenv("HISPLATFORM_LOG_DIR", str(var / "logs"))
     monkeypatch.setenv("HISPLATFORM_DATA_DIR", str(root / "data"))
     monkeypatch.setenv("HISPLATFORM_ADAPTERS_DIR", str(adapters))
+    monkeypatch.setenv("HISPLATFORM_MODEL_RUNTIME", "host")
     monkeypatch.setenv("HISPLATFORM_DATASET_SOURCE_ROOT", str(root / "source"))
     monkeypatch.setenv("HISPLATFORM_EXTERNAL_REPOS_ROOT", str(root / "repos"))
     reset_settings_cache()
