@@ -7,6 +7,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
 import { EmptyState, KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
@@ -177,17 +178,31 @@ export default function RunDetailPage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Surface>
           <SectionHeader title="权重文件" subtitle={`${checkpoints.length} 个`} />
-          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
-            {checkpoints.map((checkpoint) => (
-              <div key={checkpoint.id} className="flex items-center gap-3 py-2.5">
-                <span className="font-mono text-body-medium text-text-primary">epoch {checkpoint.epoch}</span>
-                {checkpoint.is_best && <Chip color="lime" variant="caption">best</Chip>}
-                <span className="ms-auto font-mono text-caption-1-medium text-text-tertiary">OA {formatMetric(checkpoint.metrics?.oa)}</span>
-                <a href={checkpoint.download_url} className="text-foreground-icon-secondary hover:text-text-primary"><RiDownload2Line className="size-4" /></a>
-              </div>
-            ))}
-            {!checkpoints.length && <EmptyState title="没有 checkpoint" description="该模型没有保存权重。" />}
-          </div>
+          {checkpoints.length ? (
+            <Table aria-label="权重文件" size="sm" className="mt-3">
+              <TableHeader>
+                <TableColumn isRowHeader>轮次</TableColumn>
+                <TableColumn className="text-right">OA</TableColumn>
+                <TableColumn className="text-right">下载</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {checkpoints.map((checkpoint) => (
+                  <TableRow key={checkpoint.id} id={String(checkpoint.id)}>
+                    <TableCell>
+                      <span className="font-mono text-body-medium text-text-primary">epoch {checkpoint.epoch}</span>
+                      {checkpoint.is_best && <Chip color="lime" variant="caption" className="ms-2">best</Chip>}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-tertiary">{formatMetric(checkpoint.metrics?.oa)}</TableCell>
+                    <TableCell className="text-right">
+                      <a href={checkpoint.download_url} className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover" aria-label="下载权重"><RiDownload2Line className="size-4" /></a>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <EmptyState title="没有 checkpoint" description="该模型没有保存权重。" />
+          )}
         </Surface>
         <Surface>
           <SectionHeader title="运行日志" subtitle={active ? "实时流" : "历史日志"} />

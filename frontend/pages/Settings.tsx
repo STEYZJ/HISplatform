@@ -7,6 +7,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
@@ -94,24 +95,36 @@ export default function SettingsPage() {
           title={<span className="inline-flex items-center gap-2"><RiServerLine className="size-5 text-accent-400" />tmux 会话</span>}
           subtitle={tmux?.available ? `${tmux.sessions.length} 个会话；断线不会中断实验` : "未检测到 tmux"}
         />
-        <div className="mt-4 flex flex-col divide-y divide-border-secondary">
-          {(tmux?.sessions || []).map((item) => (
-            <div key={item.name} className="flex flex-wrap items-center gap-3 py-2.5">
-              <span className="font-mono text-body-medium text-text-primary">{item.name}</span>
-              <span className="text-caption-1-medium text-text-tertiary">{item.attached ? "已附加" : "后台运行"} · {item.windows} 窗口</span>
-              <span className="ms-auto">
-                {item.run_id ? (
-                  <Link to={`/runs/${item.run_id}`} className="text-caption-1-medium text-accent-400 hover:underline">
-                    run #{item.run_id} · {item.run_status}
-                  </Link>
-                ) : (
-                  <span className="text-caption-1-medium text-text-tertiary">非平台会话</span>
-                )}
-              </span>
-            </div>
-          ))}
-          {tmux?.available && !tmux.sessions.length && <div className="py-6 text-center text-body-regular text-text-tertiary">当前没有 tmux 会话。</div>}
-        </div>
+        {(tmux?.sessions || []).length ? (
+          <Table aria-label="tmux 会话" size="sm" containerClassName="mt-4 w-full">
+            <TableHeader>
+              <TableColumn isRowHeader>会话</TableColumn>
+              <TableColumn>状态</TableColumn>
+              <TableColumn className="text-right">窗口</TableColumn>
+              <TableColumn>平台实验</TableColumn>
+            </TableHeader>
+            <TableBody>
+              {(tmux?.sessions || []).map((item: any) => (
+                <TableRow key={item.name} id={item.name}>
+                  <TableCell className="font-mono text-body-medium text-text-primary">{item.name}</TableCell>
+                  <TableCell className="text-caption-1-medium text-text-tertiary">{item.attached ? "已附加" : "后台运行"}</TableCell>
+                  <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.windows}</TableCell>
+                  <TableCell className="text-caption-1-medium">
+                    {item.run_id ? (
+                      <Link to={`/runs/${item.run_id}`} className="text-accent-400 hover:underline">
+                        run #{item.run_id} · {item.run_status}
+                      </Link>
+                    ) : <span className="text-text-tertiary">非平台会话</span>}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <div className="py-6 text-center text-body-regular text-text-tertiary">
+            {tmux?.available ? "当前没有 tmux 会话。" : "tmux 不可用。"}
+          </div>
+        )}
       </Surface>
 
 

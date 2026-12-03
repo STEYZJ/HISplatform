@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { ProgressCircle } from "@/components/base/progress/progress";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 
 function Gauge({
   value,
@@ -82,29 +83,35 @@ export function GpuDetailModal({
                 className="text-chart-3"
               />
             </div>
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left">
-                <thead className="text-caption-1-medium text-text-tertiary">
-                  <tr><th className="py-2 pe-4">用户</th><th className="pe-4">PID</th><th className="pe-4">进程</th><th className="pe-4 text-right">显存</th><th className="pe-4">平台实验</th><th>命令</th></tr>
-                </thead>
-                <tbody className="divide-y divide-border-secondary text-body-regular">
-                  {data.processes.map((process) => (
-                    <tr key={process.pid}>
-                      <td className="py-2 pe-4 font-mono text-caption-1-medium text-text-primary">{process.user}</td>
-                      <td className="pe-4 font-mono text-caption-1-medium text-text-secondary">{process.pid}</td>
-                      <td className="max-w-[180px] truncate pe-4 text-caption-1-medium text-text-secondary" title={process.process_name}>{process.process_name.split("/").pop()}</td>
-                      <td className="pe-4 text-right font-mono text-caption-1-medium text-text-secondary">{process.used_memory_mb} MB</td>
-                      <td className="pe-4 text-caption-1-medium">
-                        {process.run_id ? <Link to={`/runs/${process.run_id}`} className="text-accent-400 hover:underline">#{process.run_id} {process.run_name}</Link> : <span className="text-text-tertiary">—</span>}
-                      </td>
-                      <td className="max-w-[260px] truncate font-mono text-caption-2-regular text-text-tertiary" title={process.command}>{process.command}</td>
-                    </tr>
-                  ))}
-                  {!data.processes.length && (
-                    <tr><td colSpan={6} className="py-8 text-center text-body-regular text-text-tertiary">当前没有计算进程占用该 GPU。</td></tr>
-                  )}
-                </tbody>
-              </table>
+            <div className="mt-4">
+              {data.processes.length ? (
+                <Table aria-label="GPU 进程" size="sm">
+                  <TableHeader>
+                    <TableColumn isRowHeader>用户</TableColumn>
+                    <TableColumn>PID</TableColumn>
+                    <TableColumn>进程</TableColumn>
+                    <TableColumn className="text-right">显存</TableColumn>
+                    <TableColumn>平台实验</TableColumn>
+                    <TableColumn>命令</TableColumn>
+                  </TableHeader>
+                  <TableBody>
+                    {data.processes.map((process) => (
+                      <TableRow key={process.pid} id={String(process.pid)}>
+                        <TableCell className="font-mono text-caption-1-medium text-text-primary">{process.user}</TableCell>
+                        <TableCell className="font-mono text-caption-1-medium text-text-secondary">{process.pid}</TableCell>
+                        <TableCell><span className="block max-w-[180px] truncate text-caption-1-medium text-text-secondary" title={process.process_name}>{process.process_name.split("/").pop()}</span></TableCell>
+                        <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{process.used_memory_mb} MB</TableCell>
+                        <TableCell className="text-caption-1-medium">
+                          {process.run_id ? <Link to={`/runs/${process.run_id}`} className="text-accent-400 hover:underline">#{process.run_id} {process.run_name}</Link> : <span className="text-text-tertiary">—</span>}
+                        </TableCell>
+                        <TableCell><span className="block max-w-[260px] truncate font-mono text-caption-2-regular text-text-tertiary" title={process.command}>{process.command}</span></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="py-8 text-center text-body-regular text-text-tertiary">当前没有计算进程占用该 GPU。</div>
+              )}
             </div>
           </>
         )}

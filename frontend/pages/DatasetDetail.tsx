@@ -9,6 +9,8 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
+import { Chip } from "@/components/base/badges/chip";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { EmptyState, KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
@@ -92,49 +94,84 @@ export default function DatasetDetailPage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface>
           <SectionHeader title="数据划分" subtitle="训练 / 验证 / 测试" actions={<span className="text-caption-1-medium text-text-tertiary">{version.splits.length} 个</span>} />
-          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
-            {version.splits.map((split) => (
-              <div key={split.id} className="flex flex-wrap items-center gap-3 py-3">
-                <RiGitBranchLine className="size-4 text-accent-400" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-body-medium text-text-primary">{split.name}</div>
-                  <div className="text-caption-1-medium text-text-tertiary">
-                    训练 {split.train_count} · 验证 {split.val_count} · 测试 {split.test_count} · <span className="font-mono">指纹 {shortFingerprint(split.fingerprint)}</span>
-                  </div>
-                </div>
-                {canEdit && <Button variant="secondary" size="small" onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}&split_id=${split.id}`)}>使用</Button>}
-                {canEdit && <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={async () => {
-                    if (!window.confirm("删除这个数据划分？")) return;
-                    await api.deleteSplit(split.id);
-                    queryClient.invalidateQueries({ queryKey: ["dataset", datasetId] });
-                    toast("Split 已删除");
-                  }}
-                >
-                  删除
-                </Button>}
-              </div>
-            ))}
-          </div>
+          {version.splits.length ? (
+            <Table aria-label="数据划分" size="sm" className="mt-3">
+              <TableHeader>
+                <TableColumn isRowHeader>名称</TableColumn>
+                <TableColumn className="text-right">训练</TableColumn>
+                <TableColumn className="text-right">验证</TableColumn>
+                <TableColumn className="text-right">测试</TableColumn>
+                <TableColumn>指纹</TableColumn>
+                <TableColumn>操作</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {version.splits.map((split) => (
+                  <TableRow key={split.id} id={String(split.id)}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <RiGitBranchLine className="size-4 shrink-0 text-accent-400" />
+                        <span className="truncate text-body-medium text-text-primary" title={split.name}>{split.name}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{split.train_count}</TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{split.val_count}</TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{split.test_count}</TableCell>
+                    <TableCell className="font-mono text-caption-1-medium text-text-tertiary">{shortFingerprint(split.fingerprint)}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1">
+                        {canEdit && <Button variant="secondary" size="small" onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}&split_id=${split.id}`)}>使用</Button>}
+                        {canEdit && <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={async () => {
+                            if (!window.confirm("删除这个数据划分？")) return;
+                            await api.deleteSplit(split.id);
+                            queryClient.invalidateQueries({ queryKey: ["dataset", datasetId] });
+                            toast("Split 已删除");
+                          }}
+                        >
+                          删除
+                        </Button>}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="py-6 text-center text-body-regular text-text-tertiary">还没有数据划分。</div>
+          )}
           <SplitForm versionId={version.id} onCreated={() => queryClient.invalidateQueries({ queryKey: ["dataset", datasetId] })} />
         </Surface>
 
         <Surface>
           <SectionHeader title="对象文件" subtitle="原始文件与派生预览" />
-          <div className="mt-3 flex max-h-[420px] flex-col divide-y divide-border-secondary overflow-auto">
-            {(files || []).map((file: any) => (
-              <div key={file.id} className="flex items-center gap-3 py-2.5">
-                <span className="rounded-md bg-background-primary-default px-1.5 py-0.5 text-caption-2-medium text-text-secondary">{file.role}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-caption-1-medium text-text-primary" title={file.relative_path}>{file.relative_path}</div>
-                  <div className="font-mono text-caption-2-regular text-text-tertiary">{formatBytes(file.size)}</div>
-                </div>
-                <a href={file.download_url} className="text-foreground-icon-secondary hover:text-text-primary" aria-label="下载"><RiDownload2Line className="size-4" /></a>
-              </div>
-            ))}
-          </div>
+          {(files || []).length ? (
+            <Table aria-label="对象文件" size="sm" containerClassName="mt-3 max-h-[420px] w-full overflow-auto">
+              <TableHeader>
+                <TableColumn isRowHeader>角色</TableColumn>
+                <TableColumn>文件</TableColumn>
+                <TableColumn className="text-right">大小</TableColumn>
+                <TableColumn className="text-right">下载</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {(files || []).map((file: any) => (
+                  <TableRow key={file.id} id={String(file.id)}>
+                    <TableCell><Chip variant="caption" color="neutral">{file.role}</Chip></TableCell>
+                    <TableCell>
+                      <div className="max-w-[240px] truncate text-caption-1-medium text-text-primary" title={file.relative_path}>{file.relative_path}</div>
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-tertiary">{formatBytes(file.size)}</TableCell>
+                    <TableCell className="text-right">
+                      <a href={file.download_url} className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover" aria-label="下载"><RiDownload2Line className="size-4" /></a>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="py-6 text-center text-body-regular text-text-tertiary">还没有对象文件。</div>
+          )}
         </Surface>
       </div>
     </AppFrame>

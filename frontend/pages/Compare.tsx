@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { Chip } from "@/components/base/badges/chip";
 import { Heatmap, MetricChart } from "@/src/components/charts";
 import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
@@ -68,7 +69,7 @@ export default function ComparePage() {
               {(available?.items || []).map((run) => {
                 const checked = selected.includes(run.id);
                 return (
-                  <label key={run.id} className={`flex items-center gap-3 py-3 ${!checked && selected.length >= 8 ? "opacity-45" : "cursor-pointer"}`}>
+                  <label key={run.id} className={`flex items-center gap-3 rounded-xl px-2 py-3 transition ${!checked && selected.length >= 8 ? "opacity-45" : "cursor-pointer hover:bg-background-secondary-hover"}`}>
                     <Checkbox isSelected={checked} isDisabled={!checked && selected.length >= 8} onChange={(value) => setSelected((prev) => value ? [...prev, run.id] : prev.filter((id) => id !== run.id))} aria-label={run.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-medium text-text-primary">#{run.id} {run.name}</span>
@@ -117,25 +118,31 @@ export default function ComparePage() {
           )}
           <Surface>
             <SectionHeader title="最终指标" subtitle={`${rows.length} 个实验 · ${payload.config_diff.length} 个参数差异`} />
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left">
-                <thead className="text-caption-1-medium text-text-tertiary">
-                  <tr><th className="py-2">实验</th><th>模型</th><th>数据集</th><th className="text-right">OA</th><th className="text-right">AA</th><th className="text-right">Kappa</th><th className="text-right">最佳轮次</th></tr>
-                </thead>
-                <tbody className="divide-y divide-border-secondary text-body-regular">
+            <div className="mt-3">
+              <Table aria-label="最终指标" size="sm">
+                <TableHeader>
+                  <TableColumn isRowHeader>实验</TableColumn>
+                  <TableColumn>模型</TableColumn>
+                  <TableColumn>数据集</TableColumn>
+                  <TableColumn className="text-right">OA</TableColumn>
+                  <TableColumn className="text-right">AA</TableColumn>
+                  <TableColumn className="text-right">Kappa</TableColumn>
+                  <TableColumn className="text-right">最佳轮次</TableColumn>
+                </TableHeader>
+                <TableBody>
                   {rows.map((row: any) => (
-                    <tr key={row.run_id}>
-                      <td className="py-3 text-text-primary">{row.label}</td>
-                      <td className="text-text-secondary">{row.model}</td>
-                      <td className="text-text-secondary">{row.dataset}</td>
-                      <td className="text-right font-mono text-text-primary">{formatMetric(row.oa)}</td>
-                      <td className="text-right font-mono text-text-secondary">{formatMetric(row.aa)}</td>
-                      <td className="text-right font-mono text-text-secondary">{formatMetric(row.kappa)}</td>
-                      <td className="text-right font-mono text-text-tertiary">{row.best_epoch ?? "—"}</td>
-                    </tr>
+                    <TableRow key={row.run_id} id={String(row.run_id)}>
+                      <TableCell className="text-text-primary">{row.label}</TableCell>
+                      <TableCell className="text-text-secondary">{row.model}</TableCell>
+                      <TableCell className="text-text-secondary">{row.dataset}</TableCell>
+                      <TableCell className="text-right font-mono text-text-primary">{formatMetric(row.oa)}</TableCell>
+                      <TableCell className="text-right font-mono text-text-secondary">{formatMetric(row.aa)}</TableCell>
+                      <TableCell className="text-right font-mono text-text-secondary">{formatMetric(row.kappa)}</TableCell>
+                      <TableCell className="text-right font-mono text-text-tertiary">{row.best_epoch ?? "—"}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </Surface>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -159,18 +166,21 @@ export default function ComparePage() {
           </div>
           <Surface>
             <SectionHeader title="配置差异" />
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[700px] text-left">
-                <thead className="text-caption-1-medium text-text-tertiary"><tr><th className="py-2">参数</th>{rows.map((row: any) => <th key={row.run_id} className="text-right">{row.label}</th>)}</tr></thead>
-                <tbody className="divide-y divide-border-secondary text-body-regular">
+            <div className="mt-3">
+              <Table aria-label="配置差异" size="sm">
+                <TableHeader>
+                  <TableColumn isRowHeader>参数</TableColumn>
+                  {rows.map((row: any) => <TableColumn key={row.run_id} className="text-right">{row.label}</TableColumn>)}
+                </TableHeader>
+                <TableBody>
                   {payload.config_diff.map((diff) => (
-                    <tr key={diff.key}>
-                      <td className="py-2 font-mono text-caption-1-medium text-accent-400">{diff.key}</td>
-                      {rows.map((row: any) => <td key={row.run_id} className="text-right font-mono text-caption-1-medium text-text-secondary">{String(diff.values[String(row.run_id)] ?? "—")}</td>)}
-                    </tr>
+                    <TableRow key={diff.key} id={diff.key}>
+                      <TableCell className="font-mono text-caption-1-medium text-accent-400">{diff.key}</TableCell>
+                      {rows.map((row: any) => <TableCell key={row.run_id} className="text-right font-mono text-caption-1-medium text-text-secondary">{String(diff.values[String(row.run_id)] ?? "—")}</TableCell>)}
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </Surface>
         </div>
