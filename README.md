@@ -23,7 +23,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); Real one-epoch smoke runs have completed for CSPT2, WD-SSMamba, NoCode MSCDM, DGFNet, SSEFN, SCMT, SpectralFormer, HGTFN, CSCANet, DBMGNet, SS-Mamba, and Mamba-in-Mamba; the remaining variants/GCN still need per-model validation. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: seven pytest tests cover ingestion, split fingerprints, native training, API behavior, and a fake external adapter.
+- **Automated tests**: ten pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, and model-package import.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
@@ -39,6 +39,10 @@ In progress / not finished:
 - **Comparison**: compare runs or groups by final metrics, training curves, per-class accuracy, confusion matrices, classification maps, and configuration differences; warns when splits/datasets differ; exports JSON/CSV/Markdown.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters.
+- **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint; assets can be renamed without overwriting older models.
+- **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
+- **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
+- **Consistent UI system**: fixed sidebar, centered content column, unified cards/tables/forms, clear hierarchy and semantic color usage.
 
 ## Architecture
 
@@ -65,7 +69,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (31 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (32 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
@@ -293,12 +297,34 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - External models use their own Python environment; the platform does not install their dependencies into `hsi-platform`.
 - External inference/checkpoint semantics are not unified; checkpoint inference currently supports native PyTorch models only. SVM inference is not wired.
 
+## Model assets and container runtime
+
+### Model assets
+
+- Each completed training run creates one `model_assets` row bound to the best checkpoint (nullable for models without weights).
+- Asset names are editable; run, checkpoint, metrics and split fingerprint stay unchanged. One run has at most one asset.
+- A run with an asset cannot be deleted until the asset is deleted. Deleting an asset does not delete the run or checkpoint file.
+- UI: `/model-assets`; API: `GET/PATCH/DELETE /api/model-assets`.
+
+### Containerized external models
+
+```bash
+./scripts/build_model_image.sh
+# then set in .env:
+HISPLATFORM_MODEL_RUNTIME=docker
+HISPLATFORM_DOCKER_IMAGE=hsi-model-runner:cu118
+HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
+./scripts/start.sh
+```
+
+The image uses `nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04` plus a conda-pack of `Mamba_test`. Runs use `docker run --gpus all`, mount the platform root and external repo (read-only), and keep the source repositories untouched. Docker group permission is required; `scripts/docker_preflight.sh` reports the exact remediation.
+
 ## Database and object storage
 
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 31 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints; comparisons/links/options; reserved audit events.
+- 32 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints; comparisons/links/options; reserved audit events.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -401,12 +427,12 @@ Caveats:
 
 ## Testing and verification
 
-There are seven committed pytest tests. Existing verification:
+There are ten committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).
 - Frontend TypeScript build: `cd frontend && npm run typecheck` and `npm run build`.
-- DB/ORM consistency check: the current `var/hsi.db` has 31 business tables matching `Base.metadata` in `models.py`.
+- DB/ORM consistency check: the current `var/hsi.db` has 32 business tables matching `Base.metadata` in `models.py`.
 
 Useful commands:
 

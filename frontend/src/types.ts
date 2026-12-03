@@ -177,6 +177,45 @@ export interface RunDetail extends RunSummary {
   has_map: boolean;
 }
 
+export interface ModelAsset {
+  id: number;
+  name: string;
+  notes: string;
+  run_id: number;
+  checkpoint_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  model: { id: number; slug: string; name: string; family: string } | null;
+  dataset: {
+    id: number;
+    slug: string;
+    name: string;
+    version: number;
+    version_id: number;
+    classes: number;
+    class_names: string[];
+  } | null;
+  run: {
+    id: number;
+    name: string;
+    seed: number;
+    status: string;
+    stage: string;
+    split_fingerprint: string;
+    duration_sec: number | null;
+    created_at: string | null;
+  } | null;
+  metrics: Record<string, any>;
+  checkpoint: {
+    id: number;
+    epoch: number;
+    file_id: number;
+    url: string;
+    download_url: string;
+  } | null;
+  map_url: string | null;
+}
+
 export interface GroupAggregate {
   mean: number | null;
   std: number | null;
@@ -255,6 +294,7 @@ export interface Dashboard {
     datasets: number;
     dataset_versions: number;
     models: number;
+    model_assets: number;
     runs: number;
     running: number;
     queued: number;

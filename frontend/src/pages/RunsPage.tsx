@@ -61,7 +61,7 @@ export default function RunsPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <PageHeader
         eyebrow="Experiments"
         title="实验"

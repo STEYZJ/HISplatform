@@ -86,7 +86,7 @@ export default function DashboardPage() {
         <MetricCard
           label="模型"
           value={counts.models}
-          hint="原生 + 外部适配器"
+          hint={`${counts.models} 个适配器 · ${counts.model_assets ?? 0} 个训练资产`}
           icon={<Boxes size={16} />}
           accent="linear-gradient(90deg, transparent, #22d3ee88, transparent)"
         />

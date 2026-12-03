@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelRegistry, Run, RunGroup
+from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelAsset, ModelRegistry, Run, RunGroup
 from ..services.model_registry import native_training_schema
 from ..services.object_store import get_object_store
 from .serializers import run_summary
@@ -57,6 +57,7 @@ def _counts(session: Session) -> dict:
         "datasets": int(session.scalar(select(func.count(Dataset.id))) or 0),
         "dataset_versions": int(session.scalar(select(func.count(DatasetVersion.id))) or 0),
         "models": int(session.scalar(select(func.count(ModelRegistry.id))) or 0),
+        "model_assets": int(session.scalar(select(func.count(ModelAsset.id))) or 0),
         "runs": int(session.scalar(select(func.count(Run.id))) or 0),
         "running": int(
             session.scalar(select(func.count(Run.id)).where(Run.status.in_(["starting", "running", "cancelling"])))
@@ -118,6 +119,8 @@ def system_info(session: Session = Depends(get_db)):
         "settings": {
             "max_concurrent_runs": settings.max_concurrent_runs,
             "default_device": settings.default_device,
+            "model_runtime": settings.model_runtime,
+            "docker_image": settings.docker_image,
             "dataset_source_root": str(settings.dataset_source_root),
             "external_repos_root": str(settings.external_repos_root),
             "api_host": settings.api_host,

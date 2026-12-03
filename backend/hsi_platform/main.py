@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import comparisons, datasets, files, groups, models, runs, system
+from .api import comparisons, datasets, files, groups, model_assets, models, runs, system
 from .config import get_settings
 from .db import get_session_factory, init_db
 from .services.model_registry import sync_all_models
@@ -73,6 +73,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         models.router,
         runs.router,
         groups.router,
+        model_assets.router,
         comparisons.router,
         files.router,
     ):

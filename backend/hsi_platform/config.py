@@ -43,6 +43,9 @@ class Settings(BaseSettings):
 
     max_concurrent_runs: int = 1
     default_device: str = "auto"
+    model_runtime: str = "host"  # host | docker
+    docker_image: str = "hsi-model-runner:cu118"
+    docker_python: str = "/opt/env/bin/python"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     cors_origins: list[str] = Field(

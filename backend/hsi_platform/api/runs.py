@@ -15,6 +15,7 @@ from ..models import (
     Artifact,
     Checkpoint,
     DatasetVersion,
+    ModelAsset,
     ModelRegistry,
     Run,
     RunGroup,
@@ -264,6 +265,12 @@ def delete_run(run_id: int, session: Session = Depends(get_db)):
     run = session.get(Run, run_id)
     if run is None:
         raise HTTPException(404, "Run not found")
+    asset = session.scalar(select(ModelAsset).where(ModelAsset.run_id == run.id))
+    if asset is not None:
+        raise HTTPException(
+            409,
+            f"该实验已生成模型资产「{asset.name}」（#{asset.id}），请先删除模型资产再删除实验",
+        )
     store = get_object_store()
     for artifact in session.scalars(select(Artifact).where(Artifact.run_id == run.id)).all():
         try:

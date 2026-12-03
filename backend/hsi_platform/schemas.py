@@ -80,6 +80,11 @@ class ModelSyncResponse(BaseModel):
     models: list[dict]
 
 
+class ModelAssetPatch(BaseModel):
+    name: str | None = None
+    notes: str | None = None
+
+
 class RunCancelResponse(BaseModel):
     ok: bool
     status: str

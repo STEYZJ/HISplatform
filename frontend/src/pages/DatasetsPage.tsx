@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Plus, RefreshCw, Search, Upload } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "../api/client";
@@ -11,6 +11,9 @@ import { formatDate } from "../lib/format";
 export default function DatasetsPage() {
   const queryClient = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const [ingesting, setIngesting] = useState(false);
   const [query, setQuery] = useState("");
   const { data, isLoading } = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
@@ -38,7 +41,41 @@ export default function DatasetsPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div
+      className="fade-in relative space-y-5"
+      onDragEnter={(event) => {
+        event.preventDefault();
+        if (event.dataTransfer.types.includes("Files")) {
+          dragDepth.current += 1;
+          setDragging(true);
+        }
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={(event) => {
+        event.preventDefault();
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        const files = Array.from(event.dataTransfer.files || []);
+        if (files.length) {
+          setDroppedFiles(files);
+          setUploadOpen(true);
+        }
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-6 backdrop-blur-sm">
+          <div className="flex w-full max-w-xl flex-col items-center rounded-3xl border-2 border-dashed border-cyan/60 bg-panel/95 px-8 py-14 text-center shadow-2xl">
+            <Upload size={34} className="mb-4 text-cyan-300" />
+            <div className="text-lg font-semibold text-white">松开鼠标，导入数据集</div>
+            <div className="mt-2 text-sm text-slate-400">支持 .mat / .npy / .npz / .tif / 官方 split 掩膜，自动识别 cube 与 GT</div>
+          </div>
+        </div>
+      )}
       <PageHeader
         eyebrow="Datasets"
         title="数据集"
@@ -47,7 +84,7 @@ export default function DatasetsPage() {
           <>
             <button className="btn" onClick={ingest} disabled={ingesting}>
               {ingesting ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={15} />}
-              从源目录入库
+              扫描源目录
             </button>
             <button className="btn btn-primary" onClick={() => setUploadOpen(true)}>
               <Upload size={15} /> 上传数据集
@@ -57,7 +94,7 @@ export default function DatasetsPage() {
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative max-w-sm flex-1">
+        <div className="relative max-w-md flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
@@ -66,7 +103,10 @@ export default function DatasetsPage() {
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <div className="text-[11px] text-slate-500">{filtered.length} 个数据集</div>
+        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+          <span className="mono tabular text-slate-300">{filtered.length}</span>
+          <span>个数据集</span>
+        </div>
       </div>
 
       {isLoading ? (
@@ -80,7 +120,7 @@ export default function DatasetsPage() {
             return (
               <Link key={dataset.id} to={`/datasets/${dataset.id}`} className="group">
                 <Panel className="h-full overflow-hidden transition group-hover:border-cyan/30 group-hover:shadow-[0_0_30px_rgba(34,211,238,0.08)]">
-                  <div className="relative h-40 overflow-hidden border-b border-line/60 bg-black/40">
+                  <div className="relative aspect-[16/9] overflow-hidden border-b border-line/60 bg-black/40">
                     {latest?.preview_rgb_url ? (
                       <img
                         src={latest.preview_rgb_url}
@@ -112,7 +152,7 @@ export default function DatasetsPage() {
                         <div className="text-[9px] uppercase tracking-wider text-slate-500">classes</div>
                       </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
                       <div className="rounded-lg border border-line/50 bg-panel2/40 px-1 py-1.5">
                         <div className="mono text-[11px] text-slate-200">{latest?.shape?.join("×") || "—"}</div>
                         <div className="text-[9px] text-slate-500">shape</div>
@@ -158,8 +198,12 @@ export default function DatasetsPage() {
 
       <UploadModal
         open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
+        onClose={() => {
+          setUploadOpen(false);
+          setDroppedFiles([]);
+        }}
         onUploaded={() => queryClient.invalidateQueries({ queryKey: ["datasets"] })}
+        initialFiles={droppedFiles}
       />
     </div>
   );

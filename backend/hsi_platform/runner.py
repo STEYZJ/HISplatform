@@ -15,6 +15,7 @@ from .db import get_session_factory, init_db
 from .models import Artifact, Run, utcnow
 from .services.files import put_path_as_file
 from .services.object_store import get_object_store
+from .services.model_assets import create_asset_for_run
 from .services.runner_external import run_external_training
 from .training.trainer import run_training
 
@@ -112,6 +113,11 @@ def execute_run(run_id: int) -> int:
         run.pid = None
         run.error = ""
         run.updated_at = utcnow()
+        if run.kind == "train":
+            try:
+                create_asset_for_run(session, run)
+            except Exception:
+                print("warning: could not create model asset", flush=True)
         _upload_log(session, run, store, log_path)
         session.commit()
         print(f"=== run {run_id} completed in {run.duration_sec:.1f}s ===", flush=True)

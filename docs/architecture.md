@@ -125,6 +125,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 
 - 只支持原生 PyTorch 模型 checkpoint；从对象存储下载 checkpoint，恢复模型结构、PCA 维数、patch size 和参数。SVM 的 joblib checkpoint 尚未接入推理。
 - 对指定数据集版本做全场景（默认仅标注像素）预测，生成分类图、标签数组和指标；创建一个 `kind=inference` 的新 run，保留 `parent_run_id` 和 `checkpoint_id`。
+- 训练 run 完成后由 `services/model_assets.py` 自动创建 `model_assets` 记录；资产绑定 best checkpoint，可重命名，不允许覆盖旧资产；有资产的 run 删除前需先删除资产。
 
 ### 3.7 外部模型适配器
 
@@ -138,8 +139,9 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 逐行解析日志中的 epoch/loss/OA/AA/Kappa，写入 `run_metrics`。
 - 训练结束后按 `result.glob` 找结果 JSON，按 `result.metrics` 的路径和 `scale` 解析指标；按 `artifacts[].glob` 收集产物并上传；checkpoint 类型同时写 `checkpoints` 表。
 - `doctor()` 检查入口文件、Python 解释器和可选 imports，结果写入 `models.status/status_detail`。
+- 容器运行时：`HISPLATFORM_MODEL_RUNTIME=docker` 时，外部命令被包装为 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache；镜像由 `scripts/build_model_image.sh` 基于 conda-pack 的 `Mamba_test` 环境构建。
 
-当前 `adapters/` 已有一批 YAML 适配器；上述框架已支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args` 等仓库差异。但不同仓库的数据根、输出布局、结果格式和 checkpoint 语义差异很大，外部模型尚未全部完成端到端验证；当前主库已有完成和失败的外部 run。
+当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。12 个代表性外部模型已完成真实 1 epoch smoke；其余模型已通过 doctor 和命令构造验证，但仍需逐模型真实训练。
 
 ## 4. 数据流
 
@@ -282,7 +284,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（31 张）
+### 5.2 表清单（32 张）
 
 #### 文件与数据集
 
@@ -329,6 +331,7 @@ SQLite + 对象存储
 | `run_confusion` | 混淆矩阵的非零元素 | `id` PK；`run_id` FK；`epoch`、`phase`、`true_class`、`pred_class`、`count`；UNIQUE(`run_id`,`epoch`,`phase`,`true_class`,`pred_class`) |
 | `artifacts` | run 的普通产物 | `id` PK；`run_id` FK；`file_id` FK；`kind`、`name`、`created_at` |
 | `checkpoints` | run 的模型权重 | `id` PK；`run_id` FK；`file_id` FK；`epoch`、`is_best`、`created_at` |
+| `model_assets` | 每次训练产出的不可变模型资产 | `id` PK；`name`、`notes`；`run_id` FK UNIQUE（RESTRICT）；`checkpoint_id` FK（RESTRICT，可为空）；`model_id`/`dataset_version_id` FK；时间戳 |
 
 #### 对比与审计
 
@@ -354,6 +357,7 @@ models 1---N model_datasets
 run_groups 1---N runs
 runs 1---N run_params / run_tags / run_metrics / run_confusion / artifacts / checkpoints
 runs 1---1 run_summaries
+runs 1---1 model_assets（训练 run 完成后自动生成；有资产的 run 不能直接删除）
 run_metrics 1---N run_metric_classes
 comparisons 1---N comparison_runs N---1 runs
             1---N comparison_groups N---1 run_groups
@@ -367,6 +371,7 @@ files 1---N dataset_files / splits / artifacts / checkpoints
 - 常用查询列有索引：`runs.status`、`runs.created_at`、`runs.dataset_version_id`、`runs.model_id`、`splits.fingerprint`、`files.sha256`、`files.object_key` 等。
 - 复合唯一约束防止重复登记和重复指标。
 - `runs.checkpoint_id` 是软引用（整数，没有数据库级 FK），推理接口在服务层校验 checkpoint 属于该 run；这样避免 `runs` 与 `checkpoints` 的循环外键。
+- `model_assets.run_id` 是 UNIQUE + RESTRICT：一次训练最多一个模型资产，删除训练前必须先删除资产；资产只重命名，不覆盖旧 checkpoint。
 
 ## 6. 对象存储布局
 

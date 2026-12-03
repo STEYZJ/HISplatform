@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from hsi_platform.api.serializers import run_summary
 from hsi_platform.db import get_session_factory
-from hsi_platform.models import Artifact, Checkpoint, ModelRegistry, Run
+from hsi_platform.models import Artifact, Checkpoint, ModelAsset, ModelRegistry, Run
 from hsi_platform.runner import execute_run
 from hsi_platform.services.dataset_ingest import ingest_dataset_dir
 from hsi_platform.services.model_registry import sync_all_models
@@ -70,9 +70,22 @@ def test_ingest_split_and_native_training(isolated_platform, synthetic_dataset):
     checkpoints = session.scalars(select(Checkpoint).where(Checkpoint.run_id == run_id)).all()
     assert checkpoints
     assert any(cp.is_best for cp in checkpoints)
+    asset = session.scalar(select(ModelAsset).where(ModelAsset.run_id == run_id))
+    assert asset is not None
+    assert asset.checkpoint_id is not None
     payload = run_summary(session, run, detail=True)
     assert payload["metrics"]["oa"] is not None
     assert payload["metrics_series"]["test"]
+    from hsi_platform.main import create_app as create_app_for_asset
+    from fastapi.testclient import TestClient as AssetClient
+
+    client = AssetClient(create_app_for_asset(start_scheduler=False))
+    with client:
+        response = client.patch(f"/api/model-assets/{asset.id}", json={"name": "renamed smoke model"})
+        assert response.status_code == 200
+        assert response.json()["name"] == "renamed smoke model"
+        blocked = client.delete(f"/api/runs/{run_id}")
+        assert blocked.status_code == 409
     session.close()
 
 

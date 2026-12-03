@@ -12,6 +12,7 @@ from ..models import Artifact, Checkpoint, DatasetVersion, FileRecord, ModelRegi
 from ..utils import json_safe, write_json
 from .adapters import (
     build_command,
+    build_docker_command,
     collect_artifacts,
     load_adapter,
     parse_history_line,
@@ -75,7 +76,7 @@ def run_external_training(
     external_root = materialize_external_root(session, version, store)
     output_dir = work_dir / spec.output_subdir
     output_dir.mkdir(parents=True, exist_ok=True)
-    command = build_command(
+    host_command = build_command(
         spec,
         params=run.params or {},
         dataset_slug=dataset.slug,
@@ -85,7 +86,42 @@ def run_external_training(
         run_id=run.id,
         data_root=str(external_root.parent),
     )
-    cwd = spec.resolved_source_path if spec.cwd_mode == "repo" else work_dir
+    from ..config import get_settings
+    import shutil
+
+    settings = get_settings()
+    runtime = (spec.runtime or settings.model_runtime or "host").lower()
+    command = host_command
+    if runtime == "docker":
+        docker_bin = shutil.which("docker")
+        if not docker_bin:
+            raise RuntimeError("Docker runtime requested but docker executable is not available")
+        image = spec.docker_image or settings.docker_image
+        try:
+            probe = subprocess.run(
+                [docker_bin, "image", "inspect", image],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except Exception as exc:
+            raise RuntimeError(f"Docker is not accessible: {exc}") from exc
+        if probe.returncode != 0:
+            raise RuntimeError(
+                f"Docker image {image} not found. Run scripts/build_model_image.sh first."
+            )
+        command = build_docker_command(
+            spec,
+            host_command,
+            image=image,
+            docker_python=spec.docker_python or settings.docker_python,
+            data_root=str(external_root.parent),
+            work_dir=work_dir,
+            device=run.device,
+            extra_args=spec.docker_extra_args,
+        )
+        command[0] = docker_bin
+    cwd = spec.resolved_source_path if (spec.cwd_mode == "repo" and runtime != "docker") else work_dir
     if spec.cwd_mode != "repo":
         for link in spec.sandbox_links:
             source = spec.resolved_source_path / link

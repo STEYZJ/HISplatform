@@ -221,3 +221,15 @@ License:        GNU AGPLv3
    当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），
    该环境不属于 hsi-platform；GCN 适配器可能需要单独的 TensorFlow 环境。
    外部模型仍在逐个验证，不能把 hsi-platform 的包版本当作外部仓库的依赖清单。
+
+--------------------------------------------------------------------
+8. 容器化运行时（可选）
+--------------------------------------------------------------------
+
+Docker CLI:     /usr/bin/docker（daemon 存在；当前用户 lzj 不在 docker 组）
+Docker 镜像:    hsi-model-runner:cu118（尚未构建，构建脚本：scripts/build_model_image.sh）
+镜像基础:       nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04
+环境打包:       conda-pack -n Mamba_test -> /opt/env
+运行方式:       HISPLATFORM_MODEL_RUNTIME=docker
+注意:           需先执行 sudo usermod -aG docker $USER 并重新登录；
+                或改用 rootless Docker/Apptainer。GCN 的 TF1 环境需单独镜像。

@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import DatasetVersion, ModelAsset
+from ..schemas import ModelAssetPatch
+from .serializers import model_asset_summary
+
+router = APIRouter(prefix="/api", tags=["model-assets"])
+
+
+@router.get("/model-assets")
+def list_model_assets(
+    model_id: int | None = None,
+    dataset_id: int | None = None,
+    q: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_db),
+):
+    stmt = select(ModelAsset)
+    count_stmt = select(func.count(ModelAsset.id))
+    conditions = []
+    if model_id:
+        conditions.append(ModelAsset.model_id == model_id)
+    if dataset_id:
+        version_ids = session.scalars(
+            select(DatasetVersion.id).where(DatasetVersion.dataset_id == dataset_id)
+        ).all()
+        conditions.append(ModelAsset.dataset_version_id.in_(version_ids or [-1]))
+    if q:
+        conditions.append(or_(ModelAsset.name.ilike(f"%{q}%"), ModelAsset.notes.ilike(f"%{q}%")))
+    for condition in conditions:
+        stmt = stmt.where(condition)
+        count_stmt = count_stmt.where(condition)
+    total = int(session.scalar(count_stmt) or 0)
+    assets = session.scalars(
+        stmt.order_by(ModelAsset.id.desc()).offset(offset).limit(limit)
+    ).all()
+    return {"items": [model_asset_summary(session, asset) for asset in assets], "total": total}
+
+
+@router.get("/model-assets/{asset_id}")
+def get_model_asset(asset_id: int, session: Session = Depends(get_db)):
+    asset = session.get(ModelAsset, asset_id)
+    if asset is None:
+        raise HTTPException(404, "Model asset not found")
+    return model_asset_summary(session, asset)
+
+
+@router.patch("/model-assets/{asset_id}")
+def patch_model_asset(asset_id: int, payload: ModelAssetPatch, session: Session = Depends(get_db)):
+    asset = session.get(ModelAsset, asset_id)
+    if asset is None:
+        raise HTTPException(404, "Model asset not found")
+    if payload.name is not None:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(400, "Name cannot be empty")
+        asset.name = name
+    if payload.notes is not None:
+        asset.notes = payload.notes
+    session.commit()
+    return model_asset_summary(session, asset)
+
+
+@router.delete("/model-assets/{asset_id}")
+def delete_model_asset(asset_id: int, session: Session = Depends(get_db)):
+    asset = session.get(ModelAsset, asset_id)
+    if asset is None:
+        raise HTTPException(404, "Model asset not found")
+    session.delete(asset)
+    session.commit()
+    return {"ok": True}

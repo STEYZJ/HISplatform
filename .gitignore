@@ -17,3 +17,10 @@ data/tmp/
 .DS_Store
 
 .zcode/
+
+docker/model-runner/*.tar.gz
+var/build/
+
+adapters/imported_*.yaml
+
+*.tsbuildinfo

@@ -187,7 +187,7 @@ export default function NewRunPage() {
   ];
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <PageHeader
         eyebrow="New Experiment"
         title="新建实验"

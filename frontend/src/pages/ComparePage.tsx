@@ -102,7 +102,7 @@ export default function ComparePage() {
 
   if (!comparisonId && !runIds.length && !groupIds.length) {
     return (
-      <div className="fade-in space-y-5">
+      <div className="fade-in page-stack">
         <PageHeader
           eyebrow="Compare"
           title="对比中心"
@@ -198,7 +198,7 @@ export default function ComparePage() {
   );
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <div className="flex items-center justify-between">
         <button className="btn btn-ghost btn-sm" onClick={() => navigate("/compare")}>
           <ArrowLeft size={14} /> 对比中心

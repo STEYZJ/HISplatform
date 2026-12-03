@@ -3,6 +3,7 @@ import type {
   Dashboard,
   Dataset,
   DatasetVersion,
+  ModelAsset,
   GroupInfo,
   ModelInfo,
   RunDetail,
@@ -70,6 +71,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteSplit: (id: number) => request(`/splits/${id}`, { method: "DELETE" }),
+
+  modelAssets: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
+    request<{ items: ModelAsset[]; total: number }>(`/model-assets${qs(params)}`),
+  modelAsset: (id: number) => request<ModelAsset>(`/model-assets/${id}`),
+  renameModelAsset: (id: number, name: string) =>
+    request<ModelAsset>(`/model-assets/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  deleteModelAsset: (id: number) => request(`/model-assets/${id}`, { method: "DELETE" }),
 
   models: () => request<ModelInfo[]>("/models"),
   model: (id: number) => request<ModelInfo>(`/models/${id}`),
@@ -172,6 +183,40 @@ export function uploadDataset(
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as Dataset);
+        } catch {
+          reject(new Error("Invalid response"));
+        }
+      } else {
+        try {
+          const payload = JSON.parse(xhr.responseText);
+          reject(new Error(payload.detail || xhr.statusText));
+        } catch {
+          reject(new Error(xhr.statusText));
+        }
+      }
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.send(form);
+  });
+}
+
+
+export function uploadModelPackage(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<ModelInfo> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}/models/import-package`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as ModelInfo);
         } catch {
           reject(new Error("Invalid response"));
         }

@@ -81,7 +81,7 @@ export default function DatasetDetailPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <div className="flex items-center justify-between">
         <button className="btn btn-ghost btn-sm" onClick={() => navigate("/datasets")}>
           <ArrowLeft size={14} /> 数据集列表

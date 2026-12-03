@@ -35,8 +35,12 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **checkpoint 与分类图**：保存 best/last checkpoint；训练后生成全场景分类图；原生 PyTorch 模型可从 checkpoint 发起推理 run（SVM 的 joblib 推理尚未接入）。
 - **实验管理**：单 run 或多 seed 实验组；stage、tags、notes；排队、GPU 选择、取消、重试、删除。
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
+- **统一视觉系统**：固定侧栏 + 居中内容区、统一卡片/表格/表单间距、清晰的主次层级、数字右对齐和一致的语义色。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO 保存数据集、split、checkpoint、分类图、日志等大文件；MinIO 不可用时自动回退本地对象目录。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式。
+- **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；新训练不会覆盖旧资产。
+- **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
+- **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
 
 ## 当前状态与边界
 
@@ -55,7 +59,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。CSPT2、WD-SSMamba、NoCode MSCDM、DGFNet、SSEFN、SCMT、SpectralFormer、HGTFN、CSCANet、DBMGNet、SS-Mamba、Mamba-in-Mamba 已完成真实 1 epoch smoke；其余模型（CSPT 其余变体、NoCode 其余五个、GCN）仍需补真实训练验证。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 7 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器。真实 GPU 外部模型 smoke 仍需扩展。
+- **自动化测试**：已有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -83,7 +87,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（31 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（32 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
@@ -290,6 +294,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、RGB/GT 预览、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组、搜索、同步注册表、环境自检（doctor） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run |
+| 模型资产 | `/model-assets` | 每次训练产出的不可变模型；重命名、下载 checkpoint、查看指标/分类图、回到实验 |
 | 实验列表 | `/runs` | 状态/模型/数据集/stage/名称筛选；run 列表与实验组列表 |
 | 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
@@ -379,12 +384,48 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - 外部模型的 checkpoint 推理目前不统一；平台只对原生 PyTorch 模型提供“从 checkpoint 生成分类图”，其余模型下载权重但不承诺重推理。
 - 具体接入步骤见下一节。
 
+## 模型资产与容器运行
+
+### 模型资产
+
+- 每个 `completed` 的训练 run 自动生成一个 `model_assets` 记录，绑定 best checkpoint（无 checkpoint 的模型允许为空）。
+- 资产名称可编辑，run、checkpoint、指标和 split 指纹保持不变；同一 run 只允许一个资产。
+- 有资产关联的 run 不能直接删除，需先删除资产；资产删除不会删除训练记录或权重文件。
+- 页面：`/model-assets`；接口：`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`dataset_id`、`q` 过滤。
+
+### 容器化外部模型
+
+外部模型的兼容性问题可通过 Docker 运行时隔离：
+
+```bash
+# 1) 构建镜像（会把本机 Mamba_test 环境 conda-pack 后放进镜像）
+./scripts/build_model_image.sh
+
+# 2) 在本地 .env 中切换运行时
+HISPLATFORM_MODEL_RUNTIME=docker
+HISPLATFORM_DOCKER_IMAGE=hsi-model-runner:cu118
+HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
+
+# 3) 重启平台
+./scripts/start.sh
+```
+
+- 运行时会用 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache 目录；外部模型仍只读源码。
+- 镜像基于 `nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04`，内含 conda-pack 的 `Mamba_test` 环境；GCN 的 TensorFlow 环境可单独构建镜像。
+- 当前机器用户不在 `docker` 组，脚本会提示先执行 `sudo usermod -aG docker $USER` 并重新登录；平台代码已支持，镜像构建需用户完成该权限配置。
+- 未启用 Docker 时保持 `HISPLATFORM_MODEL_RUNTIME=host`，沿用 `Mamba_test` 环境。
+
+### 拖拽导入
+
+- 数据集：在「数据集」页把文件拖到页面任意位置，松开后自动打开上传并入库。
+- 模型包：在「模型库」→「导入模型包」中拖入 `.zip`，压缩包需含 `adapter.yaml`（或 `model.yaml`）和入口代码；平台会安全解压到 `var/model_packages/<slug>` 并登记适配器。自动生成清单的智能适配预留为 agent 扩展点。
+
 ## 数据库与对象存储设计
 
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 31 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint、对比/关联/选项、审计预留。
+- 32 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint、对比/关联/选项、审计预留。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -486,12 +527,12 @@ doctor:
 
 ## 测试与验证
 
-已有 7 个 pytest 用例，覆盖入库、split 指纹、原生训练、API 和外部适配器。已有验证包括：
+已有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端 TypeScript 构建：`cd frontend && npm run typecheck`、`npm run build`。
-- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 31 张业务表，与 `models.py` 的 `Base.metadata` 一致。
+- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 32 张业务表，与 `models.py` 的 `Base.metadata` 一致。
 
 常用检查命令：
 
@@ -547,7 +588,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、31 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、32 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

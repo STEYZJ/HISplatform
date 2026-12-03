@@ -48,11 +48,11 @@ export function PageHeader({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+    <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
       <div>
         {eyebrow && <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-300/80">{eyebrow}</div>}
-        <h1 className="text-2xl font-semibold tracking-tight text-white md:text-[28px]">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{subtitle}</p>}
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-white md:text-[27px]">{title}</h1>
+        {subtitle && <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-slate-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -77,7 +77,7 @@ export function MetricCard({
   accent?: string;
 }) {
   return (
-    <div className="panel relative overflow-hidden p-4">
+    <div className="panel relative flex h-full min-h-[108px] flex-col justify-between overflow-hidden p-4">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-px opacity-80"
         style={{ background: accent || "linear-gradient(90deg, transparent, #22d3ee88, transparent)" }}
@@ -87,7 +87,7 @@ export function MetricCard({
         {icon && <div className="text-slate-500">{icon}</div>}
       </div>
       <div className="mt-2 flex items-baseline gap-1">
-        <span className={cn("mono text-2xl font-semibold tracking-tight", tone)}>{value}</span>
+        <span className={cn("mono tabular text-[26px] font-semibold leading-none tracking-[-0.03em]", tone)}>{value}</span>
         {unit && <span className="text-xs text-slate-500">{unit}</span>}
       </div>
       {hint && <div className="mt-1 text-[11px] text-slate-500">{hint}</div>}

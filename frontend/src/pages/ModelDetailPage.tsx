@@ -42,7 +42,7 @@ export default function ModelDetailPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <button className="btn btn-ghost btn-sm" onClick={() => navigate("/models")}>
         <ArrowLeft size={14} /> 模型库
       </button>

@@ -7,6 +7,7 @@ import DatasetsPage from "./pages/DatasetsPage";
 import GroupDetailPage from "./pages/GroupDetailPage";
 import ModelDetailPage from "./pages/ModelDetailPage";
 import ModelsPage from "./pages/ModelsPage";
+import ModelAssetsPage from "./pages/ModelAssetsPage";
 import NewRunPage from "./pages/NewRunPage";
 import RunDetailPage from "./pages/RunDetailPage";
 import RunsPage from "./pages/RunsPage";
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="datasets/:id" element={<DatasetDetailPage />} />
         <Route path="models" element={<ModelsPage />} />
         <Route path="models/:id" element={<ModelDetailPage />} />
+        <Route path="model-assets" element={<ModelAssetsPage />} />
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/new" element={<NewRunPage />} />
         <Route path="runs/:id" element={<RunDetailPage />} />

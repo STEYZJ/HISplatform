@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Boxes, Cpu, RefreshCw, Search, Stethoscope } from "lucide-react";
+import { Activity, Boxes, Cpu, PackageOpen, RefreshCw, Search, Stethoscope, UploadCloud } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "../api/client";
 import { Chip, EmptyState, PageHeader, Panel, Spinner, StatusBadge } from "../components/ui";
+import { ModelImportModal } from "../components/ModelImportModal";
 import { cn } from "../lib/format";
 
 export default function ModelsPage() {
@@ -12,6 +13,7 @@ export default function ModelsPage() {
   const [query, setQuery] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [doctorId, setDoctorId] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["models"], queryFn: api.models });
   const models = useMemo(
     () =>
@@ -56,16 +58,24 @@ export default function ModelsPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <PageHeader
         eyebrow="Model Zoo"
         title="模型库"
         subtitle="原生模型由平台统一训练；对比模型通过只读适配器调用各自仓库和 conda 环境。"
         actions={
-          <button className="btn" onClick={sync} disabled={syncing}>
-            {syncing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={15} />}
-            同步模型库
-          </button>
+          <>
+            <Link className="btn" to="/model-assets">
+              <PackageOpen size={15} /> 训练模型资产
+            </Link>
+            <button className="btn" onClick={() => setImportOpen(true)}>
+              <UploadCloud size={15} /> 导入模型包
+            </button>
+            <button className="btn" onClick={sync} disabled={syncing}>
+              {syncing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={15} />}
+              同步模型库
+            </button>
+          </>
         }
       />
 
@@ -86,13 +96,13 @@ export default function ModelsPage() {
           {grouped.map(([family, items]) => (
             <div key={family}>
               <div className="mb-3 flex items-center gap-3">
-                <h2 className="text-sm font-semibold text-slate-200">{family}</h2>
+                <h2 className="text-[13px] font-semibold text-slate-200">{family}</h2>
                 <div className="h-px flex-1 bg-line/60" />
                 <span className="text-[10px] text-slate-500">{items.length}</span>
               </div>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {items.map((model) => (
-                  <Panel key={model.id} className="group flex flex-col p-4 transition hover:border-cyan/30">
+                  <Panel key={model.id} className="panel-hover group flex h-full flex-col p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <Link to={`/models/${model.id}`} className="text-[15px] font-semibold text-slate-100 hover:text-cyan-200">
@@ -154,6 +164,15 @@ export default function ModelsPage() {
           }
         />
       )}
+
+      <ModelImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => {
+          queryClient.invalidateQueries({ queryKey: ["models"] });
+          queryClient.invalidateQueries({ queryKey: ["system"] });
+        }}
+      />
     </div>
   );
 }

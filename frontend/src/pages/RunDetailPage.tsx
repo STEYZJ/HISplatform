@@ -175,7 +175,7 @@ export default function RunDetailPage() {
   };
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <button className="btn btn-ghost btn-sm" onClick={() => navigate("/runs")}>
         <ArrowLeft size={14} /> 实验列表
       </button>

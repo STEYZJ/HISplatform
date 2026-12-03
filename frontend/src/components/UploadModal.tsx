@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 import { uploadDataset } from "../api/client";
@@ -9,10 +9,12 @@ export function UploadModal({
   open,
   onClose,
   onUploaded,
+  initialFiles,
 }: {
   open: boolean;
   onClose: () => void;
   onUploaded: (dataset: Dataset) => void;
+  initialFiles?: File[];
 }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -20,6 +22,10 @@ export function UploadModal({
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open && initialFiles?.length) setFiles(initialFiles);
+  }, [open, initialFiles]);
 
   const submit = async () => {
     if (!name.trim()) {

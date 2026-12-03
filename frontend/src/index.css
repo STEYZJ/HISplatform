@@ -62,14 +62,35 @@ a {
 
 @layer components {
   .panel {
-    @apply rounded-2xl border border-line/80 bg-panel/80 backdrop-blur;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+    @apply rounded-2xl border border-line/80 bg-panel/85 backdrop-blur;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.24);
+  }
+  .panel-hover {
+    @apply transition duration-200;
+  }
+  .panel-hover:hover {
+    @apply border-cyan/25;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(34, 211, 238, 0.06);
+  }
+  .page-stack {
+    @apply space-y-6;
+  }
+  .section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500;
+  }
+  .surface-muted {
+    @apply rounded-xl border border-line/60 bg-panel2/35;
   }
   .panel-soft {
     @apply rounded-xl border border-line/70 bg-panel2/60;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-panel2 px-3.5 py-2 text-sm font-medium text-slate-200 transition;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line bg-panel2 px-3.5 text-[13px] font-medium text-slate-200 transition;
+  }
+  .btn:focus-visible,
+  .input:focus-visible,
+  .select:focus-visible {
+    @apply outline-none ring-2 ring-cyan/30 ring-offset-2 ring-offset-ink;
   }
   .btn:hover {
     @apply border-cyan/40 bg-slate-800/80 text-white;
@@ -98,12 +119,12 @@ a {
     @apply border-line bg-panel2 text-white;
   }
   .btn-sm {
-    @apply px-2.5 py-1.5 text-xs;
+    @apply h-7 px-2.5 text-xs;
   }
   .input,
   .select,
   .textarea {
-    @apply w-full rounded-lg border border-line bg-ink/70 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-500;
+    @apply h-9 w-full rounded-lg border border-line bg-ink/70 px-3 text-[13px] text-slate-100 outline-none transition placeholder:text-slate-500;
   }
   .input:focus,
   .select:focus,
@@ -123,7 +144,7 @@ a {
     @apply sticky top-0 z-10 border-b border-line bg-panel2/95 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-400 backdrop-blur;
   }
   .data-table tbody td {
-    @apply border-b border-line/50 px-3 py-2.5 align-middle;
+    @apply border-b border-line/50 px-3 py-3 align-middle;
   }
   .data-table tbody tr {
     @apply transition-colors;
@@ -164,4 +185,17 @@ a {
   border-radius: 10px !important;
   border: 1px solid #1b2a44 !important;
   background: #0c1322 !important;
+}
+
+
+/* Keep page-level rhythm consistent and centered on wide screens. */
+.page-shell {
+  width: 100%;
+  max-width: 1480px;
+  margin-inline: auto;
+}
+
+/* Numeric columns and KPI values stay optically aligned. */
+.tabular {
+  font-variant-numeric: tabular-nums;
 }

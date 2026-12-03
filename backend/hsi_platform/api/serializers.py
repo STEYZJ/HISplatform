@@ -322,3 +322,68 @@ def comparison_summary(session: Session, comparison: Comparison, detail: bool = 
             if run is not None
         ]
     return payload
+
+
+def model_asset_summary(session: Session, asset) -> dict:
+    run = asset.run
+    model = asset.model or (session.get(ModelRegistry, asset.model_id) if asset.model_id else None)
+    version = asset.dataset_version
+    dataset = session.get(Dataset, version.dataset_id) if version else None
+    metrics = run.metrics if run is not None else {}
+    checkpoint = asset.checkpoint
+    map_url = None
+    if run is not None:
+        map_artifact = next((item for item in run.artifacts if item.kind == "classification_map"), None)
+        if map_artifact is not None:
+            map_url = file_url(map_artifact.file_id)
+    return {
+        "id": asset.id,
+        "name": asset.name,
+        "notes": asset.notes,
+        "run_id": asset.run_id,
+        "checkpoint_id": asset.checkpoint_id,
+        "created_at": asset.created_at.isoformat() if asset.created_at else None,
+        "updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
+        "model": {
+            "id": model.id,
+            "slug": model.slug,
+            "name": model.name,
+            "family": model.family,
+        }
+        if model
+        else None,
+        "dataset": {
+            "id": dataset.id,
+            "slug": dataset.slug,
+            "name": dataset.name,
+            "version": version.version,
+            "version_id": version.id,
+            "classes": version.classes,
+            "class_names": version.class_names,
+        }
+        if dataset and version
+        else None,
+        "run": {
+            "id": run.id,
+            "name": run.name,
+            "seed": run.seed,
+            "status": run.status,
+            "stage": run.stage,
+            "split_fingerprint": run.split_fingerprint,
+            "duration_sec": run.duration_sec,
+            "created_at": run.created_at.isoformat() if run.created_at else None,
+        }
+        if run
+        else None,
+        "metrics": metrics,
+        "checkpoint": {
+            "id": checkpoint.id,
+            "epoch": checkpoint.epoch,
+            "file_id": checkpoint.file_id,
+            "url": file_url(checkpoint.file_id),
+            "download_url": file_url(checkpoint.file_id, download=True),
+        }
+        if checkpoint
+        else None,
+        "map_url": map_url,
+    }

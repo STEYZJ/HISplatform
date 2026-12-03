@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -70,3 +70,90 @@ def _load_siblings(directory: Path):
     from ..services.adapters import load_adapter_files
 
     return load_adapter_files(directory)
+
+
+@router.post("/models/import-package")
+def import_model_package(file: UploadFile = File(...), session: Session = Depends(get_db)):
+    """Import a local model package containing adapter.yaml (agent-friendly contract).
+
+    The package is extracted under var/model_packages/<slug>; a generated adapter
+    is written to adapters/imported_<slug>.yaml and loaded into the registry.
+    Intelligent adapter synthesis can later be delegated to an agent.
+    """
+    import shutil
+    import tempfile
+    import uuid
+    import zipfile
+    from pathlib import Path
+
+    import yaml
+
+    from ..config import get_settings
+    from ..utils import slugify
+
+    settings = get_settings()
+    if not (file.filename or "").lower().endswith(".zip"):
+        raise HTTPException(400, "模型包必须是 .zip")
+    temp_dir = Path(tempfile.mkdtemp(prefix="model_package_"))
+    archive = temp_dir / "package.zip"
+    try:
+        with open(archive, "wb") as handle:
+            shutil.copyfileobj(file.file, handle, length=1024 * 1024)
+        if archive.stat().st_size > 1024 * 1024 * 1024:
+            raise HTTPException(400, "模型包超过 1GB")
+        with zipfile.ZipFile(archive) as zf:
+            members = zf.infolist()
+            if len(members) > 20000:
+                raise HTTPException(400, "模型包文件数过多")
+            for member in members:
+                name = member.filename.replace("\\", "/")
+                if name.startswith("/") or ".." in Path(name).parts:
+                    raise HTTPException(400, f"非法路径: {member.filename}")
+                if member.is_dir():
+                    continue
+                target = (temp_dir / "extracted" / name).resolve()
+                root = (temp_dir / "extracted").resolve()
+                if root not in target.parents and target != root:
+                    raise HTTPException(400, f"非法路径: {member.filename}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+        extracted = temp_dir / "extracted"
+        manifests = sorted(extracted.rglob("adapter.y*ml")) + sorted(extracted.rglob("model.y*ml"))
+        if not manifests:
+            raise HTTPException(
+                422,
+                "模型包缺少 adapter.yaml。平台可以先导入带清单的模型包；自动智能适配可后续接入 agent。",
+            )
+        manifest_path = manifests[0]
+        data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(data, dict) or not data.get("slug"):
+            raise HTTPException(422, "adapter.yaml 缺少 slug")
+        package_root = manifest_path.parent
+        entry = str(data.get("entry", ""))
+        if entry and not (package_root / entry).is_file():
+            raise HTTPException(422, f"adapter entry 不存在: {entry}")
+        slug = slugify(str(data["slug"]))
+        target_dir = settings.var_dir / "model_packages" / slug
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        shutil.copytree(package_root, target_dir)
+        rel_source = target_dir.relative_to(settings.root_dir).as_posix()
+        data["slug"] = slug
+        data["source_path"] = rel_source
+        data.setdefault("python_env", "")
+        adapter_path = settings.adapters_dir / f"imported_{slug}.yaml"
+        adapter_path.parent.mkdir(parents=True, exist_ok=True)
+        adapter_path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        sync_all_models(session)
+        record = session.scalar(select(ModelRegistry).where(ModelRegistry.slug == slug))
+        if record is None:
+            raise HTTPException(500, "模型导入后未出现在注册表中")
+        return model_summary(session, record)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(400, f"模型包导入失败: {exc}") from exc
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)

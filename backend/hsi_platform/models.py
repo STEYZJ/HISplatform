@@ -891,6 +891,34 @@ class ComparisonOption(Base):
     comparison: Mapped["Comparison"] = relationship(back_populates="option_rows")
 
 
+class ModelAsset(Base):
+    __tablename__ = "model_assets"
+    __table_args__ = (UniqueConstraint("run_id", name="uq_model_asset_run"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(256))
+    notes: Mapped[str] = mapped_column(Text, default="")
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("runs.id", ondelete="RESTRICT"), index=True
+    )
+    checkpoint_id: Mapped[int | None] = mapped_column(
+        ForeignKey("checkpoints.id", ondelete="RESTRICT")
+    )
+    model_id: Mapped[int | None] = mapped_column(ForeignKey("models.id", ondelete="SET NULL"))
+    dataset_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("dataset_versions.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    run: Mapped["Run"] = relationship()
+    checkpoint: Mapped["Checkpoint | None"] = relationship()
+    model: Mapped["ModelRegistry | None"] = relationship()
+    dataset_version: Mapped["DatasetVersion | None"] = relationship()
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

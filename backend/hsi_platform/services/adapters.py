@@ -51,6 +51,10 @@ class AdapterSpec:
     capabilities: dict = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
     cwd_mode: str = "sandbox"
+    runtime: str = ""
+    docker_image: str = ""
+    docker_python: str = ""
+    docker_extra_args: list[str] = field(default_factory=list)
     adapter_file: Path = Path("")
 
     @property
@@ -168,6 +172,10 @@ def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
         capabilities=dict(data.get("capabilities") or {}),
         meta=dict(data.get("meta") or {}),
         cwd_mode=str(data.get("cwd_mode", "sandbox")),
+        runtime=str(data.get("runtime", "")),
+        docker_image=str(data.get("docker_image", "")),
+        docker_python=str(data.get("docker_python", "")),
+        docker_extra_args=[str(x) for x in (data.get("docker_extra_args") or [])],
         adapter_file=path,
     )
 
@@ -537,3 +545,45 @@ def shutil_which(command: str) -> str | None:
     import shutil
 
     return shutil.which(command)
+
+
+def build_docker_command(
+    spec: AdapterSpec,
+    host_command: list[str],
+    *,
+    image: str,
+    docker_python: str,
+    data_root: str,
+    work_dir: Path,
+    device: str,
+    extra_args: list[str] | None = None,
+) -> list[str]:
+    import os as _os
+    from ..config import get_settings
+
+    root = str(get_settings().root_dir)
+    source = str(spec.resolved_source_path)
+    pythonpath = _os.pathsep.join([source, str(spec.resolved_source_path.parent)])
+    mounts = [root]
+    if not source.startswith(root.rstrip("/") + "/"):
+        mounts.append(source)
+    command = ["docker", "run", "--rm", "--ipc=host"]
+    if str(device).lower().startswith("cuda"):
+        command.extend(["--gpus", "all"])
+    command.extend(["--user", f"{_os.getuid()}:{_os.getgid()}"])
+    for path in dict.fromkeys(mounts):
+        command.extend(["-v", f"{path}:{path}"])
+    command.extend(["-w", str(work_dir)])
+    command.extend(["-e", f"HSI_DATA_ROOT={data_root}"])
+    command.extend(["-e", f"PYTHONPATH={pythonpath}"])
+    command.extend(["-e", "PYTHONNOUSERSITE=1"])
+    command.extend(["-e", "MPLBACKEND=Agg"])
+    command.extend(["-e", "HOME=/tmp"])
+    cuda_visible = _os.environ.get("CUDA_VISIBLE_DEVICES", "")
+    if cuda_visible:
+        command.extend(["-e", f"CUDA_VISIBLE_DEVICES={cuda_visible}"])
+    if extra_args:
+        command.extend(extra_args)
+    command.extend([image, docker_python or "/opt/env/bin/python"])
+    command.extend(host_command[1:])
+    return command

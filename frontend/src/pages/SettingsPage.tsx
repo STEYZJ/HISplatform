@@ -53,7 +53,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="fade-in space-y-5">
+    <div className="fade-in page-stack">
       <PageHeader
         eyebrow="System"
         title="系统设置"
@@ -76,6 +76,8 @@ export default function SettingsPage() {
           <InfoRow label="文档" value={<a className="text-cyan-200" href="/api/docs" target="_blank">/api/docs</a>} />
           <InfoRow label="并发任务" value={String(data.settings.max_concurrent_runs)} />
           <InfoRow label="默认设备" value={String(data.settings.default_device)} />
+          <InfoRow label="模型运行时" value={String(data.settings.model_runtime)} />
+          <InfoRow label="容器镜像" value={String(data.settings.docker_image)} />
           <InfoRow label="源数据目录" value={String(data.settings.dataset_source_root)} />
           <InfoRow label="对比模型根目录" value={String(data.settings.external_repos_root)} />
           <div className="mt-3 grid grid-cols-4 gap-2 text-center">
