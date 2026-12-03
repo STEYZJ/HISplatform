@@ -424,7 +424,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 | `var/logs/api.log` | `scripts/start.sh` 启动的 API 日志 | 是 |
 | `var/logs/minio.log` | MinIO 日志 | 是 |
 | `var/bin/minio` | MinIO 二进制 | 是（可用 `scripts/setup_minio.sh` 重新下载） |
-| `var/minio-data/` 或 `~/.hsi-platform/minio-data/` | MinIO 数据目录 | 视配置；默认在用户目录 |
+| `var/minio-data/` | MinIO 数据目录 | 项目内，已 gitignore；由 `HISPLATFORM_MINIO_DATA_DIR` 覆盖 |
 | `var/api.pid`、`var/minio.pid` | 进程 pid 文件 | 是 |
 | `data/tmp/` | 上传临时目录 | 是 |
 | `data/cache/` | 预留数据缓存 | 是 |

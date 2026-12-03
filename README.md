@@ -161,7 +161,7 @@ The script downloads the MinIO binary to `var/bin/minio`. `scripts/start.sh` sta
 
 - S3 endpoint: `127.0.0.1:9000`
 - Console: `127.0.0.1:9001`
-- Data directory: `HISPLATFORM_MINIO_DATA_DIR`, for example `~/.hsi-platform/minio-data`
+- Data directory: `HISPLATFORM_MINIO_DATA_DIR`, default `var/minio-data` inside the project (gitignored)
 
 To use the local object store instead:
 
@@ -244,7 +244,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | `HISPLATFORM_MINIO_SECRET_KEY` | local example value | MinIO secret key; never commit real credentials |
 | `HISPLATFORM_MINIO_BUCKET` | `hsi-platform` | Object bucket |
 | `HISPLATFORM_MINIO_SECURE` | `false` | Use HTTPS |
-| `HISPLATFORM_MINIO_DATA_DIR` | `~/.hsi-platform/minio-data` | MinIO data directory outside the repository |
+| `HISPLATFORM_MINIO_DATA_DIR` | `var/minio-data` | MinIO data directory inside the project (gitignored) |
 | `HISPLATFORM_DATASET_SOURCE_ROOT` | relative path | Local dataset root |
 | `HISPLATFORM_EXTERNAL_REPOS_ROOT` | relative path | External model repository root |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | Concurrent runs; keep 1 for SQLite |
@@ -345,6 +345,14 @@ python scripts/import_history.py --apply
 - Copies result files, logs, maps, confusion matrices and checkpoints into `runs/<id>/...`; training runs with checkpoints get model assets.
 - Idempotent: a `[history:<key>]` marker derived from the file path and content prevents duplicate imports.
 - Imported runs use stage “历史导入” and the `imported` tag, and work in comparisons.
+
+## Project boundaries and read-only sources
+
+- **Original data is read-only**: dataset roots, model repositories under `../lab/对比模型`, and historical result directories are only read, never written back or modified.
+- **Model source copies**: the 19 external model repositories are copied to `vendor/models/compare/`; adapters and containers use the copies. Future model changes go into the copies only.
+- **Results stay in the project**: SQLite at `var/hsi.db`, MinIO objects at `var/minio-data/`, run work directories at `var/work/`, caches and logs at `var/cache/` and `var/logs/`. All are project-local and gitignored.
+- **Historical results are copied, not referenced**: metrics go into the project database, while result files, logs, maps and checkpoints are copied into the project MinIO; source result directories stay untouched.
+- **The container is environment-only**: `hsi-model-runner:cu118` provides Python/CUDA dependencies; it neither contains nor modifies the original model repositories.
 
 ## Database and object storage
 

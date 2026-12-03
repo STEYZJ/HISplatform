@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     minio_secret_key: str = "change-me"
     minio_bucket: str = "hsi-platform"
     minio_secure: bool = False
+    minio_data_dir: Path = PROJECT_ROOT / "var" / "minio-data"
     local_objects_dir: Path = PROJECT_ROOT / "var" / "objects"
 
     cache_dir: Path = PROJECT_ROOT / "var" / "cache"

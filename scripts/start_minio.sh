@@ -12,7 +12,7 @@ if [ -f "$ROOT/.env" ]; then
 fi
 
 MINIO_BIN="${MINIO_BIN:-$ROOT/var/bin/minio}"
-DATA_DIR="${HISPLATFORM_MINIO_DATA_DIR:-$HOME/.hsi-platform/minio-data}"
+DATA_DIR="${HISPLATFORM_MINIO_DATA_DIR:-$ROOT/var/minio-data}"
 ADDRESS="${HISPLATFORM_MINIO_ADDRESS:-127.0.0.1:9000}"
 CONSOLE="${HISPLATFORM_MINIO_CONSOLE:-127.0.0.1:9001}"
 PID_FILE="$ROOT/var/minio.pid"

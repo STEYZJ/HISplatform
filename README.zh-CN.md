@@ -184,7 +184,7 @@ bash scripts/setup_minio.sh
 
 - S3 地址：`127.0.0.1:9000`
 - 控制台：`127.0.0.1:9001`
-- 数据目录：`HISPLATFORM_MINIO_DATA_DIR`，示例值为 `~/.hsi-platform/minio-data`
+- 数据目录：`HISPLATFORM_MINIO_DATA_DIR`，默认 `var/minio-data`（项目内，已 gitignore）
 
 如果不需要 MinIO，可在 `.env` 中设置：
 
@@ -279,7 +279,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | `HISPLATFORM_MINIO_SECRET_KEY` | 本地示例值 | MinIO 密钥；不要提交真实凭据 |
 | `HISPLATFORM_MINIO_BUCKET` | `hsi-platform` | 对象存储 bucket |
 | `HISPLATFORM_MINIO_SECURE` | `false` | 是否使用 HTTPS |
-| `HISPLATFORM_MINIO_DATA_DIR` | `~/.hsi-platform/minio-data` | MinIO 数据目录（在仓库外） |
+| `HISPLATFORM_MINIO_DATA_DIR` | `var/minio-data` | MinIO 数据目录（项目内，gitignore） |
 | `HISPLATFORM_DATASET_SOURCE_ROOT` | 相对路径 | 本地数据集根目录，按环境修改 |
 | `HISPLATFORM_EXTERNAL_REPOS_ROOT` | 相对路径 | 外部对比模型仓库根目录，按环境修改 |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | 同时运行的 run 数；SQLite 单机建议 1 |
@@ -445,6 +445,14 @@ python scripts/import_history.py --apply
 - 结果文件、日志、分类图、混淆矩阵和 checkpoint 复制到 `runs/<id>/...`；有 checkpoint 的训练会生成模型资产。
 - 每次导入用结果文件内容和路径生成 `[history:<key>]` 去重键，重复执行不会重复导入。
 - 导入的 run 使用阶段「历史导入」和 `imported` 标签，可按模型/数据集/seed 参与对比。
+
+## 项目边界与只读原则
+
+- **原始数据只读**：数据集源目录、`../lab/对比模型` 下的模型仓库和历史结果目录只读取，不写回、不修改原文件。
+- **模型代码副本**：19 个外部模型源码复制到 `vendor/models/compare/`，适配器和容器只使用副本；后续适配修改只改副本。
+- **结果落在项目内**：SQLite 在 `var/hsi.db`，MinIO 对象在 `var/minio-data/`，运行工作目录在 `var/work/`，缓存和日志在 `var/cache/`、`var/logs/`；这些目录都在项目内且已 gitignore。
+- **历史结果复制而非引用**：历史实验的指标写入本项目数据库，结果文件、日志、分类图和 checkpoint 复制进本项目 MinIO；原结果目录保持不变。
+- **容器只负责环境**：`hsi-model-runner:cu118` 镜像只提供 Python/CUDA 依赖，不包含也不修改原始模型仓库。
 
 ## 数据库与对象存储设计
 
