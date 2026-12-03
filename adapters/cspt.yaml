@@ -2,7 +2,7 @@ slug: cspt
 name: CSPT
 family: Transformer
 description: CP-Transformer reproduction from /对比模型/CSPT.
-source_path: ../lab/对比模型/CSPT
+source_path: vendor/models/compare/CSPT
 entry: train.py
 python_env: Mamba_test
 supported_datasets:

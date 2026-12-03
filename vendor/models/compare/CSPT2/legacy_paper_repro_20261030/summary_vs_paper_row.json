@@ -1,0 +1,662 @@
+{
+  "PaviaU": {
+    "n": 30,
+    "OA": {
+      "mean": 94.4088646821298,
+      "std": 6.891456566344716
+    },
+    "AA": {
+      "mean": 95.26818400428446,
+      "std": 4.667865253978676
+    },
+    "Kappa": {
+      "mean": 92.89108500834367,
+      "std": 7.952730560725979
+    },
+    "target": {
+      "OA": 94.71,
+      "OA_std": 3.44,
+      "AA": 93.9,
+      "AA_std": 7.07,
+      "Kappa": 93.1,
+      "Kappa_std": 4.46
+    },
+    "delta": {
+      "OA": -0.301135317870191,
+      "AA": 1.3681840042844584,
+      "Kappa": -0.20891499165632865
+    },
+    "runs": [
+      {
+        "seed": 49,
+        "OA": 95.95501925063387,
+        "AA": 92.28068216846653,
+        "Kappa": 94.65205155456162,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_00_seed_49/summary.json"
+      },
+      {
+        "seed": 50,
+        "OA": 62.167809183960934,
+        "AA": 89.29431169953683,
+        "Kappa": 57.37155619638416,
+        "best_epoch": 498,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_01_seed_50/summary.json"
+      },
+      {
+        "seed": 51,
+        "OA": 97.13588130340877,
+        "AA": 98.89411220148389,
+        "Kappa": 96.23895770842661,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_02_seed_51/summary.json"
+      },
+      {
+        "seed": 52,
+        "OA": 99.04685885998686,
+        "AA": 98.9033063084292,
+        "Kappa": 98.73633731418833,
+        "best_epoch": 496,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_03_seed_52/summary.json"
+      },
+      {
+        "seed": 53,
+        "OA": 96.06301061132501,
+        "AA": 94.0860612343779,
+        "Kappa": 94.80500640425655,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_04_seed_53/summary.json"
+      },
+      {
+        "seed": 54,
+        "OA": 96.30716499201803,
+        "AA": 98.24027912908025,
+        "Kappa": 95.15657206341433,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_05_seed_54/summary.json"
+      },
+      {
+        "seed": 55,
+        "OA": 96.01840548408302,
+        "AA": 97.03286543533778,
+        "Kappa": 94.74576581707397,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_06_seed_55/summary.json"
+      },
+      {
+        "seed": 56,
+        "OA": 96.75321626443798,
+        "AA": 98.1076271269118,
+        "Kappa": 95.73502972706231,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_07_seed_56/summary.json"
+      },
+      {
+        "seed": 57,
+        "OA": 95.83059442201146,
+        "AA": 95.19549089228616,
+        "Kappa": 94.48252031924017,
+        "best_epoch": 498,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_08_seed_57/summary.json"
+      },
+      {
+        "seed": 58,
+        "OA": 96.14752558925721,
+        "AA": 97.01330026114445,
+        "Kappa": 94.931328682933,
+        "best_epoch": 500,
+        "dir": "PaviaU",
+        "path": "legacy_paper_repro_20261030/result/PaviaU/run_09_seed_58/summary.json"
+      },
+      {
+        "seed": 59,
+        "OA": 84.18161329702319,
+        "AA": 86.91096858849004,
+        "Kappa": 79.43723922691025,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_00_seed_59/summary.json"
+      },
+      {
+        "seed": 60,
+        "OA": 98.59376467273923,
+        "AA": 99.39792006385217,
+        "Kappa": 98.14563325895497,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_01_seed_60/summary.json"
+      },
+      {
+        "seed": 61,
+        "OA": 93.93605033336463,
+        "AA": 92.18475128339499,
+        "Kappa": 91.94075269453133,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_02_seed_61/summary.json"
+      },
+      {
+        "seed": 62,
+        "OA": 88.61395436191192,
+        "AA": 79.16374731367517,
+        "Kappa": 85.10613164648905,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_03_seed_62/summary.json"
+      },
+      {
+        "seed": 63,
+        "OA": 98.86843835101888,
+        "AA": 99.16232257213973,
+        "Kappa": 98.50211126775639,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_04_seed_63/summary.json"
+      },
+      {
+        "seed": 64,
+        "OA": 97.18987698375435,
+        "AA": 98.02593563128477,
+        "Kappa": 96.29734162627315,
+        "best_epoch": 498,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_05_seed_64/summary.json"
+      },
+      {
+        "seed": 65,
+        "OA": 95.41506244717814,
+        "AA": 97.07290130983624,
+        "Kappa": 93.9805785651211,
+        "best_epoch": 498,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_06_seed_65/summary.json"
+      },
+      {
+        "seed": 66,
+        "OA": 95.97849563339281,
+        "AA": 98.36132033455526,
+        "Kappa": 94.73797875364396,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_07_seed_66/summary.json"
+      },
+      {
+        "seed": 67,
+        "OA": 94.84223870785989,
+        "AA": 95.73035907445208,
+        "Kappa": 93.20902347445053,
+        "best_epoch": 499,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_08_seed_67/summary.json"
+      },
+      {
+        "seed": 68,
+        "OA": 97.0818856230632,
+        "AA": 97.24491236718958,
+        "Kappa": 96.14022213297537,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolA",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolA/run_09_seed_68/summary.json"
+      },
+      {
+        "seed": 69,
+        "OA": 98.57263592825618,
+        "AA": 97.84241227719328,
+        "Kappa": 98.10321755932006,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_00_seed_69/summary.json"
+      },
+      {
+        "seed": 70,
+        "OA": 96.17100197201616,
+        "AA": 96.97699748173176,
+        "Kappa": 94.94827359285829,
+        "best_epoch": 499,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_01_seed_70/summary.json"
+      },
+      {
+        "seed": 71,
+        "OA": 94.94788243027514,
+        "AA": 90.30919738329763,
+        "Kappa": 93.29971370579203,
+        "best_epoch": 303,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_02_seed_71/summary.json"
+      },
+      {
+        "seed": 72,
+        "OA": 98.19466616583716,
+        "AA": 97.43744596747645,
+        "Kappa": 97.60495337829686,
+        "best_epoch": 495,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_03_seed_72/summary.json"
+      },
+      {
+        "seed": 73,
+        "OA": 98.57498356653207,
+        "AA": 98.67031716463815,
+        "Kappa": 98.11297357397838,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_04_seed_73/summary.json"
+      },
+      {
+        "seed": 74,
+        "OA": 92.21053620058221,
+        "AA": 95.87870297736413,
+        "Kappa": 89.91771772549022,
+        "best_epoch": 499,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_05_seed_74/summary.json"
+      },
+      {
+        "seed": 75,
+        "OA": 86.50107991360692,
+        "AA": 85.62060391860187,
+        "Kappa": 82.31736698934435,
+        "best_epoch": 498,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_06_seed_75/summary.json"
+      },
+      {
+        "seed": 76,
+        "OA": 96.73443515823082,
+        "AA": 97.64653410560229,
+        "Kappa": 95.68067775289752,
+        "best_epoch": 495,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_07_seed_76/summary.json"
+      },
+      {
+        "seed": 77,
+        "OA": 96.74617334961029,
+        "AA": 98.57617222646068,
+        "Kappa": 95.73386641641673,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_08_seed_77/summary.json"
+      },
+      {
+        "seed": 78,
+        "OA": 97.48567940651705,
+        "AA": 96.783961630243,
+        "Kappa": 96.66165112126835,
+        "best_epoch": 500,
+        "dir": "PaviaU_poolB",
+        "path": "legacy_paper_repro_20261030/result/PaviaU_poolB/run_09_seed_78/summary.json"
+      }
+    ]
+  },
+  "Botswana": {
+    "n": 10,
+    "OA": {
+      "mean": 98.67783321454027,
+      "std": 1.2059578929802468
+    },
+    "AA": {
+      "mean": 97.93748020966166,
+      "std": 2.6345836431695084
+    },
+    "Kappa": {
+      "mean": 98.56483144605656,
+      "std": 1.3102609508999228
+    },
+    "target": {
+      "OA": 98.19,
+      "OA_std": 1.86,
+      "AA": 97.25,
+      "AA_std": 2.95,
+      "Kappa": 98.04,
+      "Kappa_std": 2.02
+    },
+    "delta": {
+      "OA": 0.48783321454027373,
+      "AA": 0.6874802096616577,
+      "Kappa": 0.5248314460565524
+    },
+    "runs": [
+      {
+        "seed": 3407,
+        "OA": 99.71489665003564,
+        "AA": 99.75786924939467,
+        "Kappa": 99.69072724562356,
+        "best_epoch": 500,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_00_seed_3407/summary.json"
+      },
+      {
+        "seed": 3408,
+        "OA": 98.32501781895937,
+        "AA": 97.17567223142602,
+        "Kappa": 98.18214097759854,
+        "best_epoch": 499,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_01_seed_3408/summary.json"
+      },
+      {
+        "seed": 3409,
+        "OA": 98.28937990021383,
+        "AA": 97.78761887267972,
+        "Kappa": 98.14414307162178,
+        "best_epoch": 500,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_02_seed_3409/summary.json"
+      },
+      {
+        "seed": 3410,
+        "OA": 99.85744832501781,
+        "AA": 99.8770272630263,
+        "Kappa": 99.84536381455396,
+        "best_epoch": 497,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_03_seed_3410/summary.json"
+      },
+      {
+        "seed": 3411,
+        "OA": 99.25160370634354,
+        "AA": 99.36208850651693,
+        "Kappa": 99.18817244150877,
+        "best_epoch": 500,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_04_seed_3411/summary.json"
+      },
+      {
+        "seed": 3412,
+        "OA": 95.68781183178902,
+        "AA": 90.54393061924867,
+        "Kappa": 95.31386812150603,
+        "best_epoch": 492,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_05_seed_3412/summary.json"
+      },
+      {
+        "seed": 3413,
+        "OA": 100.0,
+        "AA": 100.0,
+        "Kappa": 100.0,
+        "best_epoch": 499,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_06_seed_3413/summary.json"
+      },
+      {
+        "seed": 3414,
+        "OA": 99.14468995010691,
+        "AA": 97.84226541253423,
+        "Kappa": 99.0718726730147,
+        "best_epoch": 500,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_07_seed_3414/summary.json"
+      },
+      {
+        "seed": 3415,
+        "OA": 98.57448325017819,
+        "AA": 98.7482292443012,
+        "Kappa": 98.45376127666638,
+        "best_epoch": 388,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_08_seed_3415/summary.json"
+      },
+      {
+        "seed": 3416,
+        "OA": 97.93300071275837,
+        "AA": 98.28010069748882,
+        "Kappa": 97.75826483847187,
+        "best_epoch": 410,
+        "dir": "Botswana",
+        "path": "legacy_paper_repro_20261030/result/Botswana/run_09_seed_3416/summary.json"
+      }
+    ]
+  },
+  "KSC": {
+    "n": 10,
+    "OA": {
+      "mean": 97.34598166702196,
+      "std": 3.841753893500669
+    },
+    "AA": {
+      "mean": 97.36149259114458,
+      "std": 2.617439543886281
+    },
+    "Kappa": {
+      "mean": 97.05622312345123,
+      "std": 4.2387476112957145
+    },
+    "target": {
+      "OA": 97.25,
+      "OA_std": 3.34,
+      "AA": 96.74,
+      "AA_std": 2.99,
+      "Kappa": 96.94,
+      "Kappa_std": 3.69
+    },
+    "delta": {
+      "OA": 0.09598166702195954,
+      "AA": 0.6214925911445874,
+      "Kappa": 0.11622312345123476
+    },
+    "runs": [
+      {
+        "seed": 3407,
+        "OA": 99.14730334683436,
+        "AA": 98.06968054911222,
+        "Kappa": 99.04768140060467,
+        "best_epoch": 493,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_00_seed_3407/summary.json"
+      },
+      {
+        "seed": 3408,
+        "OA": 86.91110637390749,
+        "AA": 90.93157055999424,
+        "Kappa": 85.56756852097084,
+        "best_epoch": 496,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_01_seed_3408/summary.json"
+      },
+      {
+        "seed": 3409,
+        "OA": 98.06011511404817,
+        "AA": 96.75447156090425,
+        "Kappa": 97.83366891222705,
+        "best_epoch": 294,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_02_seed_3409/summary.json"
+      },
+      {
+        "seed": 3410,
+        "OA": 99.48838200810061,
+        "AA": 99.43250466751951,
+        "Kappa": 99.42863685249671,
+        "best_epoch": 500,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_03_seed_3410/summary.json"
+      },
+      {
+        "seed": 3411,
+        "OA": 99.3178426774675,
+        "AA": 99.2928884233118,
+        "Kappa": 99.23824223706056,
+        "best_epoch": 494,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_04_seed_3411/summary.json"
+      },
+      {
+        "seed": 3412,
+        "OA": 98.89149435088467,
+        "AA": 98.63819016241858,
+        "Kappa": 98.76235572921907,
+        "best_epoch": 498,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_05_seed_3412/summary.json"
+      },
+      {
+        "seed": 3413,
+        "OA": 93.83926668087828,
+        "AA": 94.36958680815242,
+        "Kappa": 93.1359261294073,
+        "best_epoch": 494,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_06_seed_3413/summary.json"
+      },
+      {
+        "seed": 3414,
+        "OA": 99.93604775101258,
+        "AA": 99.93128444405586,
+        "Kappa": 99.9285754018008,
+        "best_epoch": 289,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_07_seed_3414/summary.json"
+      },
+      {
+        "seed": 3415,
+        "OA": 99.0620336815178,
+        "AA": 98.16173152487757,
+        "Kappa": 98.95251482411471,
+        "best_epoch": 424,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_08_seed_3415/summary.json"
+      },
+      {
+        "seed": 3416,
+        "OA": 98.80622468556811,
+        "AA": 98.0330172110994,
+        "Kappa": 98.66706122661056,
+        "best_epoch": 498,
+        "dir": "KSC",
+        "path": "legacy_paper_repro_20261030/result/KSC/run_09_seed_3416/summary.json"
+      }
+    ]
+  },
+  "WHU-Hi-LongKou": {
+    "n": 10,
+    "OA": {
+      "mean": 96.45066724573593,
+      "std": 0.2240700900706826
+    },
+    "AA": {
+      "mean": 84.9243014914422,
+      "std": 2.3228955190526785
+    },
+    "Kappa": {
+      "mean": 95.32493186170836,
+      "std": 0.29845992935956084
+    },
+    "target": {
+      "OA": 96.68,
+      "OA_std": 0.07,
+      "AA": 87.23,
+      "AA_std": 0.04,
+      "Kappa": 95.63,
+      "Kappa_std": 0.09
+    },
+    "delta": {
+      "OA": -0.22933275426407818,
+      "AA": -2.3056985085578106,
+      "Kappa": -0.30506813829163093
+    },
+    "runs": [
+      {
+        "seed": 49,
+        "OA": 96.1806103916614,
+        "AA": 82.27684118937815,
+        "Kappa": 94.96507683405966,
+        "best_epoch": 135,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_00_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.83551800379027,
+        "AA": 87.37574968035618,
+        "Kappa": 95.83310330104433,
+        "best_epoch": 143,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_01_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.2240405874921,
+        "AA": 82.55186183890764,
+        "Kappa": 95.02257914954245,
+        "best_epoch": 135,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_02_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.28277005685408,
+        "AA": 82.81817358396366,
+        "Kappa": 95.0997581654456,
+        "best_epoch": 135,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_03_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.55667640555906,
+        "AA": 87.17938815370032,
+        "Kappa": 95.4702850637086,
+        "best_epoch": 143,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_04_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.29757580543273,
+        "AA": 82.78104520718229,
+        "Kappa": 95.11888650075336,
+        "best_epoch": 135,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_05_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.56802747946936,
+        "AA": 87.17722234988135,
+        "Kappa": 95.48504409736222,
+        "best_epoch": 143,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_06_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.74372236260265,
+        "AA": 87.3064404642648,
+        "Kappa": 95.71365868143356,
+        "best_epoch": 143,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_07_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.5872749526216,
+        "AA": 87.1732863439856,
+        "Kappa": 95.50990938601436,
+        "best_epoch": 143,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_08_seed_49/summary.json"
+      },
+      {
+        "seed": 49,
+        "OA": 96.23045641187619,
+        "AA": 82.60300610280184,
+        "Kappa": 95.03101743771956,
+        "best_epoch": 135,
+        "dir": "WHU-Hi-LongKou",
+        "path": "legacy_paper_repro_20261030/result/WHU-Hi-LongKou/run_09_seed_49/summary.json"
+      }
+    ]
+  }
+}

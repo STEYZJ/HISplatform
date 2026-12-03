@@ -84,7 +84,8 @@ HISplatform/
 │   ├── src/                    # AppFrame layout, charts, runs table, UI helpers
 │   ├── scripts/ui-smoke.mjs    # Playwright UI verification
 │   └── styles/globals.css      # BoardUI design tokens
-├── adapters/                   # external model YAML adapters (batch added, still being verified)
+├── adapters/                   # external model YAML adapters (point at vendored source)
+├── vendor/models/              # source snapshots of the 19 external models (no data/weights/outputs)
 ├── scripts/                    # env, MinIO, start/stop, ingest
 ├── tests/                      # pytest automated tests
 ├── docs/architecture.md
@@ -366,7 +367,7 @@ slug: example-net
 name: ExampleNet
 family: External
 description: Example external HSI classifier adapter
-source_path: ../external/ExampleNet    # relative to the project root; environment-specific, do not commit absolute paths
+source_path: vendor/models/compare/ExampleNet   # in-repo source copy; refresh with scripts/vendor_model_code.py
 entry: train.py
 python_env: your-external-env           # resolves to ~/miniconda3/envs/<env>/bin/python; alternatively use python: /path/to/python
 supported_datasets: ["*"]               # or ["PaviaU", "KSC"]
@@ -487,7 +488,7 @@ Recommended next steps:
 - **Dataset licenses**: Indian Pines, PaviaU, KSC, Botswana, WHU-Hi, Houston, and other datasets have their own citation and license terms. The platform does not ship datasets; users are responsible for compliance.
 - **Code license**: the repository currently declares no open-source license. Add a `LICENSE` and verify dependency/external-repository compatibility before public distribution.
 - **Third-party components**: MinIO is AGPLv3 (see upstream); PyTorch, scikit-learn, FastAPI, React, Vite, and others follow their upstream licenses. Do not commit the MinIO binary or large data files.
-- **External repositories**: adapters invoke external repositories as subprocesses; the platform does not copy their code into this repository, but external programs may write outputs in their own directories. Their code and licenses remain with their projects.
+- **External repositories**: source snapshots of the 19 comparison models live in `vendor/models/compare/` without datasets, weights, or run outputs. Adapters and the container runtime use these copies; the original repositories stay read-only. Their code and licenses remain with their upstream projects; refresh with `python scripts/vendor_model_code.py --clean`.
 - **Privacy**: the API binds to `127.0.0.1` by default and has no authentication layer. Do not expose it to the public internet. Logs may contain local paths; review them before sharing.
 
 ## Related documents

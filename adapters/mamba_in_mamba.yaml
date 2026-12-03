@@ -2,7 +2,7 @@ slug: mamba_in_mamba
 name: Mamba-in-Mamba
 family: Mamba
 description: Mamba-in-Mamba and classic CNN baselines (model selectable).
-source_path: ../lab/对比模型/Mamba-in-Mamba
+source_path: vendor/models/compare/Mamba-in-Mamba
 entry: main.py
 python_env: Mamba_test
 supported_datasets:

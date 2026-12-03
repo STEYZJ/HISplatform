@@ -1,0 +1,66 @@
+[
+  {
+    "epochs": 124,
+    "mode": "class-major bs512",
+    "OA": 94.73,
+    "AA": 76.02,
+    "Kappa": 93.05,
+    "C3_Sesame": 0.82
+  },
+  {
+    "epochs": 124,
+    "mode": "shuffled bs512",
+    "OA": 95.02,
+    "AA": 76.17,
+    "Kappa": 93.43,
+    "C3_Sesame": 0.62
+  },
+  {
+    "epochs": 127,
+    "mode": "class-major bs512",
+    "OA": 94.64,
+    "AA": 75.94,
+    "Kappa": 92.94,
+    "C3_Sesame": 0.82
+  },
+  {
+    "epochs": 127,
+    "mode": "shuffled bs512",
+    "OA": 94.96,
+    "AA": 76.15,
+    "Kappa": 93.36,
+    "C3_Sesame": 1.44
+  },
+  {
+    "epochs": 130,
+    "mode": "class-major bs512",
+    "OA": 94.73,
+    "AA": 76.0,
+    "Kappa": 93.06,
+    "C3_Sesame": 0.82
+  },
+  {
+    "epochs": 130,
+    "mode": "shuffled bs512",
+    "OA": 94.99,
+    "AA": 76.13,
+    "Kappa": 93.39,
+    "C3_Sesame": 0.69
+  },
+  {
+    "epochs": 133,
+    "mode": "class-major bs512",
+    "OA": 93.97,
+    "AA": 77.74,
+    "Kappa": 92.1,
+    "C3_Sesame": 0.41
+  },
+  {
+    "epochs": 133,
+    "mode": "shuffled bs512",
+    "OA": 97.12,
+    "AA": 96.36,
+    "Kappa": 96.24,
+    "C3_Sesame": 91.98
+  }
+]

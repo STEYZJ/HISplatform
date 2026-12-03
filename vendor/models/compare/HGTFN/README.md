@@ -1,0 +1,11 @@
+HGTFN: A Hypergraph and Transformer Fusion Network for Hyperspectral Image Classifcation
+
+To be accepted by IEEE Transactions on Geoscience and Remote Sensing (TGRS)
+
+Graph Neural Networks (GNNs) have demonstratedsignificant potential in hyperspectral image (HSl) classification.However, their performance is often constrained by fixed graphstructures and limited capacity for long-range dependency model.ing. To address these limitations, we propose a novel Hypergraphand Transformer Fusion Network(HGTFN)that integrateshypergraph convolution and Transformer encoding in a complementary manner, combining localized structural modeling withglobal semantic context aggregation.Specifically,a Structure.aware Multi-hop Hypergraph Construction (SMHGC) module isdeveloped to generate adaptive, multi-scale hypergraphs guidedby spatial-spectral correlations, enabling the capture of higher.order relational structures, This is followed by a HypergraphConvolution with Edge-wise Attention (HGCEA) module, whichenhances feature propagation through edge-adaptive weighting.To overcome the rigidity of grid-based tokenization in conven-.tional Vision Transformers(ViTs),we introduce a Key-PixelGuided Transformer(KPFormer),which constructs localizedneighborhood tokens centered on key pixels based on featuresimilarity and employs a context-aware feedforward block tostrengthen local-global interactions,Furthermore,a ResidualComplement Fusion Network(RCFN)is incorporated to fusemulti-source features and refne semantic representation in non-key regions. This design enables HGTFN to generate morebalanced and discriminative representations even with limitedtraining samples.Experiments conducted on four benchmarkdatasets,namely Indian Pines,Pavia University,Salinas andWHU-Hi-HongHu, demonstrate that the HGTEN model achievesstate-of-the-art performance with overall accuracies(A)of95.73%,95.58%,99.19% and 96.56%,respectively, signifcantlyoutperforming 10 other algorithms, including CNN, Transformerand graph-based methods.
+
+Environment: Windows Python 3.8 PyTorch 1.8
+
+If this work is helpful to you, please citing our work as follows:
+
+X. Zhao, J. Ma, L. Wang, "HGTFN: A Hypergraph and Transformer Fusion Network for Hyperspectral Image Classifcation" in IEEE Transactions on Geoscience and Remote Sensing,

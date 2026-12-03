@@ -1,0 +1,172 @@
+{
+  "generated_at": "2026-12-03T14:11:11.900414+00:00",
+  "source_root": "lab/对比模型",
+  "note": "Source snapshots copied for platform use. Original repositories are not modified.",
+  "repositories": {
+    "CSPT": {
+      "source": "lab/对比模型/CSPT",
+      "destination": "vendor/models/compare/CSPT",
+      "files": 16,
+      "bytes": 85376,
+      "skipped": 0,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "CSPT2": {
+      "source": "lab/对比模型/CSPT2",
+      "destination": "vendor/models/compare/CSPT2",
+      "files": 33,
+      "bytes": 236362,
+      "skipped": 4,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "WD-SSMamba": {
+      "source": "lab/对比模型/WD-SSMamba",
+      "destination": "vendor/models/compare/WD-SSMamba",
+      "files": 97,
+      "bytes": 396214,
+      "skipped": 78,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "NoCode_Reproductions": {
+      "source": "lab/对比模型/NoCode_Reproductions",
+      "destination": "vendor/models/compare/NoCode_Reproductions",
+      "files": 12,
+      "bytes": 73764,
+      "skipped": 0,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "DGFNet": {
+      "source": "lab/对比模型/DGFNet",
+      "destination": "vendor/models/compare/DGFNet",
+      "files": 11,
+      "bytes": 117385,
+      "skipped": 2,
+      "git": {
+        "revision": "778b684d213348d8ddfd5dd0aca3f925179c2173",
+        "dirty": true
+      }
+    },
+    "SSEFN": {
+      "source": "lab/对比模型/SSEFN",
+      "destination": "vendor/models/compare/SSEFN",
+      "files": 8,
+      "bytes": 45445,
+      "skipped": 0,
+      "git": {
+        "revision": "23bad892ae88bad1fe0c9ea7ba9773c1e0fc55ba",
+        "dirty": true
+      }
+    },
+    "HGTFN": {
+      "source": "lab/对比模型/HGTFN",
+      "destination": "vendor/models/compare/HGTFN",
+      "files": 5,
+      "bytes": 56482,
+      "skipped": 5,
+      "git": {
+        "revision": "88d2bc3162a5ab2f7e0910a36d5c419ad781e67d",
+        "dirty": true
+      }
+    },
+    "SCMT": {
+      "source": "lab/对比模型/SCMT",
+      "destination": "vendor/models/compare/SCMT",
+      "files": 32,
+      "bytes": 232278,
+      "skipped": 7,
+      "git": {
+        "revision": "d81d4cd8f2ba0f86684031203f9c359003b5e699",
+        "dirty": true
+      }
+    },
+    "CSCANet-main": {
+      "source": "lab/对比模型/CSCANet-main",
+      "destination": "vendor/models/compare/CSCANet-main",
+      "files": 7,
+      "bytes": 58515,
+      "skipped": 35,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "DBMGNet": {
+      "source": "lab/对比模型/DBMGNet",
+      "destination": "vendor/models/compare/DBMGNet",
+      "files": 7,
+      "bytes": 61856,
+      "skipped": 2,
+      "git": {
+        "revision": "d42e874600ccb96d8d241270926689784b876901",
+        "dirty": true
+      }
+    },
+    "IEEE_TGRS_SpectralFormer": {
+      "source": "lab/对比模型/IEEE_TGRS_SpectralFormer",
+      "destination": "vendor/models/compare/IEEE_TGRS_SpectralFormer",
+      "files": 5,
+      "bytes": 38214,
+      "skipped": 11,
+      "git": {
+        "revision": "fd08eb5edc9565f86b925a6b9abf8ebb63a5f065",
+        "dirty": true
+      }
+    },
+    "SS_Mamba": {
+      "source": "lab/对比模型/SS_Mamba",
+      "destination": "vendor/models/compare/SS_Mamba",
+      "files": 24,
+      "bytes": 99059,
+      "skipped": 102,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    },
+    "Mamba-in-Mamba": {
+      "source": "lab/对比模型/Mamba-in-Mamba",
+      "destination": "vendor/models/compare/Mamba-in-Mamba",
+      "files": 118,
+      "bytes": 1177910,
+      "skipped": 3,
+      "git": {
+        "revision": "ace0c0e1b1b7af7ade409a641a2134cdf699ce97",
+        "dirty": true
+      }
+    },
+    "IEEE_TGRS_GCN": {
+      "source": "lab/对比模型/IEEE_TGRS_GCN",
+      "destination": "vendor/models/compare/IEEE_TGRS_GCN",
+      "files": 22,
+      "bytes": 132460,
+      "skipped": 20,
+      "git": {
+        "revision": "d53879216c428270476edf0ac966671cdc796477",
+        "dirty": true
+      }
+    },
+    "common_hsi": {
+      "source": "lab/对比模型/common_hsi",
+      "destination": "vendor/models/compare/common_hsi",
+      "files": 9,
+      "bytes": 57135,
+      "skipped": 11,
+      "git": {
+        "revision": null,
+        "dirty": null
+      }
+    }
+  }
+}

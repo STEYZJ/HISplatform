@@ -1,0 +1,14 @@
+name: CSCA
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - scipy
+  - scikit-learn
+  - matplotlib
+  - pip:
+      - --index-url https://download.pytorch.org/whl/cu118
+      - einops
+      - torch

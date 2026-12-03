@@ -2,7 +2,7 @@ slug: cspt2
 name: CSPT2
 family: Transformer
 description: Independent CSPT2 reproduction with reference-protocol splits.
-source_path: ../lab/对比模型/CSPT2
+source_path: vendor/models/compare/CSPT2
 entry: train.py
 python_env: Mamba_test
 supported_datasets:

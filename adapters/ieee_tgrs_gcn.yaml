@@ -2,7 +2,7 @@ slug: ieee_tgrs_gcn
 name: miniGCN (IEEE TGRS)
 family: GCN
 description: Legacy TensorFlow 1.x miniGCN baseline; environment not prepared by default.
-source_path: ../lab/对比模型/IEEE_TGRS_GCN
+source_path: vendor/models/compare/IEEE_TGRS_GCN
 entry: train_unified_gcn.py
 python_env: ''
 supported_datasets:

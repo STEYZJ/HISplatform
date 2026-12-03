@@ -2,7 +2,7 @@ slug: wd_ssmamba
 name: WD-SSMamba
 family: Mamba
 description: WD-SSMamba baseline with common_hsi unified splits.
-source_path: ../lab/对比模型/WD-SSMamba
+source_path: vendor/models/compare/WD-SSMamba
 entry: train.py
 python_env: Mamba_test
 supported_datasets:

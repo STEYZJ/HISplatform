@@ -2,7 +2,7 @@ slug: ssefn
 name: SSEFN
 family: Transformer
 description: SSEFN baseline from the comparison suite.
-source_path: ../lab/对比模型/SSEFN
+source_path: vendor/models/compare/SSEFN
 entry: train.py
 python_env: Mamba_test
 supported_datasets:

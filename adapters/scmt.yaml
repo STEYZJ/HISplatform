@@ -2,7 +2,7 @@ slug: scmt
 name: SCMT
 family: Transformer
 description: SCMT semi-supervised transformer baseline.
-source_path: ../lab/对比模型/SCMT
+source_path: vendor/models/compare/SCMT
 entry: src/workflow.py
 python_env: Mamba_test
 supported_datasets:

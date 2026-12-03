@@ -2,7 +2,7 @@ slug: no_code_plgcn
 name: PLGCN
 family: GCN
 description: PLGCN hand reproduction from NoCode_Reproductions.
-source_path: ../lab/对比模型/NoCode_Reproductions
+source_path: vendor/models/compare/NoCode_Reproductions
 entry: train.py
 python_env: Mamba_test
 supported_datasets:

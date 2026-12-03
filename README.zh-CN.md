@@ -106,7 +106,8 @@ HISplatform/
 │   ├── scripts/ui-smoke.mjs    # Playwright 页面验收
 │   ├── styles/globals.css      # BoardUI 设计 token
 │   └── vite.config.ts          # 开发端口 5174，代理 /api -> 127.0.0.1:8010
-├── adapters/                   # 外部模型 YAML 适配器（已有一批，仍在验证）
+├── adapters/                   # 外部模型 YAML 适配器（指向 vendor 源码副本）
+├── vendor/models/              # 19 个外部模型的源码副本（不含数据/权重/输出）
 ├── scripts/                    # 环境、MinIO、启动/停止、数据入库
 ├── tests/                      # pytest 自动化测试
 ├── docs/
@@ -415,7 +416,7 @@ HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
 
 本机已实际构建 `hsi-model-runner:cu118`（15.9GB），并在容器内验证 `torch 2.3.1+cu118 / CUDA True / 2 GPUs`；CSPT2 已通过 Docker 运行时完成 1 epoch 训练、结果解析和产物上传。当前 `.env` 使用 `HISPLATFORM_MODEL_RUNTIME=docker`；GCN 适配器显式 `runtime: host` 使用 TF venv。
 
-- 运行时会用 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache 目录；外部模型仍只读源码。
+- 运行时会用 `docker run --gpus all`，挂载平台根目录、`vendor/models/compare` 源码副本（只读）和 work/cache 目录；容器镜像只提供环境，模型代码来自平台副本。
 - 镜像基于本地 `ubuntu:24.04` + conda-pack 的 `Mamba_test` 环境（避免构建时访问镜像仓库），CUDA 用户态库来自 conda 环境，NVIDIA runtime 注入驱动；GCN 的 TensorFlow 环境不在该镜像中，继续用 host。
 - 本机 `lzj` 已加入 `docker` 组；旧 shell 可通过脚本自动 `sg docker` 或重新登录。Docker 根目录剩余空间较紧（约 12GB），如后续构建更多镜像，建议把 Docker data-root 迁到 `/data2` 或清理未使用镜像。
 - 未启用 Docker 时保持 `HISPLATFORM_MODEL_RUNTIME=host`，沿用 `Mamba_test` 环境。
@@ -465,7 +466,7 @@ slug: example-net
 name: ExampleNet
 family: External
 description: 外部 HSI 分类模型示例适配器
-source_path: ../external/ExampleNet    # 相对仓库根目录；按本地环境填写，不要提交机器绝对路径
+source_path: vendor/models/compare/ExampleNet   # 平台内源码副本；用 scripts/vendor_model_code.py 复制
 entry: train.py
 python_env: your-external-env           # 解析为 ~/miniconda3/envs/<env>/bin/python；也可改用 python: /path/to/python
 supported_datasets: ["*"]               # 或 ["PaviaU", "KSC"]
@@ -589,7 +590,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 - **数据许可**：Indian Pines、PaviaU、KSC、Botswana、WHU-Hi、Houston 等数据集有各自的引用和许可要求；使用、再分发或发表前请遵守原始数据提供方条款。平台不附带数据集。
 - **代码许可**：仓库当前没有声明开源许可证。对外发布前应补充 `LICENSE` 并确认所有依赖/外部仓库的许可兼容性。
 - **第三方组件**：MinIO 二进制为 AGPLv3（见其上游许可）；PyTorch、scikit-learn、FastAPI、React、Vite 等遵循各自上游许可。不要把 MinIO 二进制或大数据文件提交到 Git。
-- **外部仓库**：适配器以子进程调用外部仓库；平台不把外部仓库代码复制进本仓库，但外部程序可能在自己的目录写输出，需自行管理。外部仓库的代码和许可由各自项目负责。
+- **外部仓库**：19 个对比模型的源码快照保存在 `vendor/models/compare/`，不包含数据集、权重和训练输出；适配器和容器运行时使用这些副本，原仓库保持只读且不被修改。源码和许可仍由各自上游项目负责，更新快照用 `python scripts/vendor_model_code.py --clean`。
 - **隐私**：平台默认只监听 `127.0.0.1`，没有认证层；不要直接暴露到公网。实验日志可能包含本地路径，分享日志前先检查。
 
 ## 相关文档

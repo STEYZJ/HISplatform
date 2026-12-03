@@ -234,8 +234,17 @@ License:        GNU AGPLv3
 
 7) 外部模型环境
    当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），
-   该环境不属于 hsi-platform；GCN 适配器可能需要单独的 TensorFlow 环境。
-   外部模型仍在逐个验证，不能把 hsi-platform 的包版本当作外部仓库的依赖清单。
+   该环境不属于 hsi-platform；GCN 适配器使用 $HOME/lab/.venvs/compare_tf 的
+   TensorFlow 1.x 环境。
+   外部模型的算法源码来自 vendor/models/compare（原仓库的只读快照），
+   容器镜像只提供环境；修改模型适配逻辑时只改 vendor 副本，不改原仓库。
+
+8) 模型源码副本
+   vendor/models/compare：15 个目录（14 个模型仓库 + common_hsi），406 个文件，
+   约 2.9 MB。复制脚本 scripts/vendor_model_code.py，排除 .git、数据集、权重、
+   训练输出、日志、缓存；MANIFEST.json 记录源路径、Git 修订和逐文件 SHA-256。
+   19 个外部模型 doctor 全部通过；CSPT2（Docker）、SpectralFormer（data 链接）、
+   IEEE TGRS GCN（host TF）已用 1 epoch 真实训练验证。
 
 --------------------------------------------------------------------
 8. 容器化运行时（可选）

@@ -2,7 +2,7 @@ slug: dgfnet
 name: DGFNet
 family: Transformer
 description: DGFNet baseline with PCA token patches.
-source_path: ../lab/对比模型/DGFNet
+source_path: vendor/models/compare/DGFNet
 entry: train_hsi_dgfnet.py
 python_env: Mamba_test
 supported_datasets:

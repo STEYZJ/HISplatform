@@ -1,0 +1,34 @@
+[
+  {
+    "epochs": 131,
+    "mode": "class-major",
+    "OA": 94.68,
+    "AA": 75.98,
+    "Kappa": 93.0,
+    "C3": 0.82
+  },
+  {
+    "epochs": 131,
+    "mode": "shuffled",
+    "OA": 94.99,
+    "AA": 76.17,
+    "Kappa": 93.39,
+    "C3": 1.06
+  },
+  {
+    "epochs": 132,
+    "mode": "class-major",
+    "OA": 94.53,
+    "AA": 75.91,
+    "Kappa": 92.8,
+    "C3": 0.79
+  },
+  {
+    "epochs": 132,
+    "mode": "shuffled",
+    "OA": 94.9,
+    "AA": 76.5,
+    "Kappa": 93.28,
+    "C3": 1.75
+  }
+]

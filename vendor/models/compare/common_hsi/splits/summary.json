@@ -1,0 +1,119 @@
+[
+  {
+    "dataset": "Botswana",
+    "train_count_per_class": 20,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 280,
+    "val": 280,
+    "test": 2968,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/Botswana/Botswana_train20_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "Botswana",
+    "train_count_per_class": 50,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 700,
+    "val": 700,
+    "test": 2548,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/Botswana/Botswana_train50_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "Botswana",
+    "train_count_per_class": 100,
+    "patch_size": 13,
+    "skipped": true,
+    "reason": "class 14 has 95 labeled pixels, less than train_count_per_class=100"
+  },
+  {
+    "dataset": "PaviaU",
+    "train_count_per_class": 20,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 180,
+    "val": 180,
+    "test": 42596,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/PaviaU/PaviaU_train20_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "PaviaU",
+    "train_count_per_class": 50,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 450,
+    "val": 450,
+    "test": 42326,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/PaviaU/PaviaU_train50_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "PaviaU",
+    "train_count_per_class": 100,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 900,
+    "val": 900,
+    "test": 41876,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/PaviaU/PaviaU_train100_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "KSC",
+    "train_count_per_class": 10,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 130,
+    "val": 130,
+    "test": 5081,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/KSC/KSC_train10_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "KSC",
+    "train_count_per_class": 20,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 260,
+    "val": 260,
+    "test": 4951,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/KSC/KSC_train20_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "KSC",
+    "train_count_per_class": 50,
+    "split_mode": "stratified_fixed_count",
+    "patch_size": 13,
+    "train": 650,
+    "val": 650,
+    "test": 4561,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/KSC/KSC_train50_stratified_fixed_count_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "WHU-Hi-LongKou",
+    "train_count_per_class": 25,
+    "split_mode": "predefined",
+    "patch_size": 13,
+    "train": 225,
+    "val": 225,
+    "test": 204317,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/WHU-Hi-LongKou/WHU-Hi-LongKou_train25_predefined_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "WHU-Hi-LongKou",
+    "train_count_per_class": 50,
+    "split_mode": "predefined",
+    "patch_size": 13,
+    "train": 450,
+    "val": 450,
+    "test": 204092,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/WHU-Hi-LongKou/WHU-Hi-LongKou_train50_predefined_seed3407_patch13.npz"
+  },
+  {
+    "dataset": "WHU-Hi-LongKou",
+    "train_count_per_class": 100,
+    "split_mode": "predefined",
+    "patch_size": 13,
+    "train": 900,
+    "val": 900,
+    "test": 203642,
+    "path": "/home/lzj/lab/对比模型/common_hsi/splits/WHU-Hi-LongKou/WHU-Hi-LongKou_train100_predefined_seed3407_patch13.npz"
+  }
+]

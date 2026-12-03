@@ -136,7 +136,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 读取 `adapters/*.yml`，解析 `AdapterSpec`。
 - 校验参数类型、范围、choices；根据 `dataset_flag`、`data_root_flag`、`seed_flag`、`split_seed_flag`、`extra_seed_args`、`device_flag`、`output_flag`、`run_id_flag` 和参数 schema 的 `cli` 拼接命令。
 - Python 解释器：优先 `python_env`（解析为 `~/miniconda3/envs/<env>/bin/python`），否则使用 `python` 字段或 PATH 中的 `python`。
-- `source_path` 相对路径按仓库根目录解析；`cwd_mode=sandbox` 时在 run 工作目录执行，`repo` 时在外部仓库目录执行。
+- `source_path` 相对路径按仓库根目录解析；外部模型统一指向 `vendor/models/compare/<repo>` 源码副本（由 `scripts/vendor_model_code.py` 从原仓库复制，不含数据/权重/输出），原仓库保持只读。`cwd_mode=sandbox` 时在 run 工作目录执行，`repo` 时在仓库副本目录执行。
 - 设置 `HSI_DATA_ROOT`、`PYTHONPATH`、`PYTHONNOUSERSITE=1`、`MPLBACKEND=Agg`、`OMP_NUM_THREADS`；`data_root_flag` 会把物化数据根传给外部仓库。
 - 逐行解析日志中的 epoch/loss/OA/AA/Kappa，写入 `run_metrics`。
 - 训练结束后按 `result.glob` 找结果 JSON，按 `result.metrics` 的路径和 `scale` 解析指标；按 `artifacts[].glob` 收集产物并上传；checkpoint 类型同时写 `checkpoints` 表。

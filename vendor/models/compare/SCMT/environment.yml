@@ -1,0 +1,15 @@
+name: SCMT
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pytorch=2.4
+  - pytorch-cuda=11.8
+  - numpy<2
+  - scipy
+  - scikit-learn
+  - pip
+  - pip:
+      - einops>=0.7,<1.0

@@ -1,0 +1,146 @@
+[
+  {
+    "batch": "noaug50",
+    "ckpt": "run_00_seed_49",
+    "mode": "class-major bs512",
+    "OA": 84.31,
+    "AA": 55.87,
+    "Kappa": 79.67,
+    "C3_Sesame": 2.91
+  },
+  {
+    "batch": "noaug50",
+    "ckpt": "run_00_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 83.22,
+    "AA": 56.43,
+    "Kappa": 78.29,
+    "C3_Sesame": 10.39
+  },
+  {
+    "batch": "noaug50",
+    "ckpt": "run_01_seed_49",
+    "mode": "class-major bs512",
+    "OA": 84.29,
+    "AA": 55.85,
+    "Kappa": 79.64,
+    "C3_Sesame": 2.91
+  },
+  {
+    "batch": "noaug50",
+    "ckpt": "run_01_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 83.4,
+    "AA": 56.51,
+    "Kappa": 78.51,
+    "C3_Sesame": 10.73
+  },
+  {
+    "batch": "noaug150",
+    "ckpt": "run_00_seed_49",
+    "mode": "class-major bs512",
+    "OA": 96.65,
+    "AA": 87.21,
+    "Kappa": 95.6,
+    "C3_Sesame": 0.45
+  },
+  {
+    "batch": "noaug150",
+    "ckpt": "run_00_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 97.87,
+    "AA": 96.63,
+    "Kappa": 97.21,
+    "C3_Sesame": 93.11
+  },
+  {
+    "batch": "noaug150",
+    "ckpt": "run_01_seed_49",
+    "mode": "class-major bs512",
+    "OA": 96.25,
+    "AA": 82.58,
+    "Kappa": 95.05,
+    "C3_Sesame": 0.82
+  },
+  {
+    "batch": "noaug150",
+    "ckpt": "run_01_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 98.33,
+    "AA": 97.05,
+    "Kappa": 97.81,
+    "C3_Sesame": 94.0
+  },
+  {
+    "batch": "aug20",
+    "ckpt": "run_00_seed_49",
+    "mode": "class-major bs512",
+    "OA": 97.42,
+    "AA": 85.72,
+    "Kappa": 96.6,
+    "C3_Sesame": 0.82
+  },
+  {
+    "batch": "aug20",
+    "ckpt": "run_00_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 97.31,
+    "AA": 86.23,
+    "Kappa": 96.44,
+    "C3_Sesame": 2.43
+  },
+  {
+    "batch": "aug20",
+    "ckpt": "run_01_seed_49",
+    "mode": "class-major bs512",
+    "OA": 97.44,
+    "AA": 85.73,
+    "Kappa": 96.61,
+    "C3_Sesame": 0.82
+  },
+  {
+    "batch": "aug20",
+    "ckpt": "run_01_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 97.25,
+    "AA": 86.26,
+    "Kappa": 96.36,
+    "C3_Sesame": 2.61
+  },
+  {
+    "batch": "aug25",
+    "ckpt": "run_00_seed_49",
+    "mode": "class-major bs512",
+    "OA": 98.14,
+    "AA": 91.12,
+    "Kappa": 97.55,
+    "C3_Sesame": 36.42
+  },
+  {
+    "batch": "aug25",
+    "ckpt": "run_00_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 97.58,
+    "AA": 94.69,
+    "Kappa": 96.82,
+    "C3_Sesame": 90.74
+  },
+  {
+    "batch": "aug25",
+    "ckpt": "run_01_seed_49",
+    "mode": "class-major bs512",
+    "OA": 97.85,
+    "AA": 88.96,
+    "Kappa": 97.16,
+    "C3_Sesame": 16.53
+  },
+  {
+    "batch": "aug25",
+    "ckpt": "run_01_seed_49",
+    "mode": "shuffled bs512",
+    "OA": 97.56,
+    "AA": 94.71,
+    "Kappa": 96.8,
+    "C3_Sesame": 89.44
+  }
+]

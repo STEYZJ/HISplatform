@@ -1,0 +1,24 @@
+{
+  "dataset": "Houston",
+  "split_mode": "official",
+  "runs": [
+    {
+      "seed": 3407,
+      "best_epoch": 145,
+      "oa": 80.71656964827416,
+      "aa": 84.57188297590392,
+      "kappa": 79.17962176009202,
+      "loss": 1.4160189100547207,
+      "train_seconds": 1842.7828991413116,
+      "eval_seconds": 0.44980335235595703
+    }
+  ],
+  "summary": {
+    "oa_mean": 80.71656964827416,
+    "oa_std": 0.0,
+    "aa_mean": 84.57188297590392,
+    "aa_std": 0.0,
+    "kappa_mean": 79.17962176009202,
+    "kappa_std": 0.0
+  }
+}

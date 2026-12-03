@@ -1,0 +1,44 @@
+{
+    "data": {
+        "data_sign": "Honghu",
+        "data_file": "WHU_Hi_HongHu_10",
+        "data_dirname": "WHU-Hi-HongHu",
+        "hsi_file": "WHU_Hi_HongHu.mat",
+        "gt_file": "WHU_Hi_HongHu_gt.mat",
+        "data_path_prefix": "/home/lzj/lab/Mamba_test/dataset",
+        "split_mode": "stratified_fixed_count",
+        "train_count_per_class": 10,
+        "random_seed": 0,
+        "patch_size": 13,
+        "batch_size": 200,
+        "num_classes": 22,
+        "pca": 30,
+        "dim_heads": 64,
+        "spectral_size": 30
+    },
+    "net": {
+        "trainer": "scmtformer",
+        "use_mask": true,
+        "depth": 2,
+        "dim": 64,
+        "mlp_dim": 256,
+        "heads": 24,
+        "kernal": 7,
+        "padding": 1,
+        "n_head": 64,
+        "ctx_len": 369,
+        "n_attn": 64,
+        "head_size": 320,
+        "n_embd": 128,
+        "n_embd1": 512,
+        "n_ffn": 64,
+        "tiny_attn": 512,
+        "tiny_head": 64
+    },
+    "train": {
+        "epochs": 100,
+        "lr": 0.0005,
+        "weight_decay": 0
+    },
+    "uniq_name": "WHU_Hi_HongHu_10_patch13"
+}
