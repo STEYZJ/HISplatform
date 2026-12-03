@@ -9,6 +9,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Input } from "@/components/base/input/input";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
@@ -25,13 +26,14 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
   const allDatasets = supported.has("*");
   const runTotal = group.variants.reduce((sum, variant) => sum + (variant.run_count ?? 0), 0);
   const multiple = group.variants.length > 1;
+  const [variantId, setVariantId] = useState(first.id);
   return (
     <Surface className="flex min-w-0 flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to={`/models/${first.id}`} className="truncate text-title-3-semibold text-text-primary hover:text-accent-400">{group.base}</Link>
+          <Link to={`/models/${multiple ? variantId : first.id}`} className="truncate text-title-3-semibold text-text-primary hover:text-accent-400">{group.base}</Link>
           <div className="truncate font-mono text-caption-2-regular text-text-tertiary">
-            {first.slug}{multiple ? ` · ${group.variants.length} 个代码变体` : ""}
+            {first.slug}{multiple ? ` · ${group.variants.length} 个代码变体 · ${runTotal} 次实验` : ""}
           </div>
         </div>
         <StatusChip status={first.status} />
@@ -44,26 +46,30 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
         {Boolean(first.capabilities?.per_epoch_metrics) && <Tag domain="capability" value="per_epoch_metrics" />}
         {Boolean(first.capabilities?.classification_map) && <Tag domain="capability" value="classification_map" />}
       </div>
-      {multiple && (
-        <div className="flex flex-col gap-1.5">
-          {group.variants.map((variant) => (
-            <div key={variant.id} className="flex items-center justify-between gap-2 rounded-lg bg-background-primary-default px-2.5 py-2 transition hover:bg-background-secondary-hover">
-              <Link to={`/models/${variant.id}`} className="min-w-0 flex-1 hover:text-accent-400">
-                <span className="block truncate text-body-medium text-text-primary">{variant.name}</span>
-                <span className="block truncate text-caption-2-regular text-text-tertiary">
-                  {variant.variant_label || "代码实现"} · {variant.slug}
-                </span>
-              </Link>
-              {canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(variant.id)}>新建实验</Button>}
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="mt-auto flex items-center justify-between pt-3">
-        <span className="text-caption-1-medium text-text-tertiary">
-          {runTotal} 次实验{multiple ? ` · ${group.variants.length} 个代码变体` : ` · ${first.param_schema?.length ?? 0} 个参数`}
-        </span>
-        {!multiple && canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(first.id)}>新建实验</Button>}
+      <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+        {multiple ? (
+          <>
+            <Select
+              aria-label="代码变体"
+              size="sm"
+              selectedKey={String(variantId)}
+              onSelectionChange={(key) => setVariantId(Number(key))}
+              className="min-w-0 flex-1"
+            >
+              {group.variants.map((variant) => (
+                <SelectItem key={variant.id} id={String(variant.id)}>
+                  {variant.name}{variant.variant_label ? ` · ${variant.variant_label}` : ""}
+                </SelectItem>
+              ))}
+            </Select>
+            {canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(variantId)}>新建实验</Button>}
+          </>
+        ) : (
+          <>
+            <span className="text-caption-1-medium text-text-tertiary">{runTotal} 次实验 · {first.param_schema?.length ?? 0} 个参数</span>
+            {canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(first.id)}>新建实验</Button>}
+          </>
+        )}
       </div>
     </Surface>
   );
