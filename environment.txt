@@ -246,6 +246,16 @@ License:        GNU AGPLv3
    19 个外部模型 doctor 全部通过；CSPT2（Docker）、SpectralFormer（data 链接）、
    IEEE TGRS GCN（host TF）已用 1 epoch 真实训练验证。
 
+9) 历史实验结果导入
+   scripts/import_history.py 从 ../lab/Mamba_test、../lab/对比模型、../lab/对比结果
+   导入正式历史结果（排除 backup/legacy/smoke/probe/debug/worktree 等）：
+   - 2693 条 completed run、2693 个模型资产；
+   - 4208 条 artifact、4587 个 checkpoint；
+   - MinIO 共 9001 个对象、约 16.6 GB（含数据集和当前模型产物）；
+   - 覆盖 19 个外部模型、6 个数据集（WHU-Hi-LongKou/PaviaU/Botswana/KSC/
+     WHU-Hi-HongHu/Houston）；
+   - 重复执行会按 [history:<key>] 跳过，dry-run 结果为 0 条新增。
+
 --------------------------------------------------------------------
 8. 容器化运行时（可选）
 --------------------------------------------------------------------

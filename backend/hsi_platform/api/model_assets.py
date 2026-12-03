@@ -38,7 +38,7 @@ def list_model_assets(
         count_stmt = count_stmt.where(condition)
     total = int(session.scalar(count_stmt) or 0)
     assets = session.scalars(
-        stmt.order_by(ModelAsset.id.desc()).offset(offset).limit(limit)
+        stmt.order_by(ModelAsset.created_at.desc(), ModelAsset.id.desc()).offset(offset).limit(limit)
     ).all()
     return {"items": [model_asset_summary(session, asset) for asset in assets], "total": total}
 

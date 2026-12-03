@@ -49,6 +49,7 @@ export default function RunDetailPage() {
   const classes = (run?.dataset?.class_names || []) as string[];
   const map = run?.artifacts.find((item) => item.kind === "classification_map");
   const checkpoints = run?.checkpoints || [];
+  const imported = run?.stage === "历史导入";
 
   if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
 
@@ -59,11 +60,11 @@ export default function RunDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/runs")}>返回</Button>
-          {active ? (
+          {!imported && (active ? (
             <Button variant="danger" leadingIcon={RiStopCircleLine} onClick={async () => { await api.cancelRun(run.id); toast("已请求取消"); queryClient.invalidateQueries({ queryKey: ["run", run.id] }); }}>取消</Button>
           ) : (
             <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
-          )}
+          ))}
           {run.status === "completed" && run.model?.source_type === "native" && checkpoints.length > 0 && (
             <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
           )}
@@ -90,14 +91,23 @@ export default function RunDetailPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Surface>
-          <SectionHeader title="训练曲线" subtitle="逐 epoch 指标" actions={
+          <SectionHeader title="训练曲线" subtitle={imported ? "历史结果仅包含最终指标" : "逐 epoch 指标"} actions={!imported ? (
             <div className="flex gap-1">
               {(["oa", "aa", "kappa", "loss"] as const).map((item) => (
                 <Button key={item} size="small" variant={metric === item ? "primary" : "secondary"} onClick={() => setMetric(item)}>{item.toUpperCase()}</Button>
               ))}
             </div>
-          } />
-          <div className="mt-4"><MetricChart series={chartSeries} metric={metric} height={300} /></div>
+          ) : undefined} />
+          <div className="mt-4">
+            {imported ? (
+              <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl bg-background-primary-default/40 px-6 text-center">
+                <div className="text-body-large-medium text-text-primary">仅最终测试指标</div>
+                <p className="mt-1 max-w-md text-body-regular text-text-tertiary">该实验从历史结果导入，原始记录没有逐 epoch 曲线；指标、逐类精度和混淆矩阵仍可用于对比。</p>
+              </div>
+            ) : (
+              <MetricChart series={chartSeries} metric={metric} height={300} />
+            )}
+          </div>
         </Surface>
         <Surface>
           <SectionHeader title="运行信息" />

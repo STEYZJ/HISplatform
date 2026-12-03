@@ -12,13 +12,21 @@ import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatDate, formatMetric, metricTone } from "@/lib/format";
 import type { ModelAsset } from "@/types";
 
+const PAGE_SIZE = 50;
+
 export default function ModelAssetsPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
   const [renameTarget, setRenameTarget] = useState<ModelAsset | null>(null);
   const [name, setName] = useState("");
-  const { data, isLoading } = useQuery({ queryKey: ["model-assets", query], queryFn: () => api.modelAssets({ q: query || undefined, limit: 200 }) });
+  const { data, isLoading } = useQuery({
+    queryKey: ["model-assets", query, page],
+    queryFn: () => api.modelAssets({ q: query || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+  });
   const assets = data?.items || [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const rename = async () => {
     if (!renameTarget || !name.trim()) return;
@@ -35,8 +43,8 @@ export default function ModelAssetsPage() {
   return (
     <AppFrame title="模型资产" eyebrow="模型资产" actions={<Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link>}>
       <Surface className="flex flex-wrap items-end gap-3">
-        <Input aria-label="搜索模型资产" placeholder="搜索模型名称或备注" className="min-w-[260px] flex-1" value={query} onChange={setQuery} leadingIcon={RiSearchLine} />
-        <span className="ms-auto text-body-regular text-text-tertiary"><span className="font-mono text-text-primary">{assets.length}</span> 个资产</span>
+        <Input aria-label="搜索模型资产" placeholder="搜索模型名称或备注" className="min-w-[260px] flex-1" value={query} onChange={(value) => { setQuery(value); setPage(0); }} leadingIcon={RiSearchLine} />
+        <span className="ms-auto text-body-regular text-text-tertiary"><span className="font-mono text-text-primary">{total}</span> 个资产</span>
       </Surface>
 
       <Surface>
@@ -85,6 +93,18 @@ export default function ModelAssetsPage() {
         ) : (
           <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="每次训练完成都会生成一个新模型资产；重命名不会覆盖历史模型。" action={<Link to="/runs/new"><Button>开始训练</Button></Link>} />
         )}
+        {assets.length ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+            <span className="text-caption-1-medium text-text-tertiary">
+              第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 条，共 {total} 条
+            </span>
+            <div className="flex items-center gap-2">
+              <Button size="small" variant="secondary" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>上一页</Button>
+              <span className="font-mono text-caption-1-medium text-text-tertiary">{page + 1} / {pageCount}</span>
+              <Button size="small" variant="secondary" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => value + 1)}>下一页</Button>
+            </div>
+          </div>
+        ) : null}
       </Surface>
 
       <Modal isOpen={Boolean(renameTarget)} onOpenChange={(open) => { if (!open) setRenameTarget(null); }}>

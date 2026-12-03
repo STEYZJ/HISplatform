@@ -426,6 +426,26 @@ HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
 - 数据集：在「数据集」页把文件拖到页面任意位置，松开后自动打开上传并入库。
 - 模型包：在「模型库」→「导入模型包」中拖入 `.zip`，压缩包需含 `adapter.yaml`（或 `model.yaml`）和入口代码；平台会安全解压到 `var/model_packages/<slug>` 并登记适配器。自动生成清单的智能适配预留为 agent 扩展点。
 
+### 历史实验结果导入
+
+原研究目录中的实验结果可以批量导入平台，源目录只读：
+
+```bash
+# 先扫描，不写入；输出按模型/数据集统计和预计产物大小
+python scripts/import_history.py --dry-run
+
+# 写入数据库并把结果文件复制到 MinIO；可先小批量验证
+python scripts/import_history.py --apply --limit 20
+python scripts/import_history.py --apply
+```
+
+- 默认扫描 `../lab/Mamba_test`、`../lab/对比模型`、`../lab/对比结果`。
+- 支持 `summary.json` 和 `metrics.json` 两种结果格式；自动识别模型、数据集、seed、OA/AA/Kappa、逐类指标和混淆矩阵。
+- 默认排除 backup、legacy、smoke、probe、debug、worktree、scratch、demo 等目录。
+- 结果文件、日志、分类图、混淆矩阵和 checkpoint 复制到 `runs/<id>/...`；有 checkpoint 的训练会生成模型资产。
+- 每次导入用结果文件内容和路径生成 `[history:<key>]` 去重键，重复执行不会重复导入。
+- 导入的 run 使用阶段「历史导入」和 `imported` 标签，可按模型/数据集/seed 参与对比。
+
 ## 数据库与对象存储设计
 
 ### 数据库

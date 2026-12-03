@@ -326,6 +326,26 @@ HISPLATFORM_DOCKER_PYTHON=/opt/env/bin/python
 
 The image uses the locally available `ubuntu:24.04` base plus a conda-pack of `Mamba_test`; CUDA user-space libraries come from the conda env and the NVIDIA runtime injects the driver. It is built and verified locally (15.9GB, CUDA available). Runs use `docker run --gpus all`, mount the platform root and external repo (read-only), and keep the source repositories untouched. The local user is now in the docker group; scripts auto re-exec via `sg docker` when the current shell has stale groups. GCN stays on the host TF venv.
 
+### Historical result import
+
+Existing experiment outputs can be imported without touching the source directories:
+
+```bash
+# scan only; prints per-model/dataset counts and estimated artifact size
+python scripts/import_history.py --dry-run
+
+# write runs and copy result files into MinIO; use --limit for a small batch
+python scripts/import_history.py --apply --limit 20
+python scripts/import_history.py --apply
+```
+
+- Default roots: `../lab/Mamba_test`, `../lab/对比模型`, `../lab/对比结果`.
+- Handles `summary.json` and `metrics.json`; resolves model, dataset, seed, OA/AA/Kappa, per-class metrics and confusion matrices.
+- Skips backup, legacy, smoke, probe, debug, worktree, scratch and demo directories by default.
+- Copies result files, logs, maps, confusion matrices and checkpoints into `runs/<id>/...`; training runs with checkpoints get model assets.
+- Idempotent: a `[history:<key>]` marker derived from the file path and content prevents duplicate imports.
+- Imported runs use stage “历史导入” and the `imported` tag, and work in comparisons.
+
 ## Database and object storage
 
 ### Database

@@ -121,7 +121,7 @@ def list_runs(
         stmt = stmt.where(condition)
         count_stmt = count_stmt.where(condition)
     total = int(session.scalar(count_stmt) or 0)
-    stmt = stmt.order_by(Run.id.desc()).offset(offset).limit(limit)
+    stmt = stmt.order_by(Run.created_at.desc(), Run.id.desc()).offset(offset).limit(limit)
     runs = session.scalars(stmt).all()
     return {"items": [run_summary(session, run) for run in runs], "total": total}
 

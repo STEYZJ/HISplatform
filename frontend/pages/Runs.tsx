@@ -12,16 +12,21 @@ import { RunsTable } from "@/src/components/RunsTable";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
 
+const PAGE_SIZE = 50;
+
 export default function RunsPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<"runs" | "groups">("runs");
   const [status, setStatus] = useState("");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
   const { data, isLoading } = useQuery({
-    queryKey: ["runs", status, query],
-    queryFn: () => api.runs({ status: status || undefined, q: query || undefined, limit: 200 }),
+    queryKey: ["runs", status, query, page],
+    queryFn: () => api.runs({ status: status || undefined, q: query || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
     refetchInterval: (q) => (q.state.data?.items?.some((item) => ["running", "queued"].includes(item.status)) ? 5000 : false),
   });
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const { data: groups } = useQuery({ queryKey: ["groups"], queryFn: api.groups });
 
   return (
@@ -37,8 +42,8 @@ export default function RunsPage() {
         </TabList>
         <TabPanel id="runs" className="flex flex-col gap-4">
           <Surface className="flex flex-wrap items-end gap-3">
-            <Input aria-label="搜索实验" placeholder="搜索实验名称" className="min-w-[240px] flex-1" value={query} onChange={setQuery} leadingIcon={RiSearchLine} />
-            <Select label="状态" className="w-40" selectedKey={status || "all"} onSelectionChange={(key) => setStatus(String(key) === "all" ? "" : String(key))}>
+            <Input aria-label="搜索实验" placeholder="搜索实验名称" className="min-w-[240px] flex-1" value={query} onChange={(value) => { setQuery(value); setPage(0); }} leadingIcon={RiSearchLine} />
+            <Select label="状态" className="w-40" selectedKey={status || "all"} onSelectionChange={(key) => { setStatus(String(key) === "all" ? "" : String(key)); setPage(0); }}>
               <SelectItem id="all">全部状态</SelectItem>
               <SelectItem id="running">训练中</SelectItem>
               <SelectItem id="queued">排队中</SelectItem>
@@ -50,6 +55,18 @@ export default function RunsPage() {
             {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} /> : (
               <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={<Button onClick={() => navigate("/runs/new")}>新建实验</Button>} />
             )}
+            {data?.items.length ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+                <span className="text-caption-1-medium text-text-tertiary">
+                  第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 条，共 {total} 条
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button size="small" variant="secondary" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>上一页</Button>
+                  <span className="font-mono text-caption-1-medium text-text-tertiary">{page + 1} / {pageCount}</span>
+                  <Button size="small" variant="secondary" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => value + 1)}>下一页</Button>
+                </div>
+              </div>
+            ) : null}
           </Surface>
         </TabPanel>
         <TabPanel id="groups" className="flex flex-col gap-4">

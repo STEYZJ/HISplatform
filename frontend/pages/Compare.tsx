@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { RiGitMergeLine, RiPlayListLine } from "@remixicon/react";
+import { RiGitMergeLine, RiPlayListLine, RiSearchLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
+import { Input } from "@/components/base/input/input";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Chip } from "@/components/base/badges/chip";
 import { Heatmap, MetricChart } from "@/src/components/charts";
@@ -16,7 +17,11 @@ export default function ComparePage() {
   const initialRuns = useMemo(() => (params.get("runs") || "").split(",").map(Number).filter(Boolean), [params]);
   const [selected, setSelected] = useState<number[]>(initialRuns);
   const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
-  const { data: available } = useQuery({ queryKey: ["runs", "compare"], queryFn: () => api.runs({ status: "completed", limit: 200 }) });
+  const [query, setQuery] = useState("");
+  const { data: available } = useQuery({
+    queryKey: ["runs", "compare", query],
+    queryFn: () => api.runs({ status: "completed", q: query || undefined, limit: 200 }),
+  });
   const { data: payload, isLoading } = useQuery({
     queryKey: ["comparison-preview", selected],
     queryFn: () => api.previewComparison({ name: "preview", run_ids: selected, group_ids: [], options: {} }),
@@ -32,6 +37,7 @@ export default function ComparePage() {
     });
   }, [payload]);
   const rows = payload?.summary_table || [];
+  const hasCurves = series.some((item) => item.points.length > 1);
 
   return (
     <AppFrame
@@ -42,8 +48,16 @@ export default function ComparePage() {
       {!payload ? (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Surface>
-            <SectionHeader title="选择实验" subtitle="勾选 2–8 个已完成实验" actions={<span className="text-caption-1-medium text-text-tertiary">{available?.items.length || 0} 个可选</span>} />
-            <div className="mt-4 flex max-h-[520px] flex-col divide-y divide-border-secondary overflow-auto">
+            <SectionHeader title="选择实验" subtitle="勾选 2–8 个已完成实验" actions={<span className="text-caption-1-medium text-text-tertiary">{available ? `${available.total} 个匹配 · 显示 ${available.items.length}` : ""}</span>} />
+            <Input
+              aria-label="搜索可对比实验"
+              placeholder="搜索实验名称、模型或数据集"
+              className="mt-3"
+              value={query}
+              onChange={setQuery}
+              leadingIcon={RiSearchLine}
+            />
+            <div className="mt-3 flex max-h-[480px] flex-col divide-y divide-border-secondary overflow-auto">
               {(available?.items || []).map((run) => (
                 <label key={run.id} className="flex cursor-pointer items-center gap-3 py-3">
                   <Checkbox isSelected={selected.includes(run.id)} onChange={(checked) => setSelected((prev) => checked ? [...prev, run.id] : prev.filter((id) => id !== run.id))} aria-label={run.name} />
@@ -98,7 +112,16 @@ export default function ComparePage() {
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <Surface>
               <SectionHeader title="训练曲线" actions={<div className="flex gap-1">{(["oa", "aa", "kappa", "loss"] as const).map((item) => <Button key={item} size="small" variant={metric === item ? "primary" : "secondary"} onClick={() => setMetric(item)}>{item.toUpperCase()}</Button>)}</div>} />
-              <div className="mt-3"><MetricChart series={series} metric={metric} height={320} /></div>
+              <div className="mt-3">
+                {hasCurves ? (
+                  <MetricChart series={series} metric={metric} height={320} />
+                ) : (
+                  <div className="flex h-[320px] flex-col items-center justify-center rounded-xl bg-background-primary-default/40 px-6 text-center">
+                    <div className="text-body-large-medium text-text-primary">历史导入实验只有最终指标</div>
+                    <p className="mt-1 max-w-sm text-body-regular text-text-tertiary">所选实验没有逐 epoch 记录；最终指标、逐类精度和配置差异仍可对比。</p>
+                  </div>
+                )}
+              </div>
             </Surface>
             <Surface>
               <SectionHeader title="逐类精度" subtitle={`${payload.per_class.classes.length} 类`} />
