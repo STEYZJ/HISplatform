@@ -11,7 +11,7 @@ Version `0.1.0` targets single-machine experiments. The API binds to localhost b
 Implemented and verified:
 
 - Dataset ingestion, versioning, class statistics, RGB/GT previews.
-- Split methods (ratio, per-class fixed count, manual per-class counts, reference protocol, predefined masks), reusable presets, content fingerprints, and `.npz` persistence.
+- Split methods (ratio, per-class fixed count, manual per-class counts, reference protocol, predefined masks), content fingerprints, and `.npz` persistence.
 - Training for six native models: SVM, MLP, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN.
 - OA/AA/Kappa, per-class accuracy/F1/support, confusion matrices, checkpoints, and classification maps.
 - Checkpoint-based inference for native PyTorch models. SVM (scikit-learn/joblib) inference is not wired yet.
@@ -31,7 +31,7 @@ In progress / not finished:
 - **Dataset ingestion**: scan a local directory or upload `.mat`, `.npy`, `.npz`, `.tif/.tiff`, and official split masks; auto-detect the 3-D cube and 2-D ground truth; compute class counts and labeled pixels; generate RGB/GT previews.
 - **Versioned datasets**: each dataset can have multiple versions with shape, bands, dtype, class table, file list, and warnings.
 - **Multi-dataset runs**: choose a model first, then select one or more compatible datasets; the same parameters and split policy are applied to each dataset as separate runs.
-- **Splits and presets**: automatic defaults, per-class ratios, per-class fixed counts, and manual per-class train/val/test counts; presets can be saved/reused, with built-in generic and dataset reference-protocol presets.
+- **Splits**: automatic defaults, per-class ratios, per-class fixed counts, manual per-class train/val/test counts, existing splits, reference protocols, and predefined masks.
 - **Split fingerprints**: splits are stored as `.npz` and hashed by content; identical splits are reused for reproducibility.
 - **Native training**: SVM, MLP, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN; PCA, patches, dihedral augmentation, AMP, cosine/step schedulers, and early stopping.
 - **Per-epoch metrics**: OA, AA, Kappa, per-class accuracy/F1/support, and confusion matrices; metrics are committed every epoch and streamed to the UI.
@@ -295,7 +295,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 ## Workflow (dataset → split → run → compare)
 
 1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
-2. **Split**: create a per-class fixed-count, per-class ratio, manual per-class train/val/test, reference-protocol, or predefined-mask split. In manual mode, leaving the test count blank assigns the class remainder to test. Presets can be saved from the new-run page: generic percentage/fixed-count presets and dataset reference protocols are built in, and model-specific presets default to `model · mode` naming. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
+2. **Split**: create a per-class fixed-count, per-class ratio, manual per-class train/val/test, reference-protocol, or predefined-mask split. In manual mode, leaving the test count blank assigns the class remainder to test. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
 3. **Run**: choose a model (optional family filter), then one or more compatible datasets; selecting several datasets creates one experiment set per dataset. Then choose the split, parameters, seed/repeats, and device. If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. Settings lists live tmux sessions and their platform runs.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
 5. **Infer**: for native PyTorch models, launch an inference run from a checkpoint; it creates a new run linked by `parent_run_id`. SVM inference is not wired yet.

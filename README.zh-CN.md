@@ -29,7 +29,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **数据集入库**：扫描本地目录或通过页面上传 `.mat`、`.npy`、`.npz`、`.tif/.tiff`、官方 split 掩膜等文件；自动识别三维 cube 和二维 GT，统计类别与标注像素数，生成 RGB/GT 预览图。
 - **版本化数据集**：同一数据集可保留多个版本；每个版本有形状、波段数、数据类型、类别表、文件清单和警告信息。
 - **多数据集实验**：先选模型，再多选该模型支持的数据集；同一套参数和划分方式会分别在每个数据集上创建实验。
-- **数据划分与预设**：支持自动默认、逐类比例、每类固定数量、手动填写每类 train/val/test；可保存和复用划分预设，内置通用比例/固定数量预设和数据集参考协议预设。
+- **数据划分**：支持自动默认、逐类比例、每类固定数量、手动填写每类 train/val/test，以及已有划分和数据集参考协议。
 - **Split 指纹**：split 保存为 `.npz` 并计算内容指纹；相同版本和相同划分内容自动复用，保证实验可追溯。
 - **原生模型训练**：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；支持 PCA、patch、数据增强、AMP、cosine/step 调度、早停。
 - **逐 epoch 指标**：OA、AA、Kappa、逐类 accuracy/F1/support、混淆矩阵；每个 epoch 落库，前端可实时查看曲线和日志。
@@ -51,7 +51,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 已实现并验证：
 
 - 数据集入库、版本管理、类别统计、预览。
-- 多种 split 方式（比例、每类固定、手动每类、参考协议、预定义掩膜）、划分预设、split 指纹、split `.npz` 持久化。
+- 多种 split 方式（比例、每类固定、手动每类、参考协议、预定义掩膜）、split 指纹、split `.npz` 持久化。
 - 六种原生模型的训练；SVM 走 scikit-learn，其余走 PyTorch。
 - 指标、逐类指标、混淆矩阵、checkpoint、分类图。
 - 原生 PyTorch 模型 checkpoint 推理；SVM（scikit-learn/joblib）推理尚未接入。
@@ -348,7 +348,6 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - **手动每类**：逐类填写训练、验证、测试样本数；测试留空表示该类剩余样本；三类合计不能超过该类像素总数。
 - **Reference Protocol**：当前覆盖 Botswana、KSC、PaviaU、WHU-Hi-LongKou；其他数据集没有内置协议。
 - **预定义掩膜**：需要数据集中有 `Train{ N }`/`Test{ N }` 形式的掩膜文件。
-- **划分预设**：新建实验页可直接保存当前配置为预设；内置通用百分比/固定数量预设和各数据集参考协议；有模型时默认以「模型名 · 划分方式」命名并作为模型预设保存，也可自定义名称。
 
 没有独立验证集时，平台可以选择“用训练集作为验证集”，但会记录 `val_is_train=True`；训练选择模式会变为 `final`，不会拿测试集挑 epoch。
 
@@ -358,7 +357,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 
 1. 先选择模型，可按类型筛选（Transformer、Mamba、CNN、GCN、经典机器学习）；外部模型的可用数据集按 `supported_datasets` 过滤。
 2. 勾选一个或多个该模型支持的数据集；每个数据集使用各自最新版本，提交时分别创建实验。
-3. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。多数据集时支持自动、百分比、每类固定数量和通用预设，已有划分/手动每类/数据集参考预设仅支持单数据集。
+3. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。多数据集时支持自动、百分比和每类固定数量，已有划分/手动每类仅支持单数据集。
 4. 调整模型参数和训练参数；原生模型的训练参数包括 epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train 等。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
 6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组，多数据集会按数据集分别创建实验组。

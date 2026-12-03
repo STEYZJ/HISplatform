@@ -9,7 +9,6 @@ import type {
   ModelAssetGroup,
   GroupInfo,
   SearchResults,
-  SplitPreset,
   TmuxSession,
   ModelInfo,
   RunDetail,
@@ -110,10 +109,6 @@ export const api = {
   deleteModelAsset: (id: number) => request(`/model-assets/${id}`, { method: "DELETE" }),
 
   models: () => request<ModelInfo[]>("/models"),
-  splitPresets: (params: Record<string, string | number | undefined> = {}) =>
-    request<{ items: SplitPreset[] }>(`/split-presets${qs(params)}`),
-  createSplitPreset: (payload: Record<string, unknown>) =>
-    request<SplitPreset>("/split-presets", { method: "POST", body: JSON.stringify(payload) }),
   globalSearch: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   tmuxSessions: () => request<{ available: boolean; sessions: TmuxSession[] }>("/system/tmux"),
   model: (id: number) => request<ModelInfo>(`/models/${id}`),

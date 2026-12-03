@@ -125,23 +125,6 @@ export interface ModelInfo {
   updated_at: string | null;
 }
 
-export interface SplitPreset {
-  id: number;
-  name: string;
-  scope: string;
-  method: string;
-  dataset_slug: string | null;
-  model_id: number | null;
-  builtin: boolean;
-  seed: number;
-  train_ratio: number | null;
-  val_ratio: number | null;
-  test_ratio: number | null;
-  train_count_per_class: number | null;
-  val_count_per_class: number | null;
-  test_count_per_class: number | null;
-  class_counts: { class_id: number; split: string; count: number }[];
-}
 
 export interface SearchResults {
   q: string;

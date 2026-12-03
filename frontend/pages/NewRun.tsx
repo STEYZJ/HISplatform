@@ -80,7 +80,6 @@ export default function NewRunPage() {
   const multiple = selectedDatasets.length > 1;
   const primaryDataset = selectedDatasets[0] || null;
   const availableVersion = primaryDataset?.latest_version || null;
-  const datasetSlugs = selectedDatasets.map((item) => item.slug);
 
   useEffect(() => {
     if (!visibleModels.length) return;
@@ -106,12 +105,12 @@ export default function NewRunPage() {
   }, [datasets, model, compatibleDatasets, initialDatasetId, initialVersionId]);
   useEffect(() => {
     if (!multiple) return;
-    if ((["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+    if ((["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
       setSplitSelection(emptySplitSelection());
     }
   }, [multiple, splitSelection.mode]);
   useEffect(() => {
-    if (!datasetIds.length && (["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+    if (!datasetIds.length && (["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
       setSplitSelection(emptySplitSelection());
     }
   }, [datasetIds.length, splitSelection.mode]);
@@ -128,7 +127,7 @@ export default function NewRunPage() {
 
   const schema: ParamSpec[] = model ? (model.source_type === "native" ? [...(model.param_schema || []), ...(trainingMeta?.native || [])] : model.param_schema || []) : [];
 
-  const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual", "preset"];
+  const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual"];
   const updateDatasetSelection = (next: number[]) => {
     setDatasetIds(next);
     if (linkedSplitModes.includes(splitSelection.mode)) {
@@ -145,7 +144,7 @@ export default function NewRunPage() {
       toast("所选数据集缺少可训练版本");
       return;
     }
-    if (multiple && (["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+    if (multiple && (["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
       toast("多数据集仅支持自动、百分比或每类固定数量划分");
       return;
     }
@@ -234,7 +233,6 @@ export default function NewRunPage() {
   const splitSummary = (() => {
     if (splitSelection.mode === "existing") return splits.find((item) => String(item.id) === splitSelection.splitId)?.name || "已有划分";
     if (splitSelection.mode === "auto") return multiple ? "各数据集自动创建" : "自动创建";
-    if (splitSelection.mode === "preset") return "预设划分";
     if (splitSelection.mode === "ratio") return `百分比 ${splitSelection.ratios.train}/${splitSelection.ratios.val}/${splitSelection.ratios.test}%`;
     if (splitSelection.mode === "fixed") return `每类 ${splitSelection.fixed.train}/${splitSelection.fixed.val}/${splitSelection.fixed.test || "剩余"}`;
     return "手动每类";
@@ -349,16 +347,13 @@ export default function NewRunPage() {
           <div className="mt-4 border-t border-border-secondary pt-4">
             <SplitConfigurator
               version={availableVersion}
-              datasetSlugs={datasetSlugs}
               multiple={multiple}
-              modelId={modelId}
-              modelName={model?.name || ""}
               selection={splitSelection}
               onChange={setSplitSelection}
             />
             {multiple && (
               <p className="mt-3 text-caption-1-medium text-text-tertiary">
-                已选多个数据集：将按相同模型参数分别在每个数据集上创建实验；已有划分、手动每类和数据集参考预设仅支持单数据集。
+                已选多个数据集：将按相同模型参数分别在每个数据集上创建实验；已有划分和手动每类仅支持单数据集。
               </p>
             )}
           </div>
