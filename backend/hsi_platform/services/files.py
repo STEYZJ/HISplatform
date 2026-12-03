@@ -45,6 +45,14 @@ def register_stored(
     content_type: str | None = None,
 ) -> FileRecord:
     content_type = content_type or stored.content_type or guess_content_type(filename)
+    record = session.scalar(select(FileRecord).where(FileRecord.object_key == stored.key))
+    if record is not None:
+        record.sha256 = stored.sha256
+        record.filename = filename
+        record.content_type = content_type
+        record.size = stored.size
+        session.flush()
+        return record
     record = FileRecord(
         sha256=stored.sha256,
         object_key=stored.key,

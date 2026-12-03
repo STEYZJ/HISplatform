@@ -22,7 +22,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 
 In progress / not finished:
 
-- **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); CSPT2 and NoCode have completed real one-epoch smoke runs. Other adapters still need per-model real-training validation. Capability gaps (no checkpoint/map) are recorded in the model catalog.
+- **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); Real one-epoch smoke runs have completed for CSPT2, WD-SSMamba, NoCode MSCDM, DGFNet, SSEFN, SCMT, SpectralFormer, HGTFN, CSCANet, DBMGNet, SS-Mamba, and Mamba-in-Mamba; the remaining variants/GCN still need per-model validation. Capability gaps (no checkpoint/map) are recorded in the model catalog.
 - **Automated tests**: seven pytest tests cover ingestion, split fingerprints, native training, API behavior, and a fake external adapter.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 

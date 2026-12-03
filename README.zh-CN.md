@@ -53,7 +53,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 仍在进行中/已知边界：
 
-- **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。CSPT2 和 NoCode 已完成真实 1 epoch smoke，其余外部模型已通过命令构造/环境自检，仍需逐模型跑通真实训练。
+- **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。CSPT2、WD-SSMamba、NoCode MSCDM、DGFNet、SSEFN、SCMT、SpectralFormer、HGTFN、CSCANet、DBMGNet、SS-Mamba、Mamba-in-Mamba 已完成真实 1 epoch smoke；其余模型（CSPT 其余变体、NoCode 其余五个、GCN）仍需补真实训练验证。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
 - **自动化测试**：已有 7 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器。真实 GPU 外部模型 smoke 仍需扩展。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。

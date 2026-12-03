@@ -131,7 +131,7 @@ result:
     aa: 100
     kappa: 1
 artifacts:
-- glob: '**/*.pt'
+- glob: '**/*.pth'
   kind: checkpoint
 - glob: '**/prediction_color.png'
   kind: classification_map

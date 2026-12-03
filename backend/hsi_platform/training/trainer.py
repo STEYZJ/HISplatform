@@ -161,6 +161,15 @@ def _train_torch(
     work_dir: Path,
     spec,
 ) -> dict:
+    import random
+
+    random.seed(run.seed)
+    np.random.seed(run.seed)
+    torch.manual_seed(run.seed)
+    torch.cuda.manual_seed_all(run.seed)
+    if bool(options.get("deterministic", False)):
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
     patch_size = int(options["patch_size"])
     pca_components = int(options["pca_components"])
     prepared = prepare_cube(cube, pca_components, seed=run.seed)

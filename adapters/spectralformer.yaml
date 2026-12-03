@@ -149,3 +149,5 @@ capabilities:
 meta:
   paper: SpectralFormer
   entry_notes: summary.txt 0-1 metrics; no checkpoint
+sandbox_links:
+- data
