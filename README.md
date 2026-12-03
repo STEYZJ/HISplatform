@@ -281,7 +281,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, RGB/GT preview, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family, search, sync registry, doctor |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
-| Runs | `/runs` | Filters by status/model/dataset/stage/name; run and group lists |
+| Runs | `/runs` | Model-first filters by dataset/date/stage/status; a collapsible form supports multiple parameter conditions (AND); paginated run/group lists |
 | New run | `/runs/new` | Dataset version, split, model, parameters, seed/repeats, device, stage/tags/notes |
 | Run detail | `/runs/:id` | Metrics, curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |

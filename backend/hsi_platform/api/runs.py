@@ -100,6 +100,7 @@ def list_runs(
     seed: int | None = None,
     param_key: str | None = None,
     param_value: str | None = None,
+    param_filters: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_db),
@@ -132,17 +133,33 @@ def list_runs(
         conditions.append(Run.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
     if seed is not None:
         conditions.append(Run.seed == seed)
-    if param_key and param_value:
-        values = {param_value}
+    filters = []
+    if param_filters:
         try:
-            number = float(param_value)
+            parsed = json.loads(param_filters)
+            if isinstance(parsed, list):
+                filters = [
+                    (str(item.get("key", "")), str(item.get("value", "")))
+                    for item in parsed
+                    if isinstance(item, dict)
+                ]
+        except json.JSONDecodeError:
+            filters = []
+    if param_key and param_value:
+        filters.append((param_key, param_value))
+    for key, value in filters:
+        if not key or value == "":
+            continue
+        values = {value}
+        try:
+            number = float(value)
             values.add(str(int(number)) if number.is_integer() else repr(number))
             values.add(str(number))
         except ValueError:
             pass
         param_runs = select(RunParam.run_id).where(
             RunParam.section == "model",
-            RunParam.key == param_key,
+            RunParam.key == key,
             RunParam.value_text.in_(values),
         )
         conditions.append(Run.id.in_(param_runs))

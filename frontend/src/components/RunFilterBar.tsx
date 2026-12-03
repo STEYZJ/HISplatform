@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { parseDate } from "@internationalized/date";
-import { RiRefreshLine, RiSearchLine } from "@remixicon/react";
+import { RiAddLine, RiDeleteBinLine, RiRefreshLine, RiSearchLine } from "@remixicon/react";
 import { api } from "@/lib/api";
+import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Button } from "@/components/base/buttons/button";
 import { DatePicker } from "@/components/base/date-picker/date-picker";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { cx } from "@/utils/cx";
 
 export interface RunFilterState {
   modelId: string;
@@ -15,8 +15,7 @@ export interface RunFilterState {
   dateFrom: string;
   dateTo: string;
   stage: string;
-  paramKey: string;
-  paramValue: string;
+  paramFilters: { key: string; value: string }[];
   q: string;
 }
 
@@ -27,8 +26,7 @@ export const EMPTY_RUN_FILTERS: RunFilterState = {
   dateFrom: "",
   dateTo: "",
   stage: "",
-  paramKey: "",
-  paramValue: "",
+  paramFilters: [],
   q: "",
 };
 
@@ -95,7 +93,7 @@ export function RunFilterBar({
         )}
         <Input
           label="阶段"
-          placeholder="例如 历史导入 / baseline"
+          placeholder="历史导入 / baseline"
           value={filters.stage}
           onChange={(value) => update({ stage: value })}
         />
@@ -125,21 +123,6 @@ export function RunFilterBar({
             className="w-full justify-start"
           />
         </div>
-        <Select
-          label="参数"
-          selectedKey={filters.paramKey || "all"}
-          onSelectionChange={(key) => update({ paramKey: String(key) === "all" ? "" : String(key) })}
-        >
-          <SelectItem id="all">不限参数</SelectItem>
-          {PARAM_KEYS.map(([key, label]) => <SelectItem key={key} id={key}>{label}</SelectItem>)}
-        </Select>
-        <Input
-          label="参数值"
-          placeholder="例如 13 / 0.001"
-          value={filters.paramValue}
-          onChange={(value) => update({ paramValue: value })}
-          isDisabled={!filters.paramKey}
-        />
         <Input
           aria-label="搜索实验"
           label="搜索"
@@ -153,6 +136,52 @@ export function RunFilterBar({
           <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => onChange({ ...EMPTY_RUN_FILTERS })}>重置筛选</Button>
         </div>
       </div>
+
+      <Accordion variant="separated">
+        <AccordionItem
+          id="param-filters"
+          title="参数筛选"
+          description={filters.paramFilters.length ? `${filters.paramFilters.length} 个条件（同时满足）` : "支持添加多个参数条件，结果需同时满足"}
+        >
+          <div className="flex flex-col gap-2">
+            {filters.paramFilters.map((filter, index) => (
+              <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto]">
+                <Select
+                  aria-label={`参数条件 ${index + 1}`}
+                  selectedKey={filter.key || "patch_size"}
+                  onSelectionChange={(key) => {
+                    const next = filters.paramFilters.map((item, itemIndex) => itemIndex === index ? { ...item, key: String(key) } : item);
+                    update({ paramFilters: next });
+                  }}
+                >
+                  {PARAM_KEYS.map(([key, label]) => <SelectItem key={key} id={key}>{label}</SelectItem>)}
+                </Select>
+                <Input
+                  aria-label={`参数值 ${index + 1}`}
+                  placeholder="参数值"
+                  value={filter.value}
+                  onChange={(value) => {
+                    const next = filters.paramFilters.map((item, itemIndex) => itemIndex === index ? { ...item, value } : item);
+                    update({ paramFilters: next });
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  aria-label={`删除参数条件 ${index + 1}`}
+                  onClick={() => update({ paramFilters: filters.paramFilters.filter((_, itemIndex) => itemIndex !== index) })}
+                >
+                  <RiDeleteBinLine className="size-4" />
+                </Button>
+              </div>
+            ))}
+            <div>
+              <Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => update({ paramFilters: [...filters.paramFilters, { key: "patch_size", value: "" }] })}>
+                添加参数条件
+              </Button>
+            </div>
+          </div>
+        </AccordionItem>
+      </Accordion>
     </div>
   );
 }
@@ -165,8 +194,9 @@ export function runFilterParams(filters: RunFilterState, limit: number, offset: 
     date_from: filters.dateFrom || undefined,
     date_to: filters.dateTo || undefined,
     stage: filters.stage || undefined,
-    param_key: filters.paramKey || undefined,
-    param_value: filters.paramValue || undefined,
+    param_filters: filters.paramFilters.some((item) => item.key && item.value)
+      ? JSON.stringify(filters.paramFilters.filter((item) => item.key && item.value))
+      : undefined,
     q: filters.q || undefined,
     limit,
     offset,
