@@ -37,7 +37,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **实验管理**：单 run 或多 seed 实验组；stage、tags、notes；排队、GPU 选择、取消、重试、删除。
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表、登录卡等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
-- **侧栏全局搜索**：搜索实验（名称、模型、数据集、阶段、标签、备注）、模型、数据集和模型资产，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
+- **侧栏全局搜索**：搜索实验（名称、模型、数据集、标签、备注）、模型、数据集和模型资产，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
 - **多用户与权限**：管理员、研究员、只读三种角色；首次访问创建管理员；支持添加用户、调整角色、停用账号和重置密码；实验记录显示创建者，只读用户不能修改平台数据。
 - **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
@@ -319,8 +319,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、RGB/GT 预览、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
-| 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、阶段、日期和关键词筛选；展开查看代码变体和实验记录（数据集/种子/参数），重命名、下载 checkpoint、回到实验 |
-| 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；搜索覆盖名称、模型、数据集、阶段、标签和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；模型/数据集、阶段/标签/备注分列显示，并支持多选显示列（本地记忆） |
+| 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、日期和关键词筛选；展开查看代码变体和实验记录（数据集/种子/参数），重命名、下载 checkpoint、回到实验 |
+| 实验列表 | `/runs` | 先选模型，再按数据集、日期、状态筛选；搜索覆盖名称、模型、数据集、标签和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；模型/数据集、备注分列显示，并支持多选显示列（本地记忆） |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
@@ -358,7 +358,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 1. 先选择模型，可按类型筛选（Transformer、Mamba、CNN、GCN、经典机器学习）；外部模型的可用数据集按 `supported_datasets` 过滤。
 2. 勾选一个或多个该模型支持的数据集；每个数据集使用各自最新版本，提交时分别创建实验。
 3. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。多数据集时支持自动、百分比和每类固定数量，已有划分/手动每类仅支持单数据集。
-4. 调整模型结构参数；训练参数（epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train、deterministic）统一放在“4 · 实验设置”区，与 seed、设备、阶段、标签、备注一起配置。
+4. 调整模型结构参数；训练参数（epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train、deterministic）统一放在“4 · 实验设置”区，与 seed、设备、标签、备注一起配置。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
 6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组，多数据集会按数据集分别创建实验组。
 7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。设置页可以查看所有 tmux 会话和对应 run。
@@ -421,7 +421,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - 每个 `completed` 的训练 run 自动生成一个 `model_assets` 记录，绑定 best checkpoint（无 checkpoint 的模型允许为空）。
 - 资产名称可编辑，run、checkpoint、指标和 split 指纹保持不变；同一 run 只允许一个资产。
 - 有资产关联的 run 不能直接删除，需先删除资产；资产删除不会删除训练记录或权重文件。
-- 页面：`/model-assets`，默认按基模型分组；展开后先列出代码变体，再列出实验记录（数据集/种子/参数）。页面支持按基模型、数据集、阶段、日期和关键词筛选。接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`base_model`、`dataset_id`、`stage`、`date_from`、`date_to`、`q` 过滤。
+- 页面：`/model-assets`，默认按基模型分组；展开后先列出代码变体，再列出实验记录（数据集/种子/参数）。页面支持按基模型、数据集、日期和关键词筛选。接口：`GET /api/model-assets/groups`、`GET/PATCH/DELETE /api/model-assets`，列表支持 `model_id`、`base_model`、`dataset_id`、`date_from`、`date_to`、`q` 过滤；历史数据仍保留 `stage` 字段供 API 查询。
 
 ### 容器化外部模型
 
@@ -470,7 +470,7 @@ python scripts/import_history.py --apply
 - 默认排除 backup、legacy、smoke、probe、debug、worktree、scratch、demo 等目录。
 - 结果文件、日志、分类图、混淆矩阵和 checkpoint 复制到 `runs/<id>/...`；有 checkpoint 的训练会生成模型资产。
 - 每次导入用结果文件内容和路径生成 `[history:<key>]` 去重键，重复执行不会重复导入。
-- 导入的 run 使用阶段「历史导入」和 `imported` 标签，可按模型/数据集/seed 参与对比。
+- 导入的 run 使用 `imported` 标签，可按模型/数据集/seed 参与对比。
 
 ## 用户与权限
 

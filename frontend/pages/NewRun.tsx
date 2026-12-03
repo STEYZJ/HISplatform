@@ -59,7 +59,6 @@ export default function NewRunPage() {
   const [seed, setSeed] = useState("42");
   const [repeats, setRepeats] = useState("1");
   const [device, setDevice] = useState("auto");
-  const [stage, setStage] = useState("");
   const [tags, setTags] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
@@ -204,7 +203,6 @@ export default function NewRunPage() {
             params: values,
             seed: Number(seed),
             device,
-            stage,
             tags: tagList,
             notes,
             repeats: repeatCount,
@@ -401,7 +399,7 @@ export default function NewRunPage() {
 
       <Surface>
         <SectionHeader title="4 · 实验设置" subtitle="训练、种子与标签" />
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
           <Input label="重复次数（多 seed）" type="number" value={repeats} onChange={setRepeats} />
           <Select label="设备" selectedKey={device} onSelectionChange={(key) => setDevice(String(key))}>
@@ -409,7 +407,6 @@ export default function NewRunPage() {
             <SelectItem id="cpu">CPU</SelectItem>
             {(system?.gpus || []).map((gpu) => <SelectItem key={gpu.index} id={String(gpu.index)}>GPU {gpu.index} · {gpu.name}</SelectItem>)}
           </Select>
-          <Input label="阶段" placeholder="baseline / ablation" value={stage} onChange={setStage} />
         </div>
         {experimentParams.length > 0 && (
           <div className="mt-5">

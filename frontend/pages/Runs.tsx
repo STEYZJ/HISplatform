@@ -24,7 +24,6 @@ export default function RunsPage() {
     modelId: searchParams.get("model_id") || "",
     datasetId: searchParams.get("dataset_id") || "",
     status: searchParams.get("status") || "",
-    stage: searchParams.get("stage") || "",
     q: searchParams.get("q") || "",
   }));
   const [page, setPage] = useState(0);

@@ -36,8 +36,8 @@ In progress / not finished:
 - **Native training**: SVM, MLP, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN; PCA, patches, dihedral augmentation, AMP, cosine/step schedulers, and early stopping.
 - **Per-epoch metrics**: OA, AA, Kappa, per-class accuracy/F1/support, and confusion matrices; metrics are committed every epoch and streamed to the UI.
 - **Checkpoints and maps**: best/last checkpoints, full-scene classification maps, and native checkpoint inference.
-- **Run management**: single runs or multi-seed groups; stage, tags, notes; queueing, GPU selection, cancellation, retry, deletion.
-- **Comparison**: choose a model, then filter its experiment records by dataset, date, stage and parameters before selecting 2–8 runs; compare final metrics, curves, per-class accuracy, confusion matrices, maps and configuration differences, with split/dataset warnings.
+- **Run management**: single runs or multi-seed groups; tags and notes; queueing, GPU selection, cancellation, retry, deletion.
+- **Comparison**: choose a model, then filter its experiment records by dataset, date and parameters before selecting 2–8 runs; compare final metrics, curves, per-class accuracy, confusion matrices, maps and configuration differences, with split/dataset warnings.
 - **Resource cost**: runs sample GPU memory/utilization, CPU and RAM peaks every 3 seconds; run detail shows the cost, and the scheduler uses the same model's historical GPU peak to avoid starting on a GPU without enough free memory.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
@@ -45,7 +45,7 @@ In progress / not finished:
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
 - **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts, auth card), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
-- **Sidebar global search**: search runs by name, model, dataset, stage, tags or notes, plus models, datasets and model assets, with direct links; `Ctrl/⌘ + L` focuses the search field.
+- **Sidebar global search**: search runs by name, model, dataset, tags or notes, plus models, datasets and model assets, with direct links; `Ctrl/⌘ + L` focuses the search field.
 
 ## Architecture
 
@@ -283,8 +283,8 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, RGB/GT preview, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
-| Runs | `/runs` | Model-first filters by dataset/date/stage/status; search covers name, model, dataset, stage, tags and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and stage/tags/notes are separate columns, with a multi-select column picker remembered locally |
-| New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, stage/tags/notes |
+| Runs | `/runs` | Model-first filters by dataset/date/status; search covers name, model, dataset, tags and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and notes are separate columns, with a multi-select column picker remembered locally |
+| New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, tags/notes |
 | Run detail | `/runs/:id` | Metrics, resource cost (GPU memory/utilization, CPU/RAM peaks), curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |
 | Compare | `/compare`, `/compare/:id` | Compare runs/groups: metrics, curves, per-class heatmap, confusion matrices, maps, config diff; save/export |
@@ -296,7 +296,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 
 1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
 2. **Split**: create a per-class fixed-count, per-class ratio, manual per-class train/val/test, reference-protocol, or predefined-mask split. In manual mode, leaving the test count blank assigns the class remainder to test. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
-3. **Run**: choose a model (optional family filter), then one or more compatible datasets; selecting several datasets creates one experiment set per dataset. Then choose the split; model architecture parameters stay in section 3, while training parameters, seed/repeats, device, stage/tags/notes are grouped in section 4 (Experiment settings). If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. Settings lists live tmux sessions and their platform runs.
+3. **Run**: choose a model (optional family filter), then one or more compatible datasets; selecting several datasets creates one experiment set per dataset. Then choose the split; model architecture parameters stay in section 3, while training parameters, seed/repeats, device, tags/notes are grouped in section 4 (Experiment settings). If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. Settings lists live tmux sessions and their platform runs.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
 5. **Infer**: for native PyTorch models, launch an inference run from a checkpoint; it creates a new run linked by `parent_run_id`. SVM inference is not wired yet.
 6. **Compare**: select completed runs or groups; review metrics, curves, per-class results, confusion matrices, maps, and config differences; save and export.
@@ -334,7 +334,7 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - Each completed training run creates one `model_assets` row bound to the best checkpoint (nullable for models without weights).
 - Asset names are editable; run, checkpoint, metrics and split fingerprint stay unchanged. One run has at most one asset.
 - A run with an asset cannot be deleted until the asset is deleted. Deleting an asset does not delete the run or checkpoint file.
-- UI: `/model-assets`, grouped by base model, filterable by base model, dataset, stage, date and keyword, with expandable code variants and experiment records (dataset/seed/parameters); API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets` with `model_id`, `base_model`, `dataset_id`, `stage`, `date_from`, `date_to`, and `q` filters.
+- UI: `/model-assets`, grouped by base model, filterable by base model, dataset, date and keyword, with expandable code variants and experiment records (dataset/seed/parameters); API: `GET /api/model-assets/groups`, `GET/PATCH/DELETE /api/model-assets` with `model_id`, `base_model`, `dataset_id`, `date_from`, `date_to`, and `q` filters; historical records keep `stage` for API queries.
 
 ### Containerized external models
 
@@ -367,7 +367,7 @@ python scripts/import_history.py --apply
 - Skips backup, legacy, smoke, probe, debug, worktree, scratch and demo directories by default.
 - Copies result files, logs, maps, confusion matrices and checkpoints into `runs/<id>/...`; training runs with checkpoints get model assets.
 - Idempotent: a `[history:<key>]` marker derived from the file path and content prevents duplicate imports.
-- Imported runs use stage “历史导入” and the `imported` tag, and work in comparisons.
+- Imported runs use the `imported` tag and work in comparisons.
 
 ## Users and permissions
 

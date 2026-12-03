@@ -4,14 +4,13 @@ import { RiArrowDownLine, RiArrowUpDownLine, RiArrowUpLine } from "@remixicon/re
 import type { RunSummary } from "@/types";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { StatusChip } from "./ui";
-import { Tag } from "./Tag";
 import { ColumnPicker } from "./ColumnPicker";
 import { formatDateTime, formatDuration, formatMetric } from "@/lib/format";
 
 export type RunsSortKey =
   | "name" | "model" | "dataset" | "owner" | "status"
   | "oa" | "aa" | "kappa"
-  | "seed" | "stage" | "duration" | "created_at";
+  | "seed" | "duration" | "created_at";
 
 export interface RunsSort {
   key: RunsSortKey;
@@ -21,7 +20,7 @@ export interface RunsSort {
 type ColumnKey =
   | "model" | "dataset" | "owner" | "status"
   | "oa" | "aa" | "kappa"
-  | "seed" | "stage" | "tags" | "notes" | "duration" | "created_at";
+  | "seed" | "notes" | "duration" | "created_at";
 
 interface ColumnDef {
   key: ColumnKey;
@@ -40,8 +39,6 @@ const COLUMNS: ColumnDef[] = [
   { key: "aa", label: "AA", sort: "aa", align: "right" },
   { key: "kappa", label: "Kappa", sort: "kappa", align: "right" },
   { key: "seed", label: "种子", sort: "seed", compact: true },
-  { key: "stage", label: "阶段", sort: "stage" },
-  { key: "tags", label: "标签" },
   { key: "notes", label: "备注" },
   { key: "duration", label: "耗时", sort: "duration", align: "right" },
   { key: "created_at", label: "创建", sort: "created_at", align: "right" },
@@ -122,14 +119,6 @@ function renderCell(run: RunSummary, key: ColumnKey) {
       return <span className="font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.kappa)}</span>;
     case "seed":
       return <span className="font-mono text-caption-1-medium text-text-secondary">{run.seed}</span>;
-    case "stage":
-      return <span className="text-caption-1-medium text-text-secondary">{run.stage || "—"}</span>;
-    case "tags":
-      return run.tags.length ? (
-        <span className="flex flex-wrap gap-1">
-          {run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}
-        </span>
-      ) : <span className="text-text-tertiary">—</span>;
     case "notes":
       return <span className="block max-w-[220px] truncate text-caption-1-medium text-text-tertiary" title={run.notes}>{run.notes || "—"}</span>;
     case "duration":

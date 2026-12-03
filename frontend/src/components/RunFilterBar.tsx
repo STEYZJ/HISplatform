@@ -14,7 +14,6 @@ export interface RunFilterState {
   status: string;
   dateFrom: string;
   dateTo: string;
-  stage: string;
   paramFilters: { key: string; value: string }[];
   q: string;
 }
@@ -25,7 +24,6 @@ export const EMPTY_RUN_FILTERS: RunFilterState = {
   status: "",
   dateFrom: "",
   dateTo: "",
-  stage: "",
   paramFilters: [],
   q: "",
 };
@@ -59,7 +57,7 @@ export function RunFilterBar({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className={`grid gap-3 md:grid-cols-2 ${showStatus ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
+      <div className={`grid gap-3 md:grid-cols-2 ${showStatus ? "xl:grid-cols-3" : "xl:grid-cols-2"}`}>
         <Select
           label="模型"
           selectedKey={filters.modelId || "all"}
@@ -93,12 +91,6 @@ export function RunFilterBar({
             <SelectItem id="failed">失败</SelectItem>
           </Select>
         )}
-        <Input
-          label="阶段"
-          placeholder="历史导入 / baseline"
-          value={filters.stage}
-          onChange={(value) => update({ stage: value })}
-        />
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
@@ -115,7 +107,7 @@ export function RunFilterBar({
           <Input
             aria-label="搜索实验"
             label="搜索"
-            placeholder="名称、模型、数据集、阶段、标签或备注"
+            placeholder="名称、模型、数据集、标签或备注"
             value={filters.q}
             onChange={(value) => update({ q: value })}
             leadingIcon={RiSearchLine}
@@ -180,7 +172,6 @@ export function runFilterParams(filters: RunFilterState, limit: number, offset: 
     dataset_id: filters.datasetId || undefined,
     date_from: filters.dateFrom || undefined,
     date_to: filters.dateTo || undefined,
-    stage: filters.stage || undefined,
     param_filters: filters.paramFilters.some((item) => item.key && item.value)
       ? JSON.stringify(filters.paramFilters.filter((item) => item.key && item.value).map((item) => ({
           keys: PARAM_BY_KEY[item.key]?.aliases || [item.key],

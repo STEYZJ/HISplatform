@@ -11,7 +11,6 @@ import { Select, SelectItem } from "@/components/base/select/select";
 export interface ModelAssetFilterState {
   baseModel: string;
   datasetId: string;
-  stage: string;
   dateFrom: string;
   dateTo: string;
   q: string;
@@ -20,7 +19,6 @@ export interface ModelAssetFilterState {
 export const EMPTY_MODEL_ASSET_FILTERS: ModelAssetFilterState = {
   baseModel: "",
   datasetId: "",
-  stage: "",
   dateFrom: "",
   dateTo: "",
   q: "",
@@ -30,7 +28,6 @@ export function modelAssetFilterParams(filters: ModelAssetFilterState) {
   return {
     base_model: filters.baseModel || undefined,
     dataset_id: filters.datasetId || undefined,
-    stage: filters.stage || undefined,
     date_from: filters.dateFrom || undefined,
     date_to: filters.dateTo || undefined,
     q: filters.q || undefined,
@@ -54,7 +51,7 @@ export function ModelAssetFilterBar({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       <Select
         label="基模型"
         selectedKey={filters.baseModel || "all"}
@@ -74,14 +71,8 @@ export function ModelAssetFilterBar({
         ))}
       </Select>
       <Input
-        label="阶段"
-        placeholder="历史导入 / baseline"
-        value={filters.stage}
-        onChange={(value) => update({ stage: value })}
-      />
-      <Input
         label="搜索"
-        placeholder="实验记录、模型、数据集、阶段、标签或备注"
+        placeholder="实验记录、模型、数据集、标签或备注"
         value={filters.q}
         onChange={(value) => update({ q: value })}
         leadingIcon={RiSearchLine}

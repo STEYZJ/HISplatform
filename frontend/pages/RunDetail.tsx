@@ -52,7 +52,7 @@ export default function RunDetailPage() {
   const classes = (run?.dataset?.class_names || []) as string[];
   const map = run?.artifacts.find((item) => item.kind === "classification_map");
   const checkpoints = run?.checkpoints || [];
-  const imported = run?.stage === "历史导入";
+  const imported = run?.tags.includes("imported") ?? false;
 
   if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
 
@@ -148,7 +148,6 @@ export default function RunDetailPage() {
                 { label: "数据划分", value: run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—" },
                 { label: "划分指纹", value: shortFingerprint(run.split_fingerprint), mono: true },
                 { label: "创建者", value: run.owner?.display_name || "—" },
-                { label: "阶段", value: run.stage || "—" },
                 { label: "标签", value: run.tags.length ? (
                   <span className="flex flex-wrap justify-end gap-1">
                     {run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}
