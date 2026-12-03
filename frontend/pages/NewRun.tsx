@@ -306,7 +306,7 @@ export default function NewRunPage() {
               key={item.id}
               type="button"
               onClick={() => setModelId(item.id)}
-              className={`flex flex-col rounded-xl border p-3 text-left transition ${modelId === item.id ? "border-accent-400 bg-accent-500/10 hover:bg-accent-500/20" : "border-border-secondary bg-background-primary-default hover:bg-background-secondary-hover"}`}
+              className={`flex flex-col rounded-xl p-3 text-left transition ${modelId === item.id ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}
             >
               <span className="truncate text-body-medium text-text-primary">{item.name}</span>
               <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{item.family}</span>
@@ -339,7 +339,7 @@ export default function NewRunPage() {
               const version = dataset.latest_version!;
               const selected = datasetIds.includes(dataset.id);
               return (
-                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl border p-3 transition ${selected ? "border-accent-400 bg-accent-500/10 hover:bg-accent-500/20" : "border-border-secondary bg-background-primary-default hover:bg-background-secondary-hover"}`}>
+                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl p-3 transition ${selected ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}>
                   <Checkbox
                     aria-label={`选择 ${dataset.name}`}
                     isSelected={selected}
@@ -358,7 +358,7 @@ export default function NewRunPage() {
           </div>
         )}
         {availableVersion && (
-          <div className="mt-4 border-t border-border-secondary pt-4">
+          <div className="mt-5">
             <SplitConfigurator
               version={availableVersion}
               multiple={multiple}
@@ -405,7 +405,7 @@ export default function NewRunPage() {
           <Input label="阶段" placeholder="baseline / ablation" value={stage} onChange={setStage} />
         </div>
         {experimentParams.length > 0 && (
-          <div className="mt-5 border-t border-border-secondary pt-4">
+          <div className="mt-5">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-body-large-medium text-text-primary">训练参数</h3>
               <span className="text-caption-1-medium text-text-tertiary">{experimentParams.length} 个</span>

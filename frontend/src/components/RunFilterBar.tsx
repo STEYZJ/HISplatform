@@ -139,7 +139,7 @@ export function RunFilterBar({
         </div>
       </div>
 
-      <Accordion variant="separated">
+      <Accordion variant="contained">
         <AccordionItem
           id="param-filters"
           title="参数筛选"

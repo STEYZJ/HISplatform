@@ -56,7 +56,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
           ))}
         </div>
       )}
-      <div className="mt-auto flex items-center justify-between border-t border-border-secondary pt-3">
+      <div className="mt-auto flex items-center justify-between pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
           {runTotal} 次实验{multiple ? ` · ${group.variants.length} 个代码变体` : ` · ${first.param_schema?.length ?? 0} 个参数`}
         </span>

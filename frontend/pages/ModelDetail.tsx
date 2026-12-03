@@ -48,7 +48,7 @@ function paramRange(param: ParamSpec) {
 
 function ParamCard({ param }: { param: ParamSpec }) {
   return (
-    <article className="flex min-w-0 flex-col rounded-xl border border-border-secondary bg-background-primary-default p-3">
+    <article className="flex min-w-0 flex-col rounded-xl bg-background-primary-default p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-body-medium text-text-primary" title={param.label}>{param.label}</div>
@@ -59,7 +59,7 @@ function ParamCard({ param }: { param: ParamSpec }) {
         </div>
         <Chip variant="caption" color={PARAM_TYPE_COLORS[param.type] || "neutral"}>{param.type}</Chip>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-secondary pt-2">
+      <div className="mt-3 flex items-center justify-between gap-2">
         <span className="shrink-0 text-caption-1-medium text-text-tertiary">默认值</span>
         <span className="truncate font-mono text-body-medium text-accent-400" title={paramDefault(param.default)}>{paramDefault(param.default)}</span>
       </div>
@@ -130,10 +130,10 @@ export default function ModelDetailPage() {
               <Link
                 key={item.id}
                 to={`/models/${item.id}`}
-                className={`rounded-lg border px-3 py-2 text-caption-1-medium transition ${
+                className={`rounded-lg px-3 py-2 text-caption-1-medium transition ${
                   item.id === model.id
-                    ? "border-accent-400 bg-accent-500/10 text-text-primary"
-                    : "border-border-secondary bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover hover:text-accent-400"
+                    ? "bg-accent-500/15 text-text-primary"
+                    : "bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover hover:text-accent-400"
                 }`}
               >
                 {item.name}{item.variant_label ? ` · ${item.variant_label}` : ""}

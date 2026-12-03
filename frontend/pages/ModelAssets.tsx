@@ -34,7 +34,7 @@ function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: s
   return (
     <div>
       <AssetTable assets={assets} onRename={onRename} compact grouped canManage={canManage} />
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
           第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 条，共 {total} 条实验记录
         </span>
@@ -90,7 +90,7 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
         </div>
       </button>
       {open && (
-        <div className="border-t border-border-secondary p-4">
+        <div className="p-4">
           <div className="mb-4 flex flex-col gap-2">
             <span className="text-caption-2-medium uppercase text-text-tertiary">代码变体 · 模型代码实现</span>
             <div className="flex flex-wrap gap-1.5">
@@ -99,7 +99,7 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
                   key={variant.id}
                   to={`/models/${variant.id}`}
                   title={variant.source_path}
-                  className="rounded-lg border border-border-secondary bg-background-primary-default px-2.5 py-1.5 text-caption-1-medium text-text-secondary transition hover:bg-background-secondary-hover hover:text-accent-400"
+                  className="rounded-lg bg-background-primary-default px-2.5 py-1.5 text-caption-1-medium text-text-secondary transition hover:bg-background-secondary-hover hover:text-accent-400"
                 >
                   {variant.name}
                   {variant.variant_label ? ` · ${variant.variant_label}` : ""}
@@ -191,7 +191,7 @@ export default function ModelAssetsPage() {
               <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有实验记录" description="每次训练完成都会生成一条实验记录；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
             )}
             {assets.length ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
                 <span className="text-caption-1-medium text-text-tertiary">
                   第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 条，共 {total} 条
                 </span>

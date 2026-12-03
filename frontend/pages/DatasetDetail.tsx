@@ -202,7 +202,7 @@ function SplitForm({ versionId, onCreated }: { versionId: number; onCreated: () 
     }
   };
   return (
-    <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-border-secondary pt-4">
+    <div className="mt-5 flex flex-wrap items-end gap-3">
       <Select label="划分方法" className="min-w-[180px]" selectedKey={method} onSelectionChange={(key) => setMethod(String(key))}>
         <SelectItem id="stratified_fixed_count">逐类固定数量</SelectItem>
         <SelectItem id="stratified_ratio">逐类比例</SelectItem>

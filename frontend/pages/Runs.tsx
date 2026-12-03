@@ -68,7 +68,7 @@ export default function RunsPage() {
               <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={canEdit ? <Button onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined} />
             )}
             {data?.items.length ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
                 <span className="text-caption-1-medium text-text-tertiary">
                   第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 条，共 {total} 条
                 </span>

@@ -82,7 +82,7 @@ export default function ComparePage() {
               {!available?.items.length && <EmptyState icon={<RiPlayListLine className="size-6" />} title="没有可对比的已完成实验" description="调整模型或筛选条件，或先完成实验。" action={<Link to="/runs/new"><Button variant="secondary">新建实验</Button></Link>} />}
             </div>
             {available?.items.length ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
                 <span className="text-caption-1-medium text-text-tertiary">
                   第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, available.total)} 条，共 {available.total} 条
                 </span>
@@ -112,7 +112,7 @@ export default function ComparePage() {
       ) : (
         <div className="flex flex-col gap-4">
           {payload.warnings.length > 0 && (
-            <Surface className="border border-status-yellow-text/20 bg-status-yellow-background">
+            <Surface className="bg-status-yellow-background">
               <div className="text-body-medium text-status-yellow-text">{payload.warnings.join("；")}</div>
             </Surface>
           )}
