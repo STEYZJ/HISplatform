@@ -21,6 +21,13 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { useState } from "react";
 
+const STORAGE_PATH_LABELS: Record<string, string> = {
+  root: "根目录",
+  var: "平台数据",
+  cache: "缓存",
+  work: "工作区",
+};
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { canEdit } = useAuth();
@@ -126,19 +133,31 @@ export default function DashboardPage() {
             </div>
           </Surface>
 
-          <Surface>
+          <Surface className="flex flex-1 flex-col">
             <SectionHeader title="存储" subtitle={data.storage.backend.backend} actions={<span className="inline-flex items-center gap-1.5 text-caption-1-medium text-status-lime-text"><span className="size-1.5 rounded-full bg-green-500" />就绪</span>} />
-            <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="mt-4 grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-background-primary-default p-3">
                 <div className="text-caption-2-medium text-text-tertiary">对象</div>
-                <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{data.storage.object_count}</div>
+                <div className="mt-1 whitespace-nowrap font-mono text-body-large-medium text-text-primary">{data.storage.object_count}</div>
               </div>
               <div className="rounded-xl bg-background-primary-default p-3">
                 <div className="text-caption-2-medium text-text-tertiary">体积</div>
-                <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{formatBytes(data.storage.object_bytes)}</div>
+                <div className="mt-1 whitespace-nowrap font-mono text-body-large-medium text-text-primary">{formatBytes(data.storage.object_bytes)}</div>
+              </div>
+              <div className="rounded-xl bg-background-primary-default p-3">
+                <div className="text-caption-2-medium text-text-tertiary">数据库</div>
+                <div className="mt-1 whitespace-nowrap font-mono text-body-large-medium text-text-primary">{formatBytes(data.storage.database_bytes)}</div>
               </div>
             </div>
-            <div className="mt-4">
+            <div className="mt-4 rounded-xl bg-background-primary-default p-3 text-caption-1-medium text-text-tertiary">
+              {Object.entries(data.storage.paths).map(([key, value]) => (
+                <div key={key} className="flex justify-between gap-3 py-0.5">
+                  <span>{STORAGE_PATH_LABELS[key] || key}</span>
+                  <span className="truncate font-mono text-text-secondary">{value}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 xl:mt-auto xl:pt-4">
               <div className="mb-1.5 flex justify-between text-caption-1-medium text-text-tertiary">
                 <span>平台盘剩余</span>
                 <span className="font-mono">{formatBytes(data.storage.disk.free)}</span>
