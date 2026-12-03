@@ -1,18 +1,26 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { RiArrowRightLine, RiFlaskLine } from "@remixicon/react";
+import { RiArrowRightLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { SwitchField } from "@/src/components/SwitchField";
-import { Chip } from "@/components/base/badges/chip";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
 import type { ParamSpec } from "@/types";
+
+function normalizeSlug(value: string) {
+  return value.toLowerCase().replace(/_/g, "-");
+}
+
+function modelSupportsDataset(supported: string[], slug: string) {
+  return supported.includes("*") || supported.some((pattern) => normalizeSlug(pattern) === normalizeSlug(slug));
+}
 
 export default function NewRunPage() {
   const [params] = useSearchParams();
@@ -23,14 +31,16 @@ export default function NewRunPage() {
   const { data: trainingMeta } = useQuery({ queryKey: ["training-schema"], queryFn: api.trainingSchema });
   const { data: system } = useQuery({ queryKey: ["system"], queryFn: api.system });
 
-  const [datasetId, setDatasetId] = useState<number | null>(Number(params.get("dataset_version_id")) || null);
+  const initialDatasetId = Number(params.get("dataset_id")) || 0;
+  const initialVersionId = Number(params.get("dataset_version_id")) || 0;
   const initialSplitId = params.get("split_id") || "";
+  const [datasetIds, setDatasetIds] = useState<number[]>([]);
+  const [modelId, setModelId] = useState<number | null>(Number(params.get("model_id")) || null);
+  const [family, setFamily] = useState("all");
   const [splitSelection, setSplitSelection] = useState<SplitSelection>(() => {
     const base = emptySplitSelection();
     return initialSplitId ? { ...base, mode: "existing", splitId: initialSplitId } : base;
   });
-  const [modelId, setModelId] = useState<number | null>(Number(params.get("model_id")) || null);
-  const [family, setFamily] = useState("all");
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [seed, setSeed] = useState("42");
   const [repeats, setRepeats] = useState("1");
@@ -39,38 +49,39 @@ export default function NewRunPage() {
   const [tags, setTags] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+  const preferredDatasetApplied = useRef(false);
 
-  const dataset = datasets?.find((item) => item.id === datasetId) || null;
-  const version = dataset?.latest_version || null;
-  const { data: detail } = useQuery({ queryKey: ["dataset", datasetId], queryFn: () => api.dataset(datasetId!), enabled: Boolean(datasetId) });
-  const availableVersion = detail?.latest_version || version;
   const model = models?.find((item) => item.id === modelId) || null;
-  const compatible = useMemo(
-    () => (models || []).filter((item) => {
-      if (!dataset) return true;
-      return item.supported_datasets.includes("*") || item.supported_datasets.some((slug) => slug.toLowerCase().replace(/_/g, "-") === dataset.slug.toLowerCase().replace(/_/g, "-"));
-    }),
-    [models, dataset],
-  );
   const familyOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    compatible.forEach((item) => counts.set(item.family, (counts.get(item.family) || 0) + 1));
+    (models || []).forEach((item) => counts.set(item.family, (counts.get(item.family) || 0) + 1));
     const labels: Record<string, string> = { Classical: "经典机器学习" };
     return [
-      { key: "all", label: "全部", count: compatible.length },
+      { key: "all", label: "全部", count: models?.length || 0 },
       ...Array.from(counts.entries())
         .sort((a, b) => b[1] - a[1])
         .map(([key, count]) => ({ key, label: labels[key] || key, count })),
     ];
-  }, [compatible]);
+  }, [models]);
   const visibleModels = useMemo(
-    () => (family === "all" ? compatible : compatible.filter((item) => item.family === family)),
-    [compatible, family],
+    () => (family === "all" ? (models || []) : (models || []).filter((item) => item.family === family)),
+    [models, family],
   );
+  const compatibleDatasets = useMemo(() => {
+    if (!model || !datasets) return [];
+    return datasets.filter((item) => (
+      item.latest_version?.status === "ready" && modelSupportsDataset(model.supported_datasets, item.slug)
+    ));
+  }, [model, datasets]);
+  const selectedDatasets = useMemo(
+    () => compatibleDatasets.filter((item) => datasetIds.includes(item.id)),
+    [compatibleDatasets, datasetIds],
+  );
+  const multiple = selectedDatasets.length > 1;
+  const primaryDataset = selectedDatasets[0] || null;
+  const availableVersion = primaryDataset?.latest_version || null;
+  const datasetSlugs = selectedDatasets.map((item) => item.slug);
 
-  useEffect(() => {
-    if (!datasetId && datasets?.length) setDatasetId(datasets[0].id);
-  }, [datasets, datasetId]);
   useEffect(() => {
     if (!visibleModels.length) return;
     if (!modelId || !visibleModels.some((item) => item.id === modelId)) {
@@ -79,45 +90,156 @@ export default function NewRunPage() {
   }, [visibleModels, modelId]);
   useEffect(() => {
     if (!model) return;
+    setDatasetIds((prev) => prev.filter((id) => compatibleDatasets.some((dataset) => dataset.id === id)));
+  }, [model?.id, compatibleDatasets]);
+  useEffect(() => {
+    if (preferredDatasetApplied.current || !datasets || !model) return;
+    preferredDatasetApplied.current = true;
+    const preferred = datasets.find((item) => (
+      item.id === initialDatasetId || item.latest_version?.id === initialVersionId
+    ));
+    if (preferred && compatibleDatasets.some((item) => item.id === preferred.id)) {
+      setDatasetIds([preferred.id]);
+    } else if (compatibleDatasets.length) {
+      setDatasetIds([compatibleDatasets[0].id]);
+    }
+  }, [datasets, model, compatibleDatasets, initialDatasetId, initialVersionId]);
+  useEffect(() => {
+    if (!multiple) return;
+    if ((["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+      setSplitSelection(emptySplitSelection());
+    }
+  }, [multiple, splitSelection.mode]);
+  useEffect(() => {
+    if (!datasetIds.length && (["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+      setSplitSelection(emptySplitSelection());
+    }
+  }, [datasetIds.length, splitSelection.mode]);
+  useEffect(() => {
+    if (!model) return;
     const defaults: Record<string, unknown> = { ...(model.defaults || {}) };
     if (model.source_type === "native" && trainingMeta?.native) {
       trainingMeta.native.forEach((item: ParamSpec) => { defaults[item.key] = item.default; });
       if (model.defaults?._pca_components !== undefined) defaults.pca_components = model.defaults._pca_components;
-      if (dataset) defaults.patch_size = dataset.default_patch_size || 13;
+      if (primaryDataset) defaults.patch_size = primaryDataset.default_patch_size || 13;
     }
     setValues(defaults);
-  }, [model?.id, trainingMeta, dataset?.id]);
+  }, [model?.id, trainingMeta, primaryDataset?.id]);
 
   const schema: ParamSpec[] = model ? (model.source_type === "native" ? [...(model.param_schema || []), ...(trainingMeta?.native || [])] : model.param_schema || []) : [];
 
+  const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual", "preset"];
+  const updateDatasetSelection = (next: number[]) => {
+    setDatasetIds(next);
+    if (linkedSplitModes.includes(splitSelection.mode)) {
+      setSplitSelection(emptySplitSelection());
+    }
+  };
+  const toggleDataset = (id: number) => {
+    updateDatasetSelection(datasetIds.includes(id) ? datasetIds.filter((item) => item !== id) : [...datasetIds, id]);
+  };
+
   const submit = async () => {
-    if (!availableVersion || !model) return;
+    if (!model || !selectedDatasets.length) return;
+    if (selectedDatasets.some((item) => !item.latest_version)) {
+      toast("所选数据集缺少可训练版本");
+      return;
+    }
+    if (multiple && (["existing", "manual", "preset"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
+      toast("多数据集仅支持自动、百分比或每类固定数量划分");
+      return;
+    }
+    if (selectedDatasets.length === 1 && splitSelection.mode === "existing" && !splitSelection.splitId) {
+      toast("请选择已有划分");
+      return;
+    }
+    if (splitSelection.mode === "fixed") {
+      const train = Number(splitSelection.fixed.train) || 20;
+      const val = Number(splitSelection.fixed.val) || 0;
+      const test = splitSelection.fixed.test === "" ? null : Number(splitSelection.fixed.test);
+      for (const dataset of selectedDatasets) {
+        const version = dataset.latest_version!;
+        for (const [classId, total] of Object.entries(version.class_counts)) {
+          const testCount = test ?? Math.max(0, total - train - val);
+          if (train + val + testCount > total) {
+            toast(`${dataset.name} 类别 ${classId}：${train}/${val}/${testCount} 超过该类总数 ${total}`);
+            return;
+          }
+        }
+      }
+    }
+
+    const repeatCount = Math.max(1, Number(repeats));
+    const tagList = tags.split(",").map((item) => item.trim()).filter(Boolean);
+    const splitConfig = splitConfigPayload(splitSelection, availableVersion?.class_counts);
+    const splitId = selectedDatasets.length === 1 && splitSelection.mode === "existing" && splitSelection.splitId
+      ? Number(splitSelection.splitId)
+      : null;
     setLoading(true);
     try {
-      const result = await api.createRuns({
-        dataset_version_id: availableVersion.id,
-        split_id: splitSelection.mode === "existing" && splitSelection.splitId ? Number(splitSelection.splitId) : null,
-        split_config: splitConfigPayload(splitSelection, availableVersion.class_counts),
-        model_id: model.id,
-        params: values,
-        seed: Number(seed),
-        device,
-        stage,
-        tags: tags.split(",").map((item) => item.trim()).filter(Boolean),
-        notes,
-        repeats: Math.max(1, Number(repeats)),
-      });
-      toast(result.group ? `已创建 ${repeats} 个实验` : "实验已入队");
-      queryClient.invalidateQueries();
-      navigate(result.group ? `/groups/${result.group.id}` : `/runs/${result.runs[0].id}`);
-    } catch (error) {
-      toast(`创建失败：${(error as Error).message}`);
+      const created: { dataset: string; runs: number; groupId: number | null; firstRunId: number }[] = [];
+      const failures: string[] = [];
+      for (const dataset of selectedDatasets) {
+        const version = dataset.latest_version!;
+        try {
+          const result = await api.createRuns({
+            dataset_version_id: version.id,
+            split_id: splitId,
+            split_config: splitConfig,
+            model_id: model.id,
+            params: values,
+            seed: Number(seed),
+            device,
+            stage,
+            tags: tagList,
+            notes,
+            repeats: repeatCount,
+          });
+          created.push({
+            dataset: dataset.name,
+            runs: result.runs.length,
+            groupId: result.group?.id ?? null,
+            firstRunId: result.runs[0]?.id ?? 0,
+          });
+        } catch (error) {
+          failures.push(`${dataset.name}：${(error as Error).message}`);
+        }
+      }
+      const totalRuns = created.reduce((sum, item) => sum + item.runs, 0);
+      if (created.length) {
+        queryClient.invalidateQueries();
+        if (created.length === 1) {
+          navigate(created[0].groupId ? `/groups/${created[0].groupId}` : `/runs/${created[0].firstRunId}`);
+        } else {
+          navigate(`/runs?model_id=${model.id}`);
+        }
+      }
+      if (failures.length) {
+        toast(`已创建 ${totalRuns} 个实验；${failures.length} 个数据集失败：${failures.join("；")}`);
+      } else if (created.length === 1) {
+        toast(repeatCount > 1 ? `已创建 ${repeatCount} 个实验` : "实验已入队");
+      } else {
+        toast(`已在 ${created.length} 个数据集上创建 ${totalRuns} 个实验`);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const splits = availableVersion?.splits || [];
+  const datasetNames = selectedDatasets.map((item) => item.name).join("、");
+  const datasetRailLabel = selectedDatasets.length > 2
+    ? `${selectedDatasets.slice(0, 2).map((item) => item.name).join("、")} 等 ${selectedDatasets.length} 个`
+    : datasetNames;
+  const splitSummary = (() => {
+    if (splitSelection.mode === "existing") return splits.find((item) => String(item.id) === splitSelection.splitId)?.name || "已有划分";
+    if (splitSelection.mode === "auto") return multiple ? "各数据集自动创建" : "自动创建";
+    if (splitSelection.mode === "preset") return "预设划分";
+    if (splitSelection.mode === "ratio") return `百分比 ${splitSelection.ratios.train}/${splitSelection.ratios.val}/${splitSelection.ratios.test}%`;
+    if (splitSelection.mode === "fixed") return `每类 ${splitSelection.fixed.train}/${splitSelection.fixed.val}/${splitSelection.fixed.test || "剩余"}`;
+    return "手动每类";
+  })();
+
   return (
     <AppFrame
       title="新建实验"
@@ -126,15 +248,15 @@ export default function NewRunPage() {
       rail={
         <div className="flex w-full flex-col gap-4 xl:sticky xl:top-4 xl:w-[340px]">
           <Surface>
-            <SectionHeader title="实验摘要" subtitle="提交前确认" />
+            <SectionHeader title="实验摘要" subtitle={multiple ? `${selectedDatasets.length} 个数据集` : "提交前确认"} />
             <div className="mt-3">
-              <KeyValue label="数据集" value={dataset?.name || "—"} />
-              <KeyValue label="版本" value={availableVersion ? `v${availableVersion.version}` : "—"} />
-              <KeyValue label="数据划分" value={splitSelection.mode === "existing" ? (splits.find((s) => String(s.id) === splitSelection.splitId)?.name || "已有划分") : splitSelection.mode === "auto" ? "自动创建" : splitSelection.mode === "preset" ? "预设划分" : ({ ratio: "百分比", fixed: "每类固定", manual: "手动每类" } as Record<string, string>)[splitSelection.mode]} />
               <KeyValue label="模型" value={model?.name || "—"} />
+              <KeyValue label="数据集" value={selectedDatasets.length ? <span className="break-normal" title={datasetNames}>{datasetRailLabel}</span> : "—"} />
+              <KeyValue label="版本" value={multiple ? "各自最新版本" : availableVersion ? `v${availableVersion.version}` : "—"} />
+              <KeyValue label="数据划分" value={splitSummary} />
               <KeyValue label="重复次数" value={`${repeats} 个 · 种子 ${seed}–${Number(seed) + Number(repeats) - 1}`} />
             </div>
-            <Button className="mt-4 w-full" leadingIcon={RiArrowRightLine} onClick={submit} disabled={loading || !model || !availableVersion}>
+            <Button className="mt-4 w-full" leadingIcon={RiArrowRightLine} onClick={submit} disabled={loading || !model || !selectedDatasets.length}>
               {loading ? "提交中…" : "提交并加入队列"}
             </Button>
           </Surface>
@@ -148,36 +270,7 @@ export default function NewRunPage() {
       }
     >
       <Surface>
-        <SectionHeader title="1 · 数据集与划分" subtitle="选择版本和划分" />
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Select label="数据集" selectedKey={String(datasetId || "")} onSelectionChange={(key) => { setDatasetId(Number(key)); setSplitSelection(emptySplitSelection()); setFamily("all"); }}>
-            {(datasets || []).map((item) => <SelectItem key={item.id} id={String(item.id)}>{item.name}</SelectItem>)}
-          </Select>
-          {availableVersion && (
-            <div className="sm:col-span-2">
-              <SplitConfigurator
-                version={availableVersion}
-                datasetSlug={dataset?.slug || ""}
-                modelId={modelId}
-                modelName={model?.name || ""}
-                selection={splitSelection}
-                onChange={setSplitSelection}
-              />
-            </div>
-          )}
-        </div>
-        {availableVersion && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Chip variant="caption" color="neutral">{availableVersion.shape.join(" × ")}</Chip>
-            <Chip variant="caption" color="neutral">{availableVersion.bands} 个波段</Chip>
-            <Chip variant="caption" color="neutral">{availableVersion.classes} 个类别</Chip>
-            <Chip variant="caption" color="neutral">{availableVersion.labeled_pixels.toLocaleString()} 标注像素</Chip>
-          </div>
-        )}
-      </Surface>
-
-      <Surface>
-        <SectionHeader title="2 · 模型" subtitle={family === "all" ? `${compatible.length} 个可用` : `${visibleModels.length} / ${compatible.length} 个可用`} />
+        <SectionHeader title="1 · 模型" subtitle={`${visibleModels.length} 个模型`} />
         <div className="mt-4 overflow-x-auto pb-1">
           <SegmentedControl
             aria-label="模型类型筛选"
@@ -209,7 +302,66 @@ export default function NewRunPage() {
           ))}
         </div>
         {!visibleModels.length && (
-          <p className="mt-3 text-body-regular text-text-tertiary">当前类型没有兼容该数据集的模型。</p>
+          <p className="mt-3 text-body-regular text-text-tertiary">当前类型没有模型。</p>
+        )}
+      </Surface>
+
+      <Surface>
+        <SectionHeader
+          title="2 · 数据集与划分"
+          subtitle={model ? `${selectedDatasets.length} / ${compatibleDatasets.length} 个数据集已选` : "先选择模型"}
+          actions={compatibleDatasets.length ? (
+            <>
+              <Button size="small" variant="secondary" onClick={() => updateDatasetSelection(compatibleDatasets.map((item) => item.id))}>全选</Button>
+              <Button size="small" variant="secondary" onClick={() => updateDatasetSelection([])}>清空</Button>
+            </>
+          ) : undefined}
+        />
+        {!model && <p className="mt-4 text-body-regular text-text-tertiary">选择模型后，这里会列出该模型支持的数据集。</p>}
+        {model && !compatibleDatasets.length && (
+          <p className="mt-4 text-body-regular text-text-tertiary">该模型没有兼容的可用数据集。</p>
+        )}
+        {compatibleDatasets.length > 0 && (
+          <div className="mt-4 grid max-h-[320px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+            {compatibleDatasets.map((dataset) => {
+              const version = dataset.latest_version!;
+              const selected = datasetIds.includes(dataset.id);
+              return (
+                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl border p-3 transition ${selected ? "border-accent-400 bg-accent-500/10" : "border-border-secondary bg-background-primary-default"}`}>
+                  <Checkbox
+                    aria-label={`选择 ${dataset.name}`}
+                    isSelected={selected}
+                    onChange={() => toggleDataset(dataset.id)}
+                    className="mt-0.5"
+                  />
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleDataset(dataset.id)}>
+                    <span className="block truncate text-body-medium text-text-primary">{dataset.name}</span>
+                    <span className="mt-0.5 block text-caption-2-regular text-text-tertiary">
+                      {version.shape.join(" × ")} · {version.classes} 类 · {version.labeled_pixels.toLocaleString()} 标注
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {availableVersion && (
+          <div className="mt-4 border-t border-border-secondary pt-4">
+            <SplitConfigurator
+              version={availableVersion}
+              datasetSlugs={datasetSlugs}
+              multiple={multiple}
+              modelId={modelId}
+              modelName={model?.name || ""}
+              selection={splitSelection}
+              onChange={setSplitSelection}
+            />
+            {multiple && (
+              <p className="mt-3 text-caption-1-medium text-text-tertiary">
+                已选多个数据集：将按相同模型参数分别在每个数据集上创建实验；已有划分、手动每类和数据集参考预设仅支持单数据集。
+              </p>
+            )}
+          </div>
         )}
       </Surface>
 

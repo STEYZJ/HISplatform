@@ -82,14 +82,16 @@ const MODE_LABELS: Record<SplitMode, string> = {
 
 export function SplitConfigurator({
   version,
-  datasetSlug,
+  datasetSlugs,
+  multiple = false,
   modelId,
   modelName,
   selection,
   onChange,
 }: {
   version: DatasetVersion;
-  datasetSlug: string;
+  datasetSlugs: string[];
+  multiple?: boolean;
   modelId: number | null;
   modelName: string;
   selection: SplitSelection;
@@ -98,13 +100,17 @@ export function SplitConfigurator({
   const queryClient = useQueryClient();
   const [presetName, setPresetName] = useState("");
   const [saving, setSaving] = useState(false);
+  const primarySlug = datasetSlugs[0] || "";
   const { data: presets } = useQuery({
-    queryKey: ["split-presets", datasetSlug, modelId],
-    queryFn: () => api.splitPresets({
-      dataset_slug: datasetSlug || undefined,
-      model_id: modelId || undefined,
-    }),
+    queryKey: ["split-presets", multiple ? "multiple" : primarySlug, modelId],
+    queryFn: () => api.splitPresets(multiple
+      ? { model_id: modelId || undefined }
+      : { dataset_slug: primarySlug || undefined, model_id: modelId || undefined }),
   });
+  const availablePresets = useMemo(
+    () => (presets?.items || []).filter((preset) => !multiple || (preset.dataset_slug == null && preset.class_counts.length === 0)),
+    [presets, multiple],
+  );
   const update = (patch: Partial<SplitSelection>) => onChange({ ...selection, ...patch });
   const updateCount = (group: "ratios" | "fixed", key: keyof Counts, value: string) => {
     onChange({ ...selection, [group]: { ...selection[group], [key]: value } });
@@ -133,6 +139,7 @@ export function SplitConfigurator({
   };
 
   const changeMode = (mode: SplitMode) => {
+    if (multiple && (mode === "existing" || mode === "manual")) return;
     const patch: Partial<SplitSelection> = { mode, presetId: "", presetConfig: {} };
     if (mode === "manual") patch.manual = { ...manualDefaults(), ...selection.manual };
     update(patch);
@@ -143,8 +150,9 @@ export function SplitConfigurator({
       onChange({ ...selection, mode: "auto", presetId: "", presetConfig: {} });
       return;
     }
-    const preset = presets?.items.find((item) => String(item.id) === presetId);
+    const preset = availablePresets.find((item) => String(item.id) === presetId);
     if (!preset) return;
+    if (multiple && (preset.method === "reference" || preset.class_counts.length)) return;
     const config: Record<string, unknown> = { method: preset.method, seed: preset.seed };
     if (preset.train_ratio != null) config.train_ratio = preset.train_ratio;
     if (preset.val_ratio != null) config.val_ratio = preset.val_ratio;
@@ -201,7 +209,7 @@ export function SplitConfigurator({
       name,
       method: config.method,
       scope: modelId ? "model" : "custom",
-      dataset_slug: datasetSlug || null,
+      dataset_slug: multiple ? null : primarySlug || null,
       model_id: modelId,
       seed: 42,
       ...config,
@@ -234,7 +242,7 @@ export function SplitConfigurator({
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label="预设" selectedKey={selection.presetId || "none"} onSelectionChange={(key) => applyPreset(String(key))}>
           <SelectItem id="none">不使用预设</SelectItem>
-          {(presets?.items || []).map((preset) => (
+          {availablePresets.map((preset) => (
             <SelectItem key={preset.id} id={String(preset.id)}>{preset.name}</SelectItem>
           ))}
         </Select>
@@ -244,15 +252,15 @@ export function SplitConfigurator({
           onSelectionChange={(key) => changeMode(String(key) as SplitMode)}
         >
           <SelectItem id="auto">自动默认</SelectItem>
-          <SelectItem id="existing">已有划分</SelectItem>
+          {!multiple && <SelectItem id="existing">已有划分</SelectItem>}
           <SelectItem id="ratio">百分比</SelectItem>
           <SelectItem id="fixed">每类固定数量</SelectItem>
-          <SelectItem id="manual">手动每类</SelectItem>
+          {!multiple && <SelectItem id="manual">手动每类</SelectItem>}
           {selection.mode === "preset" && <SelectItem id="preset">预设</SelectItem>}
         </Select>
       </div>
 
-      {selection.mode === "existing" && (
+      {!multiple && selection.mode === "existing" && (
         <Select label="已有划分" selectedKey={selection.splitId || (version.splits[0] ? String(version.splits[0].id) : "")} onSelectionChange={(key) => update({ splitId: String(key) })}>
           {version.splits.map((split) => <SelectItem key={split.id} id={String(split.id)}>{split.name}</SelectItem>)}
         </Select>
@@ -260,7 +268,7 @@ export function SplitConfigurator({
 
       {selection.mode === "preset" && (
         <div className="rounded-xl bg-background-primary-default px-3 py-2 text-caption-1-medium text-text-tertiary">
-          使用预设：{presets?.items.find((item) => String(item.id) === selection.presetId)?.name || "自定义预设"}
+          使用预设：{availablePresets.find((item) => String(item.id) === selection.presetId)?.name || "自定义预设"}
         </div>
       )}
 
@@ -280,7 +288,7 @@ export function SplitConfigurator({
         </div>
       )}
 
-      {selection.mode === "manual" && (
+      {!multiple && selection.mode === "manual" && (
         <div className="flex flex-col gap-2">
           <div className="overflow-x-auto rounded-xl border border-border-secondary">
             <table className="w-full min-w-[640px] text-left">

@@ -28,6 +28,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **数据集入库**：扫描本地目录或通过页面上传 `.mat`、`.npy`、`.npz`、`.tif/.tiff`、官方 split 掩膜等文件；自动识别三维 cube 和二维 GT，统计类别与标注像素数，生成 RGB/GT 预览图。
 - **版本化数据集**：同一数据集可保留多个版本；每个版本有形状、波段数、数据类型、类别表、文件清单和警告信息。
+- **多数据集实验**：先选模型，再多选该模型支持的数据集；同一套参数和划分方式会分别在每个数据集上创建实验。
 - **数据划分与预设**：支持自动默认、逐类比例、每类固定数量、手动填写每类 train/val/test；可保存和复用划分预设，内置通用比例/固定数量预设和数据集参考协议预设。
 - **Split 指纹**：split 保存为 `.npz` 并计算内容指纹；相同版本和相同划分内容自动复用，保证实验可追溯。
 - **原生模型训练**：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；支持 PCA、patch、数据增强、AMP、cosine/step 调度、早停。
@@ -320,7 +321,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
 | 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；参数使用可折叠表单，可添加多个参数条件（同时满足）；分页浏览全部记录 |
-| 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型类型筛选（Mamba/Transformer/CNN/GCN/经典机器学习）、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
+| 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
 | 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |
@@ -355,12 +356,12 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 
 新建实验：
 
-1. 选择数据集和版本。
-2. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。
-3. 选择模型；外部模型会按 `supported_datasets` 过滤。
+1. 先选择模型，可按类型筛选（Transformer、Mamba、CNN、GCN、经典机器学习）；外部模型的可用数据集按 `supported_datasets` 过滤。
+2. 勾选一个或多个该模型支持的数据集；每个数据集使用各自最新版本，提交时分别创建实验。
+3. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。多数据集时支持自动、百分比、每类固定数量和通用预设，已有划分/手动每类/数据集参考预设仅支持单数据集。
 4. 调整模型参数和训练参数；原生模型的训练参数包括 epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train 等。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
-6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组。
+6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组，多数据集会按数据集分别创建实验组。
 7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。设置页可以查看所有 tmux 会话和对应 run。
 
 运行中可查看实时日志和指标；可取消（先 SIGTERM，后 SIGKILL）；失败后可重试（创建新 run，保留 `parent_run_id`）；完成后可删除（删除对象和数据库记录）。
