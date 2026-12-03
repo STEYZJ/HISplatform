@@ -5,9 +5,10 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Chip } from "@/components/base/badges/chip";
+import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate } from "@/lib/format";
+import type { ParamSpec } from "@/types";
 
 const CAPABILITY_VALUES: Record<string, Record<string, string>> = {
   input_type: { spectra: "光谱向量", patch: "切片", patch3d: "三维切片" },
@@ -24,6 +25,52 @@ const CAPABILITY_LABELS: Record<string, string> = {
   requires_patch: "需要切片",
   backend: "后端",
 };
+
+const PARAM_TYPE_COLORS: Record<string, ChipColor> = {
+  int: "blue",
+  float: "purple",
+  bool: "lime",
+  select: "cyan",
+  str: "neutral",
+};
+
+function paramDefault(value: unknown) {
+  if (value === undefined || value === null) return "—";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
+
+function paramRange(param: ParamSpec) {
+  if (param.choices?.length) return param.choices.join(" / ");
+  const bounds = [param.min, param.max].filter((value) => value !== undefined && value !== null);
+  return bounds.length ? bounds.join(" – ") : "—";
+}
+
+function ParamCard({ param }: { param: ParamSpec }) {
+  return (
+    <article className="flex min-w-0 flex-col rounded-xl border border-border-secondary bg-background-primary-default p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-body-medium text-text-primary" title={param.label}>{param.label}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <code className="rounded-md bg-background-tertiary-default px-1.5 py-0.5 font-mono text-caption-2-regular text-text-tertiary">{param.key}</code>
+            {param.cli && <code className="rounded-md bg-background-tertiary-default px-1.5 py-0.5 font-mono text-caption-2-regular text-text-tertiary">{param.cli}</code>}
+          </div>
+        </div>
+        <Chip variant="caption" color={PARAM_TYPE_COLORS[param.type] || "neutral"}>{param.type}</Chip>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-secondary pt-2">
+        <span className="shrink-0 text-caption-1-medium text-text-tertiary">默认值</span>
+        <span className="truncate font-mono text-body-medium text-accent-400" title={paramDefault(param.default)}>{paramDefault(param.default)}</span>
+      </div>
+      <div className="mt-1 flex items-start justify-between gap-2">
+        <span className="shrink-0 text-caption-1-medium text-text-tertiary">范围 / 选项</span>
+        <span className="break-words text-right text-caption-1-medium text-text-secondary">{paramRange(param)}</span>
+      </div>
+      {param.help && <p className="mt-2 text-caption-2-regular text-text-tertiary">{param.help}</p>}
+    </article>
+  );
+}
 
 export default function ModelDetailPage() {
   const { id } = useParams();
@@ -43,21 +90,13 @@ export default function ModelDetailPage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Surface>
           <SectionHeader title="可调参数" subtitle={`${model.param_schema.length} 个`} />
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left">
-              <thead className="text-caption-1-medium text-text-tertiary"><tr><th className="py-2">参数</th><th>类型</th><th>默认值</th><th>范围 / 选项</th></tr></thead>
-              <tbody className="divide-y divide-border-secondary text-body-regular">
-                {model.param_schema.map((param) => (
-                  <tr key={param.key}>
-                    <td className="py-2"><div className="text-text-primary">{param.label}</div><div className="font-mono text-caption-2-regular text-text-tertiary">{param.key}{param.cli ? ` · ${param.cli}` : ""}</div></td>
-                    <td className="font-mono text-caption-1-medium text-text-secondary">{param.type}</td>
-                    <td className="font-mono text-caption-1-medium text-accent-400">{String(param.default ?? "—")}</td>
-                    <td className="text-caption-1-medium text-text-tertiary">{param.choices?.join(" / ") || [param.min, param.max].filter((v) => v != null).join(" – ") || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {model.param_schema.length ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {model.param_schema.map((param) => <ParamCard key={param.key} param={param} />)}
+            </div>
+          ) : (
+            <p className="mt-3 text-body-regular text-text-tertiary">该模型没有可调参数。</p>
+          )}
         </Surface>
         <Surface>
           <SectionHeader title="模型信息" actions={<StatusChip status={model.status} />} />
