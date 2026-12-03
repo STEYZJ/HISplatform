@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -107,17 +109,18 @@ class RunScheduler:
                 select(Run).where(Run.status.in_(["starting", "running", "cancelling"]))
             ).all()
             for run in runs:
-                if run.pid is None:
+                if run.pid is None and not run.tmux_session:
                     run.status = "cancelled" if run.cancel_requested else "failed"
                     run.error = run.error or "Run process was not started"
                     run.finished_at = utcnow()
                     continue
-                alive = _pid_alive(run.pid)
+                alive = _run_alive(run)
                 if not alive:
                     run.status = "cancelled" if run.cancel_requested else "failed"
                     run.error = run.error or "Run process exited before updating status"
                     run.finished_at = utcnow()
                     run.pid = None
+                    run.tmux_session = None
             session.commit()
         finally:
             session.close()
@@ -159,41 +162,51 @@ class RunScheduler:
 
     def _handle_cancellations(self, session) -> None:
         runs = session.scalars(
-            select(Run).where(Run.cancel_requested.is_(True), Run.status.in_(["starting", "running"]))
+            select(Run).where(
+                Run.cancel_requested.is_(True),
+                Run.status.in_(["starting", "running", "cancelling"]),
+            )
         ).all()
         now = time.time()
         for run in runs:
-            if not run.pid:
+            if not run.pid and not run.tmux_session:
                 run.status = "cancelled"
                 run.finished_at = utcnow()
                 continue
             if run.id not in self._kill_deadline:
-                try:
-                    os.killpg(os.getpgid(run.pid), signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+                if run.tmux_session:
+                    _tmux_kill(run.tmux_session)
+                else:
+                    try:
+                        os.killpg(os.getpgid(run.pid), signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
                 self._kill_deadline[run.id] = now + 8.0
                 run.status = "cancelling"
                 run.updated_at = utcnow()
             elif now >= self._kill_deadline[run.id]:
-                try:
-                    os.killpg(os.getpgid(run.pid), signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                if run.tmux_session:
+                    _tmux_kill(run.tmux_session)
+                else:
+                    try:
+                        os.killpg(os.getpgid(run.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 run.status = "cancelled"
                 run.finished_at = utcnow()
                 run.pid = None
+                run.tmux_session = None
                 self._kill_deadline.pop(run.id, None)
 
     def _reconcile_dead(self, session) -> None:
         runs = session.scalars(
-            select(Run).where(Run.status.in_(["starting", "running"]))
+            select(Run).where(Run.status.in_(["starting", "running", "cancelling"]))
         ).all()
         now = time.time()
         for run in runs:
-            if not run.pid:
+            if not run.pid and not run.tmux_session:
                 continue
-            if _pid_alive(run.pid):
+            if _run_alive(run):
                 self._dead_since.pop(run.id, None)
                 continue
             first = self._dead_since.setdefault(run.id, now)
@@ -203,6 +216,7 @@ class RunScheduler:
             run.error = run.error or "Run process exited unexpectedly"
             run.finished_at = utcnow()
             run.pid = None
+            run.tmux_session = None
             self._dead_since.pop(run.id, None)
 
     def _launch(self, session, run: Run, settings) -> None:
@@ -223,6 +237,47 @@ class RunScheduler:
         env["CUDA_VISIBLE_DEVICES"] = visible
         env["MPLBACKEND"] = "Agg"
         command = [sys.executable, "-m", "hsi_platform.runner", "--run-id", str(run.id)]
+
+        if settings.runner_mode == "tmux" and shutil.which("tmux"):
+            session_name = f"{settings.tmux_session_prefix}-{run.id}"
+            _tmux_kill(session_name)
+            script = settings.work_dir / "launch" / f"run_{run.id}.sh"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            exports = ("PYTHONPATH", "PYTHONNOUSERSITE", "CUDA_VISIBLE_DEVICES", "MPLBACKEND")
+            lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
+            lines.extend(f"export {key}={shlex.quote(env.get(key, ''))}" for key in exports)
+            lines.append(f"cd {shlex.quote(str(settings.root_dir))}")
+            lines.append(
+                f"exec {shlex.quote(sys.executable)} -m hsi_platform.runner --run-id {run.id} "
+                f">> {shlex.quote(str(log_path))} 2>&1"
+            )
+            script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            script.chmod(0o700)
+            try:
+                subprocess.run(
+                    [
+                        "tmux", "new-session", "-d", "-s", session_name,
+                        "-c", str(settings.root_dir), "bash", str(script),
+                    ],
+                    check=True,
+                    timeout=15,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+                pane_pid = _tmux_pane_pid(session_name)
+                run.pid = pane_pid
+                run.tmux_session = session_name
+                run.status = "running"
+                run.started_at = utcnow()
+                logger.info(
+                    "Launched run %s tmux=%s pid=%s device=%s",
+                    run.id, session_name, pane_pid, device,
+                )
+                return
+            except Exception:
+                logger.exception("tmux launch failed for run %s; falling back to process", run.id)
+                run.tmux_session = None
+
         log_handle = open(log_path, "a", encoding="utf-8", buffering=1)
         try:
             process = subprocess.Popen(
@@ -235,6 +290,7 @@ class RunScheduler:
                 close_fds=True,
             )
             run.pid = process.pid
+            run.tmux_session = None
             run.status = "running"
             run.started_at = utcnow()
             logger.info("Launched run %s pid=%s device=%s", run.id, process.pid, device)
@@ -250,6 +306,57 @@ def _pid_alive(pid: int | None) -> bool:
         return True
     except OSError:
         return False
+
+
+def _tmux_alive(session_name: str | None) -> bool:
+    if not session_name or not shutil.which("tmux"):
+        return False
+    try:
+        result = subprocess.run(
+            ["tmux", "has-session", "-t", session_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return result.returncode == 0
+
+
+def _tmux_pane_pid(session_name: str) -> int | None:
+    try:
+        output = subprocess.check_output(
+            ["tmux", "list-panes", "-t", session_name, "-F", "#{pane_pid}"],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return None
+    for line in output.splitlines():
+        if line.strip().isdigit():
+            return int(line.strip())
+    return None
+
+
+def _tmux_kill(session_name: str | None) -> None:
+    if not session_name or not shutil.which("tmux"):
+        return
+    try:
+        subprocess.run(
+            ["tmux", "kill-session", "-t", session_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+
+def _run_alive(run: Run) -> bool:
+    if run.tmux_session:
+        return _tmux_alive(run.tmux_session)
+    return _pid_alive(run.pid)
 
 
 _scheduler: RunScheduler | None = None

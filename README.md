@@ -4,7 +4,7 @@ English | [中文](README.zh-CN.md) | [Architecture (Chinese)](docs/architecture
 
 HISplatform is a local-first experiment platform for hyperspectral image (HSI) classification. It connects dataset ingestion, train/validation/test splitting, model training, metric/artifact tracking, and experiment comparison in one workspace. The backend is FastAPI + SQLite + MinIO; the frontend is React 19 + Vite 8 + Tailwind CSS 4, built with BoardUI free components (React Aria Components).
 
-Version `0.1.0` targets single-machine experiments. The API binds to localhost by default, and training runs execute as subprocesses managed by the platform scheduler. There is no user authentication, authorization, or multi-node scheduling.
+Version `0.1.0` targets single-machine experiments. The API binds to localhost by default, and the scheduler runs each training job in a dedicated tmux session, so browser/SSH disconnects or API restarts do not interrupt training. There is no user authentication, authorization, or multi-node scheduling.
 
 ## Current status
 
@@ -54,7 +54,7 @@ FastAPI (backend/hsi_platform)
   ├─ SQLite (var/hsi.db): metadata, parameters, metrics, indexes
   ├─ MinIO (bucket: hsi-platform): datasets, splits, checkpoints, maps, logs
   ├─ RunScheduler (thread inside the API process): queue, concurrency, GPU choice, cancellation
-  └─ runner subprocess (python -m hsi_platform.runner)
+  └─ runner (python -m hsi_platform.runner, inside tmux session hsi-run-<id>)
        ├─ native training/inference (training/)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
@@ -109,6 +109,7 @@ HISplatform/
 - Conda (scripts assume `~/miniconda3`).
 - Node.js 22+ and npm (current environment: Node 22.20.0, npm 10.9.3).
 - Optional NVIDIA GPU; the platform falls back to CPU.
+- `tmux` (default runner mode; falls back to a plain subprocess if unavailable).
 - Network access to the MinIO download site, or a local `var/bin/minio`; local object storage is also supported.
 
 ### 1. Clone and configure
@@ -260,6 +261,8 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | `HISPLATFORM_EXTERNAL_REPOS_ROOT` | relative path | External model repository root |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | Concurrent runs; keep 1 for SQLite |
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | Default device |
+| `HISPLATFORM_RUNNER_MODE` | `tmux` | `tmux` or `process`; tmux survives disconnects |
+| `HISPLATFORM_TMUX_SESSION_PREFIX` | `hsi-run` | tmux session name prefix |
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API bind address |
 | `HISPLATFORM_API_PORT` | `8010` | API port in the example `.env` |
 
@@ -285,7 +288,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 
 1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
 2. **Split**: create a fixed-count, ratio, reference-protocol, or predefined-mask split. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
-3. **Run**: choose the dataset version, split, model, parameters, seed/repeats, and device. If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler. Multi-seed runs are grouped automatically.
+3. **Run**: choose the dataset version, split, model, parameters, seed/repeats, and device. If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. Settings lists live tmux sessions and their platform runs.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
 5. **Infer**: for native PyTorch models, launch an inference run from a checkpoint; it creates a new run linked by `parent_run_id`. SVM inference is not wired yet.
 6. **Compare**: select completed runs or groups; review metrics, curves, per-class results, confusion matrices, maps, and config differences; save and export.
@@ -514,7 +517,7 @@ Recommended next steps:
 | SVM inference fails | Inference currently implements PyTorch checkpoints only; SVM joblib inference is not wired. Use MLP/CNN models or wait for the follow-up implementation |
 | CUDA OOM | Lower `batch_size`, `patch_size`, or PCA components; keep `HISPLATFORM_MAX_CONCURRENT_RUNS=1`; select an idle GPU |
 | SQLite `database is locked` | Avoid multiple API/training writers; keep WAL and busy timeout; restart after stopping; do not edit the DB manually |
-| Cancellation does not finish | The scheduler sends SIGTERM, then SIGKILL after 8 seconds; wait for a polling cycle and verify the pid |
+| Cancellation does not finish | tmux mode kills the session; process mode sends SIGTERM then SIGKILL after 8 seconds; check `tmux ls` and wait for a polling cycle |
 | External model fails | Check the YAML under `adapters/`; verify `source_path`/`entry`/`python_env` (or `python`); run doctor; inspect `command.json` and logs in the run work directory |
 | Frontend changes do not appear | `start.sh` builds only when dist is missing; run `npm run build` manually and refresh |
 | `pip freeze` shows a git warning | The repository has no initial commit yet, so editable-install VCS detection warns; runtime is unaffected. Commit to remove it |

@@ -171,6 +171,7 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
         "parent_run_id": run.parent_run_id,
         "seed": run.seed,
         "device": run.device,
+        "tmux_session": run.tmux_session,
         "stage": run.stage,
         "tags": run.tags or [],
         "notes": run.notes,

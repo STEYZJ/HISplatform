@@ -176,7 +176,8 @@ License:        GNU AGPLv3
 
 注意:
   - MinIO 二进制不提交到 Git；由 scripts/setup_minio.sh 下载到 var/bin/。
-  - 不可用时平台可回退到本地对象存储 var/objects/（HISPLATFORM_STORAGE_BACKEND=local）。
+  - 当前 .env 使用本地对象存储 var/objects/：MinIO 在 /data2 上触发最低空闲水位，
+    无法写入；切换方式为 HISPLATFORM_STORAGE_BACKEND=minio。
 
 --------------------------------------------------------------------
 6. 数据与运行时路径（均相对仓库根目录或用户目录）
@@ -253,10 +254,25 @@ License:        GNU AGPLv3
    导入正式历史结果（排除 backup/legacy/smoke/probe/debug/worktree 等）：
    - 2693 条 completed run、2693 个模型资产；
    - 4208 条 artifact、4587 个 checkpoint；
-   - MinIO 共 9001 个对象、约 16.6 GB（含数据集和当前模型产物）；
+   - 对象存储共 8898 个对象、约 16.5 GB（含数据集和当前模型产物）；
    - 覆盖 19 个外部模型、6 个数据集（WHU-Hi-LongKou/PaviaU/Botswana/KSC/
      WHU-Hi-HongHu/Houston）；
    - 重复执行会按 [history:<key>] 跳过，dry-run 结果为 0 条新增。
+
+10) 运行器与 tmux
+   HISPLATFORM_RUNNER_MODE=tmux（默认）；每个 run 启动 `hsi-run-<id>` 会话，
+   日志写到 var/logs/run_<id>.scheduler.log，工作日志在 var/work/run_<id>/。
+   - API 重启不会中断 tmux 中的训练；实测 API 重启后 run 继续并完成；
+   - cancel 会 kill tmux 会话；测试通过；
+   - tmux 3.2a，路径 /usr/bin/tmux；
+   - Settings 页通过 GET /api/system/tmux 读取所有 tmux 会话，并标记平台 run。
+
+11) 对象存储当前状态
+   本机 /data2 仅剩约 45 GB（7.3 TB 文件系统的 0.6%），MinIO 触发 5% 最低空闲
+   水位，无法写入新对象；已将 MinIO 中 8898 个对象迁移到项目内本地对象存储
+   var/objects（16.5 GB），并将 .env 设置为 HISPLATFORM_STORAGE_BACKEND=local。
+   平台仍通过 ObjectStore 抽象读写大文件，SQLite 不保存二进制；如需恢复 MinIO，
+   应先将数据目录放到有足够空闲空间的较小文件系统，并改回 storage_backend=minio。
 
 --------------------------------------------------------------------
 8. 容器化运行时（可选）

@@ -27,6 +27,7 @@ from ..models import (
 )
 from ..schemas import InferenceRequest, RunCreate
 from ..services.adapters import load_adapter
+from ..services.files import cleanup_orphan_files
 from ..services.object_store import get_object_store
 from ..services.run_queue import get_scheduler
 from ..services.splits import create_split_record
@@ -299,17 +300,22 @@ def delete_run(run_id: int, session: Session = Depends(get_db)):
             f"该实验已生成模型资产「{asset.name}」（#{asset.id}），请先删除模型资产再删除实验",
         )
     store = get_object_store()
+    file_ids: list[int] = []
     for artifact in session.scalars(select(Artifact).where(Artifact.run_id == run.id)).all():
+        file_ids.append(artifact.file_id)
         try:
             store.delete(artifact.file.object_key)
         except Exception:
             pass
     for checkpoint in session.scalars(select(Checkpoint).where(Checkpoint.run_id == run.id)).all():
+        file_ids.append(checkpoint.file_id)
         try:
             store.delete(checkpoint.file.object_key)
         except Exception:
             pass
     session.delete(run)
+    session.flush()
+    cleanup_orphan_files(session, file_ids)
     session.commit()
     return {"ok": True}
 

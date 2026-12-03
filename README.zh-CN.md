@@ -4,7 +4,7 @@
 
 HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台。它把数据集入库、训练/验证/测试划分、模型训练、指标与产物记录、实验对比放在同一个工作区里，后端使用 FastAPI + SQLite + MinIO，前端使用 React 19 + Vite 8 + Tailwind CSS 4，界面组件来自 BoardUI 免费组件库（基于 React Aria Components）。
 
-当前版本为 `0.1.0`，面向单机实验：API 默认只监听本机，训练任务由平台调度器以子进程方式执行。平台不包含用户登录、权限和多节点调度。
+当前版本为 `0.1.0`，面向单机实验：API 默认只监听本机，训练任务由平台调度器在独立 tmux 会话中执行，断线或 API 重启不会中断训练。平台不包含用户登录、权限和多节点调度。
 
 ## 目录
 
@@ -132,6 +132,7 @@ HISplatform/
 - Conda（脚本默认使用 `~/miniconda3`）。
 - Node.js 22+ 与 npm（当前环境为 Node 22.20.0、npm 10.9.3）。
 - 可选 NVIDIA GPU；没有 GPU 时平台会使用 CPU。
+- `tmux`（默认运行器模式；没有 tmux 时会回退到普通子进程）。
 - 可访问 MinIO 下载地址，或准备本地 `var/bin/minio`；也可以使用本地对象存储回退。
 
 ### 1. 获取代码并准备配置
@@ -295,6 +296,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | `HISPLATFORM_EXTERNAL_REPOS_ROOT` | `vendor/models/compare` | 项目内对比模型源码目录 |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | 同时运行的 run 数；SQLite 单机建议 1 |
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | 默认设备 |
+| `HISPLATFORM_RUNNER_MODE` | `tmux` | `tmux` 或 `process`；tmux 断线不中断 |
+| `HISPLATFORM_TMUX_SESSION_PREFIX` | `hsi-run` | tmux 会话名前缀 |
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API 监听地址 |
 | `HISPLATFORM_API_PORT` | `8010` | API 端口（`.env` 示例） |
 
@@ -347,7 +350,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 3. 选择模型；外部模型会按 `supported_datasets` 过滤。
 4. 调整模型参数和训练参数；原生模型的训练参数包括 epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train 等。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
-6. 提交后 run 进入 `queued`，调度器按顺序执行；多 seed 自动创建实验组。
+6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组。
+7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。设置页可以查看所有 tmux 会话和对应 run。
 
 运行中可查看实时日志和指标；可取消（先 SIGTERM，后 SIGKILL）；失败后可重试（创建新 run，保留 `parent_run_id`）；完成后可删除（删除对象和数据库记录）。
 
@@ -616,7 +620,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 | SVM 推理失败 | 当前推理只实现 PyTorch checkpoint；SVM 的 joblib 推理尚未接入，改用 MLP/CNN 模型或等待后续实现 |
 | CUDA OOM | 降低 `batch_size`、`patch_size`、PCA 维数；确认 `HISPLATFORM_MAX_CONCURRENT_RUNS=1`；在新建实验中选择空闲 GPU |
 | SQLite `database is locked` | 避免多个 API/训练进程同时写；保持 WAL 和 busy timeout；必要时停止后重启 API；不要手改数据库 |
-| 取消后状态不变 | 调度器先 SIGTERM，8 秒后 SIGKILL；等待一个轮询周期；检查 pid 是否还存在 |
+| 取消后状态不变 | tmux 模式下调度器 kill 会话，process 模式先 SIGTERM 后 SIGKILL；等待一个轮询周期；检查 `tmux ls` 是否还有会话 |
 | 外部模型无法运行 | 检查 `adapters/` 下是否存在对应 YAML；确认 `source_path`/`entry`/`python_env`（或 `python`）正确；先运行模型详情页的 doctor；查看 run 的 `command.json` 和日志；当前主库已有完成和失败的外部 run，说明适配仍在逐个调试 |
 | 前端修改后页面没变 | `start.sh` 会在源码比 dist 新时自动构建；也可手动 `cd frontend && npm run build` 后刷新 |
 | `pip freeze` 出现 git 警告 | 仓库尚无初始 commit 时，editable 安装的 VCS 定位会告警；不影响运行。提交初始 commit 后可消除 |

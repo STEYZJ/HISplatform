@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     max_concurrent_runs: int = 1
     default_device: str = "auto"
     model_runtime: str = "host"  # host | docker
+    runner_mode: str = "tmux"  # tmux | process
+    tmux_session_prefix: str = "hsi-run"
     docker_image: str = "hsi-model-runner:cu118"
     docker_python: str = "/opt/env/bin/python"
     api_host: str = "127.0.0.1"

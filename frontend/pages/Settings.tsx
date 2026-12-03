@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine, RiSettings4Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -17,6 +18,7 @@ const PATH_LABELS: Record<string, string> = {
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
+  const { data: tmux } = useQuery({ queryKey: ["tmux"], queryFn: api.tmuxSessions, refetchInterval: 5000 });
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
   return (
     <AppFrame title="系统设置" eyebrow="系统" actions={<Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { await api.syncModels(); toast("模型库已同步"); queryClient.invalidateQueries(); }}>同步模型库</Button>}>
@@ -73,6 +75,31 @@ export default function SettingsPage() {
               <div className="mt-1 flex justify-between font-mono text-caption-2-regular text-text-tertiary"><span>{Math.round(gpu.memory_used_mb / 1024)} / {Math.round(gpu.memory_total_mb / 1024)} GB</span><span>{gpu.temperature_c}°C</span></div>
             </div>
           ))}
+        </div>
+      </Surface>
+
+      <Surface>
+        <SectionHeader
+          title={<span className="inline-flex items-center gap-2"><RiServerLine className="size-5 text-accent-400" />tmux 会话</span>}
+          subtitle={tmux?.available ? `${tmux.sessions.length} 个会话；断线不会中断实验` : "未检测到 tmux"}
+        />
+        <div className="mt-4 flex flex-col divide-y divide-border-secondary">
+          {(tmux?.sessions || []).map((item) => (
+            <div key={item.name} className="flex flex-wrap items-center gap-3 py-2.5">
+              <span className="font-mono text-body-medium text-text-primary">{item.name}</span>
+              <span className="text-caption-1-medium text-text-tertiary">{item.attached ? "已附加" : "后台运行"} · {item.windows} 窗口</span>
+              <span className="ms-auto">
+                {item.run_id ? (
+                  <Link to={`/runs/${item.run_id}`} className="text-caption-1-medium text-accent-400 hover:underline">
+                    run #{item.run_id} · {item.run_status}
+                  </Link>
+                ) : (
+                  <span className="text-caption-1-medium text-text-tertiary">非平台会话</span>
+                )}
+              </span>
+            </div>
+          ))}
+          {tmux?.available && !tmux.sessions.length && <div className="py-6 text-center text-body-regular text-text-tertiary">当前没有 tmux 会话。</div>}
         </div>
       </Surface>
 

@@ -6,6 +6,7 @@ import type {
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
+  TmuxSession,
   ModelInfo,
   RunDetail,
   RunSummary,
@@ -86,6 +87,7 @@ export const api = {
   deleteModelAsset: (id: number) => request(`/model-assets/${id}`, { method: "DELETE" }),
 
   models: () => request<ModelInfo[]>("/models"),
+  tmuxSessions: () => request<{ available: boolean; sessions: TmuxSession[] }>("/system/tmux"),
   model: (id: number) => request<ModelInfo>(`/models/${id}`),
   syncModels: () => request<{ models: ModelInfo[] }>("/models/sync", { method: "POST" }),
   doctorModel: (id: number) =>

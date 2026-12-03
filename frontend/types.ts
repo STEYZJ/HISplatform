@@ -97,6 +97,16 @@ export interface ModelInfo {
   updated_at: string | null;
 }
 
+export interface TmuxSession {
+  name: string;
+  created_at: number | null;
+  attached: boolean;
+  windows: number;
+  run_id: number | null;
+  run_name: string | null;
+  run_status: string | null;
+}
+
 export interface RunSummary {
   id: number;
   name: string;
@@ -106,6 +116,7 @@ export interface RunSummary {
   parent_run_id: number | null;
   seed: number;
   device: string;
+  tmux_session?: string | null;
   stage: string;
   tags: string[];
   notes: string;

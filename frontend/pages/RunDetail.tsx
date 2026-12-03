@@ -118,6 +118,7 @@ export default function RunDetailPage() {
             <KeyValue label="划分指纹" value={<span className="font-mono">{shortFingerprint(run.split_fingerprint)}</span>} />
             <KeyValue label="种子" value={run.seed} />
             <KeyValue label="设备" value={run.device} />
+            <KeyValue label="tmux 会话" value={run.tmux_session ? <span className="font-mono">{run.tmux_session}</span> : "—"} />
             <KeyValue label="创建" value={formatDate(run.created_at)} />
             <KeyValue label="状态" value={<StatusChip status={run.status} />} />
           </div>

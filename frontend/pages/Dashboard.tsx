@@ -175,7 +175,7 @@ export default function DashboardPage() {
               <button key={run.id} className="flex w-full items-center gap-3 py-3 text-left" onClick={() => navigate(`/runs/${run.id}`)}>
                 <RiServerLine className="size-4 text-accent-400" />
                 <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{run.name}</span>
-                <span className="font-mono text-caption-1-medium text-text-tertiary">{run.device}</span>
+                <span className="font-mono text-caption-1-medium text-text-tertiary">{run.tmux_session || run.device}</span>
               </button>
             )) : <EmptyState icon={<RiServerLine className="size-6" />} title="队列空闲" description="新建实验后会自动进入调度队列。" />}
           </div>

@@ -111,7 +111,11 @@ class LocalObjectStore(ObjectStore):
         super().__init__()
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.status = {"backend": "local", "ready": True, "detail": str(self.root)}
+        try:
+            detail = str(self.root.resolve().relative_to(get_settings().root_dir.resolve()))
+        except ValueError:
+            detail = str(self.root)
+        self.status = {"backend": "local", "ready": True, "detail": detail}
 
     def _path(self, key: str) -> Path:
         clean = key.lstrip("/").replace("\\", "/")

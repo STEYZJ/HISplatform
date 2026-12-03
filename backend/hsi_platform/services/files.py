@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import FileRecord
+from ..models import Artifact, Checkpoint, DatasetFile, FileRecord, Split
 from ..utils import guess_content_type, sha256_file
 from .object_store import ObjectStore, StoredObject, get_object_store
 
@@ -89,6 +89,27 @@ def register_existing_key(
     session.add(record)
     session.flush()
     return record
+
+
+def cleanup_orphan_files(session: Session, file_ids: list[int] | None = None) -> int:
+    """Delete FileRecord rows no longer referenced by artifacts/checkpoints/etc."""
+    stmt = select(FileRecord.id)
+    if file_ids:
+        stmt = stmt.where(FileRecord.id.in_(set(file_ids)))
+    removed = 0
+    for file_id in session.scalars(stmt).all():
+        referenced = any(
+            session.scalar(select(model.id).where(model.file_id == file_id).limit(1)) is not None
+            for model in (Artifact, Checkpoint, DatasetFile, Split)
+        )
+        if referenced:
+            continue
+        record = session.get(FileRecord, file_id)
+        if record is not None:
+            session.delete(record)
+            removed += 1
+    session.flush()
+    return removed
 
 
 def verify_file(path: Path | str, expected_sha256: str) -> bool:

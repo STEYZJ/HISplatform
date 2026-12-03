@@ -28,7 +28,7 @@ export function RunsTable({ runs, compact = false }: { runs: RunSummary[]; compa
                   <span className="me-1.5 font-mono text-caption-1-medium text-text-tertiary">#{run.id}</span>
                   {run.name}
                 </span>
-                <span className="text-caption-2-regular text-text-tertiary">{run.device}</span>
+                <span className="text-caption-2-regular text-text-tertiary">{run.tmux_session ? `${run.device} · tmux ${run.tmux_session}` : run.device}</span>
               </Link>
             </TableCell>
             <TableCell>

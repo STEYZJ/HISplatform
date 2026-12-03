@@ -71,7 +71,22 @@ def init_db(url: str | None = None) -> Engine:
     from . import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _ensure_sqlite_columns(engine)
     return engine
+
+
+def _ensure_sqlite_columns(engine: Engine) -> None:
+    """Additive migrations for existing local SQLite databases."""
+    if engine.url.get_backend_name() != "sqlite":
+        return
+    with engine.begin() as connection:
+        columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(runs)")
+        }
+        if "tmux_session" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE runs ADD COLUMN tmux_session VARCHAR(128)"
+            )
 
 
 def reset_database_state() -> None:

@@ -114,6 +114,45 @@ def health():
     return {"ok": True, "app": get_settings().app_name, "version": get_settings().app_version}
 
 
+@router.get("/system/tmux")
+def tmux_sessions(session: Session = Depends(get_db)):
+    available = bool(shutil.which("tmux"))
+    sessions = []
+    if available:
+        try:
+            output = subprocess.check_output(
+                [
+                    "tmux", "list-sessions", "-F",
+                    "#{session_name}\t#{session_created}\t#{session_attached}\t#{session_windows}",
+                ],
+                text=True,
+                timeout=5,
+                stderr=subprocess.DEVNULL,
+            )
+        except (subprocess.SubprocessError, OSError):
+            output = ""
+        runs = {
+            run.tmux_session: run
+            for run in session.scalars(select(Run).where(Run.tmux_session.isnot(None))).all()
+        }
+        for line in output.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 4:
+                continue
+            name = parts[0]
+            run = runs.get(name)
+            sessions.append({
+                "name": name,
+                "created_at": int(parts[1]) if parts[1].isdigit() else None,
+                "attached": parts[2] == "1",
+                "windows": int(parts[3]) if parts[3].isdigit() else 0,
+                "run_id": run.id if run else None,
+                "run_name": run.name if run else None,
+                "run_status": run.status if run else None,
+            })
+    return {"available": available, "sessions": sorted(sessions, key=lambda item: item["name"])}
+
+
 @router.get("/system")
 def system_info(session: Session = Depends(get_db)):
     settings = get_settings()
