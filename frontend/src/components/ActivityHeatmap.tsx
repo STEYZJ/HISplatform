@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { Focusable } from "react-aria-components";
 import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
+import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import type { RunActivity } from "@/types";
 
 type ViewMode = "week" | "month" | "year";
@@ -81,14 +83,22 @@ function ContributionGrid({ activity }: { activity: RunActivity }) {
           </div>
           {weeks.map((week, weekIndex) => (
             <div key={weekIndex} className="flex flex-col gap-[2px]">
-              {week.map((cell, dayIndex) => (
-                <span
-                  key={`${weekIndex}-${dayIndex}`}
-                  title={cell ? `${cell.key} · ${cell.count} 次实验` : undefined}
-                  aria-hidden={!cell}
-                  className={`block size-[11px] rounded-[2px] ${cell ? LEVELS[level(cell.count, max)] : "bg-transparent"} ${cell?.future ? "opacity-40" : ""}`}
-                />
-              ))}
+              {week.map((cell, dayIndex) => {
+                if (!cell) return <span key={`${weekIndex}-${dayIndex}`} className="block size-[11px]" />;
+                const dayLabel = `${Number(cell.key.slice(5, 7))}月${Number(cell.key.slice(8, 10))}日 · ${cell.count} 次实验`;
+                return (
+                  <TooltipTrigger key={`${weekIndex}-${dayIndex}`} delay={100}>
+                    <Focusable>
+                      <button
+                        type="button"
+                        aria-label={dayLabel}
+                        className={`block size-[11px] rounded-[2px] border-0 p-0 outline-none ${LEVELS[level(cell.count, max)]} ${cell.future ? "opacity-40" : ""} focus-visible:ring-2 focus-visible:ring-border-focus-ring`}
+                      />
+                    </Focusable>
+                    <Tooltip size="sm">{dayLabel}</Tooltip>
+                  </TooltipTrigger>
+                );
+              })}
             </div>
           ))}
         </div>
