@@ -2,20 +2,15 @@
 
 import { useTemplateCopy, useTemplateLanguageSelector } from "@/components/foundations/template-copy/template-copy";
 
-import { useDirection } from "@/components/foundations/direction/direction";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import type { UserRole } from "@/types";
-import {
-  Button as AriaButton,
-  Dialog as AriaDialog,
-  DialogTrigger as AriaDialogTrigger,
-  Popover as AriaPopover,
-} from "react-aria-components";
+import { Button as AriaButton } from "react-aria-components";
+import { RiArrowRightSLine } from "@remixicon/react";
 import { Avatar } from "@/components/base/avatar/avatar";
-import { ChevronUpDownSmall } from "@/components/foundations/icons/chevrons";
 import { cx } from "@/utils/cx";
 
 /**
@@ -135,73 +130,33 @@ export function DashboardUserMenu({
   avatarClassName?: string;
 }) {
   const localize = useTemplateCopy();
-  const direction = useDirection();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const displayName = user?.display_name || user?.username || "本地用户";
-  const [isOpen, setIsOpen] = useState(false);
-  // "right" placement assumes room to the sidebar's right (true in-flow on
-  // desktop) — on mobile the sidebar can span the full viewport, so the
-  // 265px panel would render off-screen. Below sm, drop into a plain
-  // dropdown under the trigger instead.
-  const [isMobile, setIsMobile] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    setIsMobile(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
 
   return localize((
-    <AriaDialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <AriaButton
-        aria-label={displayName}
-        onPointerLeave={() => {
-          if (suppressHover) onHoverSuppressionEnd?.();
-        }}
-        className={cx(
-          "relative flex min-w-0 cursor-pointer items-center gap-2 rounded-full outline-none",
-          "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2",
-          // Hover pill (Figma node 3829:4063): a fully-rounded 2px border/button/hover
-          // outline drawn via a pseudo-element so it never shifts the layout.
-          "before:pointer-events-none before:absolute before:-inset-x-1.5 before:-inset-y-[5px] before:rounded-full before:border-2 before:border-transparent before:transition-colors before:duration-150",
-          !suppressHover && "hover:before:border-border-sidebar-profile-hover",
-          // Collapsed, the trigger takes the rail's own 36px column and centres
-          // the 32px avatar in it, instead of sizing to the avatar plus a gap
-          // held open for a label that's shrunk to nothing. That gap made the
-          // button 42px wide in a 36px rail, which pushed its hover pill
-          // off-centre and into the rail's clip.
-          //
-          // The pill's insets go square too: 36×32 plus the expanded 6/5 reach
-          // is a 48×42 stadium, not the circle the avatar wants. 3/5 lands it
-          // on 42×42.
-          collapsed && "w-9 justify-center gap-0 before:-inset-x-[3px]",
-        )}
-      >
-        <Avatar size="md" color="neutral" initials={displayName.slice(0, 1).toUpperCase()} className={avatarClassName} />
-        <Collapsible collapsed={collapsed}>
-          <span className="flex items-center gap-0.5">
-            <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
-            <ChevronUpDownSmall className="size-4 shrink-0 text-foreground-icon-tertiary" />
-          </span>
-        </Collapsible>
-      </AriaButton>
-
-      <AriaPopover
-        placement={isMobile ? "bottom start" : direction === "rtl" ? "left top" : "right top"}
-        offset={8}
-        className={cx(
-          "w-[265px] max-w-[calc(100vw-32px)] origin-top-left overflow-y-auto",
-          "rounded-[14px] border border-border-button-default bg-background-primary-default p-1 shadow-dropdown",
-          "transition duration-150 ease-out",
-          "data-[entering]:opacity-0 data-[entering]:scale-95 data-[entering]:blur-[2px]",
-          "data-[exiting]:opacity-0 data-[exiting]:scale-95 data-[exiting]:blur-[2px]",
-        )}
-      >
-        <AriaDialog aria-label="Account menu" className="flex flex-col outline-none">
-          <AccountMenuContent onSelect={() => setIsOpen(false)} />
-        </AriaDialog>
-      </AriaPopover>
-    </AriaDialogTrigger>
+    <AriaButton
+      type="button"
+      aria-label={`${displayName} · 个人设置`}
+      onPress={() => navigate("/settings")}
+      onPointerLeave={() => {
+        if (suppressHover) onHoverSuppressionEnd?.();
+      }}
+      className={cx(
+        "relative flex min-w-0 cursor-pointer items-center gap-2 rounded-full outline-none",
+        "focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2",
+        "before:pointer-events-none before:absolute before:-inset-x-1.5 before:-inset-y-[5px] before:rounded-full before:border-2 before:border-transparent before:transition-colors before:duration-150",
+        !suppressHover && "hover:before:border-border-sidebar-profile-hover",
+        collapsed && "w-9 justify-center gap-0 before:-inset-x-[3px]",
+      )}
+    >
+      <Avatar size="md" color="neutral" initials={displayName.slice(0, 1).toUpperCase()} className={avatarClassName} />
+      <Collapsible collapsed={collapsed}>
+        <span className="flex items-center gap-0.5">
+          <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
+          <RiArrowRightSLine className="size-4 shrink-0 text-foreground-icon-tertiary" />
+        </span>
+      </Collapsible>
+    </AriaButton>
   ));
 }
