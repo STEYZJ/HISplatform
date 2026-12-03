@@ -97,7 +97,7 @@ export default function ModelDetailPage() {
             <KeyValueTable
               ariaLabel="模型信息"
               items={[
-                { label: "来源", value: tagLabel("model_source", model.source_type) },
+                { label: "论文代码", value: tagLabel("model_code", model.code_availability) },
                 { label: "基模型", value: baseModel },
                 { label: "模型家族", value: tagLabel("model_family", model.family) },
                 ...(siblings.length > 1 && model.variant_label ? [{ label: "代码变体", value: model.variant_label }] : []),

@@ -323,6 +323,7 @@ Native models are synchronized into the `models` table at startup by `sync_nativ
 - The framework is in `services/adapters.py` (YAML loading, parameter validation, command building, result parsing, artifact collection) and `services/runner_external.py` (subprocess execution).
 - All external models default to the `Mamba_test` interpreter; GCN uses the TensorFlow 1.x-compatible venv `$HOME/lab/.venvs/compare_tf`.
 - Repositories differ in data root, output layout, result format, and checkpoint semantics; the adapter catalog records capabilities instead of inventing missing artifacts.
+- The model library's “source / reproduction” tag comes from `code_availability`: `source` means the paper or authors published official code, `reproduction` means no official code was published and the implementation follows the paper. Native models declare it in `training/native_models.py`; external models declare it in their adapter YAML.
 - External models use their own Python environment; the platform does not install their dependencies into `hsi-platform`.
 - External inference/checkpoint semantics are not unified; checkpoint inference currently supports native PyTorch models only. SVM inference is not wired.
 
@@ -430,6 +431,7 @@ slug: example-net
 name: ExampleNet
 family: External
 description: Example external HSI classifier adapter
+code_availability: reproduction         # source = official code published; reproduction = paper-based implementation
 source_path: vendor/models/compare/ExampleNet   # in-repo source copy; refresh with scripts/vendor_model_code.py
 entry: train.py
 python_env: your-external-env           # resolves to ~/miniconda3/envs/<env>/bin/python; alternatively use python: /path/to/python

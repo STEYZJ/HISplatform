@@ -14,7 +14,7 @@ export type TagDomain =
   | "model_status"
   | "user_role"
   | "account_status"
-  | "model_source"
+  | "model_code"
   | "model_family"
   | "capability"
   | "input_type"
@@ -57,9 +57,9 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
     active: { label: "启用", color: "lime" },
     inactive: { label: "停用", color: "rose" },
   },
-  model_source: {
-    native: { label: "原生训练", color: "lime" },
-    external: { label: "外部适配", color: "purple" },
+  model_code: {
+    source: { label: "源码", color: "blue" },
+    reproduction: { label: "复现", color: "orange" },
   },
   model_family: {
     CNN: { label: "CNN", color: "neutral" },

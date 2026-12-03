@@ -115,6 +115,7 @@ def model_summary(session: Session, model: ModelRegistry, include_counts: bool =
         "variant_label": model.variant_label or "",
         "description": model.description,
         "source_type": model.source_type,
+        "code_availability": model.code_availability,
         "source_path": model.source_path,
         "entry": model.entry,
         "python_path": model.python_path,
@@ -221,6 +222,7 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
             "name": model.name,
             "family": model.family,
             "source_type": model.source_type,
+            "code_availability": model.code_availability,
         }
         if model
         else None,

@@ -44,6 +44,7 @@ def test_import_model_package(isolated_platform):
         payload = response.json()
         assert payload["slug"] == "imported-demo"
         assert payload["source_type"] == "external"
+        assert payload["code_availability"] == "reproduction"
         assert payload["base_model"] == "Imported Base"
         assert payload["variant_label"] == "第一次复现"
         models = client.get("/api/models").json()

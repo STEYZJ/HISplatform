@@ -40,7 +40,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
       </div>
       <p className="line-clamp-2 min-h-10 text-body-regular text-text-tertiary">{first.description || "暂无描述"}</p>
       <div className="flex flex-wrap gap-1.5">
-        <Tag domain="model_source" value={first.source_type} />
+        <Tag domain="model_code" value={first.code_availability} />
         <Chip color="neutral" variant="caption">{allDatasets ? "全部数据集" : `${supported.size} 数据集`}</Chip>
         {multiple && <Chip color="purple" variant="caption">{group.variants.length} 个代码变体</Chip>}
         {Boolean(first.capabilities?.per_epoch_metrics) && <Tag domain="capability" value="per_epoch_metrics" />}

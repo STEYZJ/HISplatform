@@ -68,6 +68,7 @@ def _upsert_model(
     variant_label: str,
     description: str,
     source_type: str,
+    code_availability: str,
     source_path: str,
     entry: str,
     python_path: str,
@@ -90,6 +91,7 @@ def _upsert_model(
     record.variant_label = variant_label
     record.description = description
     record.source_type = source_type
+    record.code_availability = code_availability
     record.source_path = source_path
     record.entry = entry
     record.python_path = python_path
@@ -118,6 +120,7 @@ def sync_native_models(session: Session) -> list[ModelRegistry]:
             variant_label="平台原生",
             description=spec.description,
             source_type="native",
+            code_availability=spec.code_availability,
             source_path="backend/hsi_platform/training/native_models.py",
             entry="",
             python_path="",
@@ -160,6 +163,7 @@ def sync_adapters(session: Session) -> list[ModelRegistry]:
             variant_label=spec.variant_label,
             description=spec.description,
             source_type="external",
+            code_availability=spec.code_availability,
             source_path=str(spec.source_path),
             entry=str(spec.entry),
             python_path=(f"conda:{spec.python_env}" if spec.python_env else str(spec.python)),

@@ -2,6 +2,7 @@ slug: spectralformer
 name: SpectralFormer
 family: Transformer
 description: SpectralFormer ViT/CAF baseline.
+code_availability: source
 source_path: vendor/models/compare/IEEE_TGRS_SpectralFormer
 entry: demo.py
 python_env: Mamba_test

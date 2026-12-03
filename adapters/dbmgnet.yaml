@@ -2,6 +2,7 @@ slug: dbmgnet
 name: DBMGNet
 family: Transformer
 description: DBMGNet dual-branch Mamba/GCN baseline.
+code_availability: source
 source_path: vendor/models/compare/DBMGNet
 entry: demo_DBMGNet.py
 python_env: Mamba_test

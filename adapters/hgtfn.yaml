@@ -2,6 +2,7 @@ slug: hgtfn
 name: HGTFN
 family: GCN
 description: HGTFN hypergraph transformer/GCN baseline.
+code_availability: source
 source_path: vendor/models/compare/HGTFN
 entry: main.py
 python_env: Mamba_test

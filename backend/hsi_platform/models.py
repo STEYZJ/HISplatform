@@ -330,6 +330,7 @@ class ModelRegistry(Base):
     variant_label: Mapped[str] = mapped_column(String(128), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     source_type: Mapped[str] = mapped_column(String(32), default="native")
+    code_availability: Mapped[str] = mapped_column(String(32), default="reproduction")
     source_path: Mapped[str] = mapped_column(String(512), default="")
     entry: Mapped[str] = mapped_column(String(512), default="")
     python_path: Mapped[str] = mapped_column(String(512), default="")

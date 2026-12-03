@@ -2,6 +2,7 @@ slug: no_code_dbhgcn
 name: DB-HGCN
 family: GCN
 description: DB-HGCN hand reproduction from NoCode_Reproductions.
+code_availability: reproduction
 source_path: vendor/models/compare/NoCode_Reproductions
 entry: train.py
 python_env: Mamba_test

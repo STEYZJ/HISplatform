@@ -408,6 +408,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | `mamba_in_mamba` | Mamba-in-Mamba | 6 个 | stdout | 有 | 有 |
 | `ieee_tgrs_gcn` | miniGCN | 4 个统一数据集 | metrics.json | TF ckpt | 有 |
 
+- 模型库中的“源码 / 复现”标签由 `code_availability` 决定：`source` 表示论文或作者已公开官方源码，`reproduction` 表示没有公开源码、按论文复现。原生模型在 `training/native_models.py` 中声明，外部模型在适配器 YAML 中声明。
 - 外部模型训练依赖各自仓库的 Python 环境（默认 `Mamba_test`）和入口；平台不修改外部源码，不把外部依赖安装进 `hsi-platform`。
 - GCN 需要 TensorFlow 1.x 兼容环境（`$HOME/lab/.venvs/compare_tf`），当前 `doctor` 已通过；真实训练仍需单独 smoke。
 - 外部模型的 checkpoint 推理目前不统一；平台只对原生 PyTorch 模型提供“从 checkpoint 生成分类图”，其余模型下载权重但不承诺重推理。
@@ -532,6 +533,7 @@ slug: example-net
 name: ExampleNet
 family: External
 description: 外部 HSI 分类模型示例适配器
+code_availability: reproduction         # source=论文/作者公开源码；reproduction=按论文复现
 source_path: vendor/models/compare/ExampleNet   # 平台内源码副本；用 scripts/vendor_model_code.py 复制
 entry: train.py
 python_env: your-external-env           # 解析为 ~/miniconda3/envs/<env>/bin/python；也可改用 python: /path/to/python

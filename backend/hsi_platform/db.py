@@ -105,6 +105,10 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE models ADD COLUMN variant_label VARCHAR(128) DEFAULT ''"
             )
+        if "code_availability" not in model_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE models ADD COLUMN code_availability VARCHAR(32) DEFAULT 'reproduction'"
+            )
 
 
 def reset_database_state() -> None:

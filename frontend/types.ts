@@ -108,6 +108,7 @@ export interface ModelInfo {
   variant_label: string;
   description: string;
   source_type: "native" | "external";
+  code_availability: "source" | "reproduction";
   source_path: string;
   entry: string;
   python_path: string;
@@ -195,6 +196,7 @@ export interface RunSummary {
     name: string;
     family: string;
     source_type: string;
+    code_availability: string;
   } | null;
   split: Split | null;
 }

@@ -2,6 +2,7 @@ slug: no_code_s2dbft
 name: S2DBFT
 family: Transformer
 description: S2DBFT hand reproduction from NoCode_Reproductions.
+code_availability: reproduction
 source_path: vendor/models/compare/NoCode_Reproductions
 entry: train.py
 python_env: Mamba_test

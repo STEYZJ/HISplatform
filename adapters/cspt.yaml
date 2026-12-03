@@ -4,6 +4,7 @@ family: Transformer
 base_model: CSPT
 variant_label: 第一次复现
 description: CP-Transformer reproduction from /对比模型/CSPT.
+code_availability: reproduction
 source_path: vendor/models/compare/CSPT
 entry: train.py
 python_env: Mamba_test

@@ -2,6 +2,7 @@ slug: cscanet
 name: CSCANet
 family: Transformer
 description: CSCANet spectral-spatial cross-attention baseline.
+code_availability: source
 source_path: vendor/models/compare/CSCANet-main
 entry: model/train.py
 python_env: Mamba_test

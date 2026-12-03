@@ -25,6 +25,7 @@ class AdapterSpec:
     base_model: str = ""
     variant_label: str = ""
     description: str = ""
+    code_availability: str = "reproduction"
     source_path: Path = Path(".")
     entry: str = ""
     python: str = "python"
@@ -140,6 +141,13 @@ class AdapterSpec:
         return merged
 
 
+def _code_availability(value: Any) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized in {"source", "official", "官方", "源码"}:
+        return "source"
+    return "reproduction"
+
+
 def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
     return AdapterSpec(
         slug=str(data["slug"]).strip(),
@@ -148,6 +156,7 @@ def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
         base_model=str(data.get("base_model", "")).strip(),
         variant_label=str(data.get("variant_label", "")).strip(),
         description=str(data.get("description", "")),
+        code_availability=_code_availability(data.get("code_availability")),
         source_path=Path(data.get("source_path", ".")).expanduser(),
         entry=str(data.get("entry", "")),
         python=str(data.get("python", "python")),

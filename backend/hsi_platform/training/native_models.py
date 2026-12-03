@@ -190,6 +190,7 @@ class NativeModelSpec:
     param_schema: list[dict] = field(default_factory=list)
     defaults: dict = field(default_factory=dict)
     sklearn: bool = False
+    code_availability: str = "reproduction"
 
 
 def _p(key: str, label: str, type_: str, default, minimum=None, maximum=None, step=None, help_: str = "") -> dict:
@@ -286,6 +287,7 @@ NATIVE_MODELS: dict[str, NativeModelSpec] = {
             _p("dropout", "Dropout", "float", 0.3, 0.0, 0.9, 0.05),
         ],
         defaults={"hidden": 16, "dropout": 0.3, "_pca_components": 30},
+        code_availability="source",
     ),
     "hybridsn": NativeModelSpec(
         slug="hybridsn",
@@ -302,6 +304,7 @@ NATIVE_MODELS: dict[str, NativeModelSpec] = {
             _p("dropout", "Dropout", "float", 0.4, 0.0, 0.9, 0.05),
         ],
         defaults={"hidden": 8, "dropout": 0.4, "_pca_components": 30},
+        code_availability="source",
     ),
 }
 

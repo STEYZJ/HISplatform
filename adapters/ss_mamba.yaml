@@ -2,6 +2,7 @@ slug: ss_mamba
 name: SS-Mamba
 family: Mamba
 description: SS-Mamba spectral-spatial Mamba baseline (1D/2D/SS variants).
+code_availability: source
 source_path: vendor/models/compare/SS_Mamba
 entry: main.py
 python_env: Mamba_test
