@@ -13,6 +13,7 @@ import RunDetailPage from "@/pages/RunDetail";
 import ComparePage from "@/pages/Compare";
 import GroupDetailPage from "@/pages/GroupDetail";
 import SettingsPage from "@/pages/Settings";
+import UsersPage from "@/pages/Users";
 
 function NewRunGuard() {
   const { canEdit } = useAuth();
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/groups/:id" element={<GroupDetailPage />} />
       <Route path="/compare" element={<ComparePage />} />
       <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/users" element={<UsersPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

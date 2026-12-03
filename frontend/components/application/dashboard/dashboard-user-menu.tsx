@@ -5,11 +5,9 @@ import { useTemplateCopy, useTemplateLanguageSelector } from "@/components/found
 import { useDirection } from "@/components/foundations/direction/direction";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import type { UserRole } from "@/types";
-import { RiAddFill, RiEqualizer3Line } from "@remixicon/react";
 import {
   Button as AriaButton,
   Dialog as AriaDialog,
@@ -17,7 +15,6 @@ import {
   Popover as AriaPopover,
 } from "react-aria-components";
 import { Avatar } from "@/components/base/avatar/avatar";
-import { Button } from "@/components/base/buttons/button";
 import { ChevronUpDownSmall } from "@/components/foundations/icons/chevrons";
 import { cx } from "@/utils/cx";
 
@@ -100,14 +97,9 @@ function UserMenuItem({
 export function AccountMenuContent({ onSelect }: { onSelect: () => void }) {
   const localize = useTemplateCopy();
   const languageSelector = useTemplateLanguageSelector();
-  const { user, isAdmin } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const { data } = useQuery({ queryKey: ["team-users"], queryFn: api.teamUsers });
   const users = data?.users?.length ? data.users : user ? [user] : [];
-  const go = (path: string) => {
-    onSelect();
-    navigate(path);
-  };
   return localize((
     <>
       <div className="flex w-full flex-col gap-1 pt-1">
@@ -123,23 +115,6 @@ export function AccountMenuContent({ onSelect }: { onSelect: () => void }) {
             />
           ))}
         </div>
-      </div>
-
-      <div className="-mx-1 my-1 h-px bg-border-button-default" />
-
-      <div className="flex w-full items-center gap-1.5 p-0.5">
-        <Button variant="secondary" size="small" leadingIcon={RiAddFill} className="flex-1" onClick={() => go("/settings?users=1")}>
-          添加用户
-        </Button>
-        <Button
-          variant="secondary"
-          size="small"
-          leadingIcon={RiEqualizer3Line}
-          className="flex-1"
-          onClick={() => go(isAdmin ? "/settings?users=1" : "/settings")}
-        >
-          管理
-        </Button>
       </div>
       {languageSelector}
     </>

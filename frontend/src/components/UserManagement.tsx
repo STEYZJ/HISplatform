@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiEditLine, RiGroupLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
@@ -39,6 +40,17 @@ export function UserManagement() {
 
   const { data } = useQuery({ queryKey: ["users"], queryFn: api.users, enabled: isAdmin });
   const users = data?.items || [];
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (!isAdmin || searchParams.get("add") !== "1") return;
+    setUsername("");
+    setDisplayName("");
+    setPassword("");
+    setRole("researcher");
+    setActive("active");
+    setAddOpen(true);
+  }, [isAdmin, searchParams]);
 
   if (!isAdmin) return null;
 
@@ -99,7 +111,7 @@ export function UserManagement() {
   return (
     <Surface id="users">
       <SectionHeader
-        title={<span className="inline-flex items-center gap-2"><RiGroupLine className="size-5 text-accent-400" />用户与权限</span>}
+        title={<span className="inline-flex items-center gap-2"><RiGroupLine className="size-5 text-accent-400" />账号列表</span>}
         subtitle={`${users.length} 个账号；管理员可添加用户、调整角色和停用账号`}
         actions={<Button size="small" leadingIcon={RiAddLine} onClick={() => { resetForm(); setAddOpen(true); }}>添加用户</Button>}
       />

@@ -62,12 +62,12 @@ type MenuGroup = {
   items: MenuRow[];
 };
 
-function buildGroups(navigate: (path: string) => void, logout: () => void): MenuGroup[] {
+function buildGroups(navigate: (path: string) => void, logout: () => void, isAdmin: boolean): MenuGroup[] {
   return [
     {
       id: "workspace",
       items: [
-        { icon: RiGroupLine, label: "用户与权限", onSelect: () => navigate("/settings?users=1") },
+        ...(isAdmin ? [{ icon: RiGroupLine, label: "用户与权限", onSelect: () => navigate("/users") }] : []),
         { icon: RiFolder6Line, label: "实验记录", onSelect: () => navigate("/runs") },
       ],
     },
@@ -147,10 +147,10 @@ export function DashboardTeamMenu({
   const localize = useTemplateCopy();
   const languageSelector = useTemplateLanguageSelector();
   const direction = useDirection();
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
   const displayName = user?.display_name || user?.username || "本地用户";
-  const groups = buildGroups(navigate, () => { void logout(); });
+  const groups = buildGroups(navigate, () => { void logout(); }, isAdmin);
   const [isOpen, setIsOpen] = useState(false);
   // "right" placement assumes room to the sidebar's right (true in-flow on
   // desktop) — on mobile the sidebar can span the full viewport, so the

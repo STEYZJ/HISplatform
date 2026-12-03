@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine, RiSettings4Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
@@ -10,7 +10,6 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/mo
 import { ProgressBar } from "@/components/base/progress/progress";
 import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
-import { UserManagement } from "@/src/components/UserManagement";
 import { AccountSettings } from "@/src/components/AccountSettings";
 
 const PATH_LABELS: Record<string, string> = {
@@ -23,7 +22,6 @@ const PATH_LABELS: Record<string, string> = {
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const { canEdit } = useAuth();
-  const [searchParams] = useSearchParams();
   const [selectedGpu, setSelectedGpu] = useState<number | null>(null);
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
   const { data: tmux } = useQuery({ queryKey: ["tmux"], queryFn: api.tmuxSessions, refetchInterval: 5000 });
@@ -34,14 +32,6 @@ export default function SettingsPage() {
     refetchInterval: selectedGpu !== null ? 5000 : false,
   });
   const gpuDetail = gpuQuery.data;
-
-  useEffect(() => {
-    if (!searchParams.get("users")) return;
-    const timer = window.setTimeout(() => {
-      document.getElementById("users")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [searchParams]);
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
   return (
     <AppFrame title="系统设置" eyebrow="系统" actions={canEdit ? <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { await api.syncModels(); toast("模型库已同步"); queryClient.invalidateQueries(); }}>同步模型库</Button> : undefined}>
@@ -133,7 +123,6 @@ export default function SettingsPage() {
       </Surface>
 
       <AccountSettings />
-      <UserManagement />
 
       <Surface>
         <SectionHeader title={<span className="inline-flex items-center gap-2"><RiDatabase2Line className="size-5 text-accent-400" />数据维护</span>} />
