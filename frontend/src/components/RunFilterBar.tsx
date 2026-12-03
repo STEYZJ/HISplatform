@@ -30,17 +30,19 @@ export const EMPTY_RUN_FILTERS: RunFilterState = {
   q: "",
 };
 
-const PARAM_KEYS = [
-  ["epochs", "epochs（训练轮数）"],
-  ["patch_size", "patch_size（切片大小）"],
-  ["lr", "lr（学习率）"],
-  ["learning_rate", "learning_rate"],
-  ["batch_size", "batch_size"],
-  ["pca_components", "pca_components"],
-  ["hidden_dim", "hidden_dim"],
-  ["num_stages", "num_stages"],
-  ["knn_k", "knn_k"],
+const PARAM_DEFINITIONS = [
+  { key: "epochs", label: "训练轮数", aliases: ["epochs", "epochs_requested", "epochs_ran"] },
+  { key: "patch_size", label: "切片大小", aliases: ["patch_size", "patch-size", "token_patch_size"] },
+  { key: "lr", label: "学习率", aliases: ["lr", "learning_rate", "learning-rate"] },
+  { key: "batch_size", label: "批大小", aliases: ["batch_size", "batch-size", "eval_batch_size"] },
+  { key: "dropout", label: "Dropout", aliases: ["dropout"] },
+  { key: "pca_components", label: "PCA 维度", aliases: ["pca_components"] },
+  { key: "hidden_dim", label: "隐藏维度", aliases: ["hidden_dim"] },
+  { key: "num_stages", label: "阶段数", aliases: ["num_stages"] },
+  { key: "knn_k", label: "KNN 邻居数", aliases: ["knn_k", "knn-k"] },
 ];
+
+const PARAM_BY_KEY = Object.fromEntries(PARAM_DEFINITIONS.map((item) => [item.key, item]));
 
 export function RunFilterBar({
   filters,
@@ -154,7 +156,7 @@ export function RunFilterBar({
                     update({ paramFilters: next });
                   }}
                 >
-                  {PARAM_KEYS.map(([key, label]) => <SelectItem key={key} id={key}>{label}</SelectItem>)}
+                  {PARAM_DEFINITIONS.map((item) => <SelectItem key={item.key} id={item.key}>{item.label}</SelectItem>)}
                 </Select>
                 <Input
                   aria-label={`参数值 ${index + 1}`}
@@ -195,7 +197,10 @@ export function runFilterParams(filters: RunFilterState, limit: number, offset: 
     date_to: filters.dateTo || undefined,
     stage: filters.stage || undefined,
     param_filters: filters.paramFilters.some((item) => item.key && item.value)
-      ? JSON.stringify(filters.paramFilters.filter((item) => item.key && item.value))
+      ? JSON.stringify(filters.paramFilters.filter((item) => item.key && item.value).map((item) => ({
+          keys: PARAM_BY_KEY[item.key]?.aliases || [item.key],
+          value: item.value,
+        })))
       : undefined,
     q: filters.q || undefined,
     limit,

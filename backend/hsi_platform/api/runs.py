@@ -133,22 +133,26 @@ def list_runs(
         conditions.append(Run.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
     if seed is not None:
         conditions.append(Run.seed == seed)
-    filters = []
+    filters: list[tuple[list[str], str]] = []
     if param_filters:
         try:
             parsed = json.loads(param_filters)
             if isinstance(parsed, list):
-                filters = [
-                    (str(item.get("key", "")), str(item.get("value", "")))
-                    for item in parsed
-                    if isinstance(item, dict)
-                ]
+                for item in parsed:
+                    if not isinstance(item, dict):
+                        continue
+                    keys = item.get("keys")
+                    if not isinstance(keys, list):
+                        keys = [item.get("key")]
+                    normalized = [str(key) for key in keys if key]
+                    if normalized:
+                        filters.append((normalized, str(item.get("value", ""))))
         except json.JSONDecodeError:
             filters = []
     if param_key and param_value:
-        filters.append((param_key, param_value))
-    for key, value in filters:
-        if not key or value == "":
+        filters.append(([param_key], param_value))
+    for keys, value in filters:
+        if not keys or value == "":
             continue
         values = {value}
         try:
@@ -159,7 +163,7 @@ def list_runs(
             pass
         param_runs = select(RunParam.run_id).where(
             RunParam.section == "model",
-            RunParam.key == key,
+            RunParam.key.in_(keys),
             RunParam.value_text.in_(values),
         )
         conditions.append(Run.id.in_(param_runs))
