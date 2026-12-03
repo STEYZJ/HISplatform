@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RiAddLine, RiBox3Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
 import { api, toast, uploadModelPackage } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
@@ -14,6 +15,7 @@ import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components
 export default function ModelsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
   const [query, setQuery] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -45,13 +47,13 @@ export default function ModelsPage() {
     <AppFrame
       title="模型库"
       eyebrow="模型库"
-      actions={
+      actions={canEdit ? (
         <>
           <Button variant="secondary" leadingIcon={RiUploadCloud2Line} onClick={() => setImportOpen(true)}>导入模型包</Button>
           <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={sync} disabled={syncing}>{syncing ? "同步中…" : "同步模型库"}</Button>
           <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>
         </>
-      }
+      ) : undefined}
     >
       <Surface className="flex flex-wrap items-end gap-3">
         <Input aria-label="搜索模型" placeholder="搜索模型名称、family 或 slug" className="min-w-[260px] flex-1" value={query} onChange={setQuery} leadingIcon={RiSearchLine} />
@@ -84,14 +86,14 @@ export default function ModelsPage() {
                 </div>
                 <div className="mt-auto flex items-center justify-between border-t border-border-secondary pt-3">
                   <span className="text-caption-1-medium text-text-tertiary">{model.run_count ?? 0} 次实验 · {model.param_schema?.length ?? 0} 个参数</span>
-                  <Button size="small" variant="secondary" onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button>
+                  {canEdit && <Button size="small" variant="secondary" onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button>}
                 </div>
               </Surface>
             ))}
           </div>
         </section>
       )) : (
-        <EmptyState icon={<RiBox3Line className="size-6" />} title="模型库为空" description="同步模型库以加载原生模型和 adapters。" action={<Button onClick={sync}>同步模型库</Button>} />
+        <EmptyState icon={<RiBox3Line className="size-6" />} title="模型库为空" description="同步模型库以加载原生模型和 adapters。" action={canEdit ? <Button onClick={sync}>同步模型库</Button> : undefined} />
       )}
 
       <Modal isOpen={importOpen} onOpenChange={(open) => { if (!open) setImportOpen(false); }}>

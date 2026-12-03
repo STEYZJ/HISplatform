@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { RiAddLine, RiFlaskLine } from "@remixicon/react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
@@ -15,6 +16,7 @@ const PAGE_SIZE = 50;
 
 export default function RunsPage() {
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<"runs" | "groups">("runs");
   const [filters, setFilters] = useState<RunFilterState>(() => ({
@@ -38,7 +40,7 @@ export default function RunsPage() {
     <AppFrame
       title="实验"
       eyebrow="实验"
-      actions={<Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>}
+      actions={canEdit ? <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined}
     >
       <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(key as "runs" | "groups")}>
         <TabList aria-label="实验视图">
@@ -51,7 +53,7 @@ export default function RunsPage() {
           </Surface>
           <Surface>
             {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} /> : (
-              <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={<Button onClick={() => navigate("/runs/new")}>新建实验</Button>} />
+              <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={canEdit ? <Button onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined} />
             )}
             {data?.items.length ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">

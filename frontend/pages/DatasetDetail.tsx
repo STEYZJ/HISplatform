@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RiAddLine, RiArrowLeftLine, RiDownload2Line, RiFlaskLine, RiGitBranchLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -16,6 +17,7 @@ export default function DatasetDetailPage() {
   const datasetId = Number(id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { canEdit } = useAuth();
   const { data: dataset } = useQuery({ queryKey: ["dataset", datasetId], queryFn: () => api.dataset(datasetId) });
   const { data: files } = useQuery({
     queryKey: ["dataset-files", dataset?.latest_version?.id],
@@ -38,7 +40,7 @@ export default function DatasetDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/datasets")}>返回</Button>
-          <Button leadingIcon={RiFlaskLine} onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}`)}>用该版本训练</Button>
+          {canEdit && <Button leadingIcon={RiFlaskLine} onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}`)}>用该版本训练</Button>}
         </>
       }
     >
@@ -100,8 +102,8 @@ export default function DatasetDetailPage() {
                     训练 {split.train_count} · 验证 {split.val_count} · 测试 {split.test_count} · <span className="font-mono">指纹 {shortFingerprint(split.fingerprint)}</span>
                   </div>
                 </div>
-                <Button variant="secondary" size="small" onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}&split_id=${split.id}`)}>使用</Button>
-                <Button
+                {canEdit && <Button variant="secondary" size="small" onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}&split_id=${split.id}`)}>使用</Button>}
+                {canEdit && <Button
                   variant="secondary"
                   size="small"
                   onClick={async () => {
@@ -112,7 +114,7 @@ export default function DatasetDetailPage() {
                   }}
                 >
                   删除
-                </Button>
+                </Button>}
               </div>
             ))}
           </div>

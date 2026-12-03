@@ -23,11 +23,13 @@ export function AssetTable({
   onRename,
   compact = false,
   grouped = false,
+  canManage = true,
 }: {
   assets: ModelAsset[];
   onRename: (asset: ModelAsset) => void;
   compact?: boolean;
   grouped?: boolean;
+  canManage?: boolean;
 }) {
   return (
     <Table aria-label="模型资产" containerClassName="w-full">
@@ -72,7 +74,7 @@ export function AssetTable({
             <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDate(asset.created_at)}</TableCell>
             <TableCell>
               <div className="flex items-center gap-1">
-                <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>
+                {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}
                 {asset.checkpoint && <a href={asset.checkpoint.download_url} aria-label="下载权重" className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover"><RiDownload2Line className="size-4" /></a>}
                 {asset.run_id && <Link to={`/runs/${asset.run_id}`} className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover" aria-label="查看实验"><RiStackLine className="size-4" /></Link>}
               </div>

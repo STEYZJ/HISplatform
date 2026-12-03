@@ -74,6 +74,20 @@ export interface Dataset {
   updated_at: string | null;
 }
 
+export type UserRole = "admin" | "researcher" | "viewer";
+
+export interface AuthUser {
+  id: number | null;
+  username: string;
+  display_name: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at?: string | null;
+  last_login_at?: string | null;
+  run_count?: number;
+  dataset_count?: number;
+}
+
 export interface ModelLiterature {
   title: string;
   authors?: string;
@@ -129,6 +143,7 @@ export interface RunSummary {
   seed: number;
   device: string;
   tmux_session?: string | null;
+  owner?: { id: number; username: string; display_name: string; role: UserRole } | null;
   stage: string;
   tags: string[];
   notes: string;

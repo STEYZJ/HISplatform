@@ -4,14 +4,15 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import comparisons, datasets, files, groups, model_assets, models, runs, system
+from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, system
 from .config import get_settings
 from .db import get_session_factory, init_db
+from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
 from .services.object_store import get_object_store
 from .services.run_queue import get_scheduler
@@ -67,6 +68,15 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    @app.get("/api/health", tags=["system"])
+    def health():
+        return {
+            "ok": True,
+            "app": settings.app_name,
+            "version": settings.app_version,
+        }
+
+    app.include_router(auth.router)
     for router in (
         system.router,
         datasets.router,
@@ -77,7 +87,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         comparisons.router,
         files.router,
     ):
-        app.include_router(router)
+        app.include_router(router, dependencies=[Depends(require_editor_for_write)])
 
     dist = settings.frontend_dist
     assets = dist / "assets"

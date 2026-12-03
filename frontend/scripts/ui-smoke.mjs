@@ -22,8 +22,28 @@ const report = {
 
 const VISIBLE_ENGLISH = ["Quick Search", "Support", "Settings", "Model Zoo", "Experiments", "Overview", "Compare"];
 
+const smokeUser = process.env.HISPLATFORM_SMOKE_USER;
+const smokePassword = process.env.HISPLATFORM_SMOKE_PASSWORD;
+let storageState;
+if (smokePassword) {
+  const loginContext = await browser.newContext();
+  const loginPage = await loginContext.newPage();
+  await loginPage.goto(base, { waitUntil: "domcontentloaded" });
+  await loginPage.waitForTimeout(900);
+  if (await loginPage.getByRole("button", { name: "登录", exact: true }).count()) {
+    await loginPage.getByLabel("用户名").fill(smokeUser || "admin");
+    await loginPage.getByLabel("密码").fill(smokePassword);
+    await loginPage.getByRole("button", { name: "登录", exact: true }).click();
+    await loginPage.waitForTimeout(1200);
+  } else if (await loginPage.getByText("创建管理员").count()) {
+    throw new Error("HISPLATFORM_SMOKE_PASSWORD is set but the platform still needs setup");
+  }
+  storageState = await loginContext.storageState();
+  await loginContext.close();
+}
+
 async function openPage(path, screenshotName, viewport = { width: 1440, height: 1000 }) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, storageState });
   const page = await context.newPage();
   page.on("console", (message) => {
     if (message.type() === "error") report.consoleErrors.push(`${path}: ${message.text()}`);

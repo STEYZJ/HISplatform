@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     model_runtime: str = "host"  # host | docker
     runner_mode: str = "tmux"  # tmux | process
     tmux_session_prefix: str = "hsi-run"
+    auth_disabled: bool = False  # tests only
+    auth_cookie_name: str = "hsi_session"
+    auth_session_days: int = 7
+    auth_cookie_secure: bool = False
     docker_image: str = "hsi-model-runner:cu118"
     docker_python: str = "/opt/env/bin/python"
     api_host: str = "127.0.0.1"

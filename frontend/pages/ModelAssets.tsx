@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { RiArrowDownSLine, RiArrowUpSLine, RiSearchLine, RiSparkling2Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -17,7 +18,7 @@ import type { ModelAsset, ModelAssetGroup } from "@/types";
 const PAGE_SIZE = 50;
 const VARIANT_PAGE_SIZE = 25;
 
-function VariantTable({ modelId, onRename }: { modelId: number; onRename: (asset: ModelAsset) => void }) {
+function VariantTable({ modelId, onRename, canManage }: { modelId: number; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
   const [page, setPage] = useState(0);
   const { data, isLoading } = useQuery({
     queryKey: ["model-assets", "variants", modelId, page],
@@ -30,7 +31,7 @@ function VariantTable({ modelId, onRename }: { modelId: number; onRename: (asset
   if (!assets.length) return <EmptyState title="这个模型还没有资产" description="训练完成后会自动生成。 " />;
   return (
     <div>
-      <AssetTable assets={assets} onRename={onRename} compact grouped />
+      <AssetTable assets={assets} onRename={onRename} compact grouped canManage={canManage} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
           第 {page * VARIANT_PAGE_SIZE + 1}–{Math.min((page + 1) * VARIANT_PAGE_SIZE, total)} 条，共 {total} 个变体
@@ -45,7 +46,7 @@ function VariantTable({ modelId, onRename }: { modelId: number; onRename: (asset
   );
 }
 
-function ModelGroup({ group, onRename }: { group: ModelAssetGroup; onRename: (asset: ModelAsset) => void }) {
+function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Surface className="overflow-hidden p-0">
@@ -87,7 +88,7 @@ function ModelGroup({ group, onRename }: { group: ModelAssetGroup; onRename: (as
       </button>
       {open && (
         <div className="border-t border-border-secondary p-4">
-          <VariantTable modelId={group.model.id} onRename={onRename} />
+          <VariantTable modelId={group.model.id} onRename={onRename} canManage={canManage} />
         </div>
       )}
     </Surface>
@@ -96,6 +97,7 @@ function ModelGroup({ group, onRename }: { group: ModelAssetGroup; onRename: (as
 
 export default function ModelAssetsPage() {
   const queryClient = useQueryClient();
+  const { canEdit } = useAuth();
   const [view, setView] = useState<"groups" | "all">("groups");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -134,7 +136,7 @@ export default function ModelAssetsPage() {
   };
 
   return (
-    <AppFrame title="模型资产" eyebrow="模型资产" actions={<Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link>}>
+    <AppFrame title="模型资产" eyebrow="模型资产" actions={canEdit ? <Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link> : undefined}>
       <Surface className="flex flex-wrap items-end gap-3">
         <Input
           aria-label="搜索模型资产"
@@ -159,9 +161,9 @@ export default function ModelAssetsPage() {
           {groupsQuery.isLoading ? (
             <Surface><div className="py-16 text-center text-text-tertiary">加载模型分组…</div></Surface>
           ) : groups.length ? (
-            groups.map((group) => <ModelGroup key={group.model.id} group={group} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} />)
+            groups.map((group) => <ModelGroup key={group.model.id} group={group} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />)
           ) : (
-            <Surface><EmptyState icon={<RiSparkling2Line className="size-6" />} title="没有匹配的模型" description="换个关键词，或先完成一次训练。" action={<Link to="/runs/new"><Button>开始训练</Button></Link>} /></Surface>
+            <Surface><EmptyState icon={<RiSparkling2Line className="size-6" />} title="没有匹配的模型" description="换个关键词，或先完成一次训练。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} /></Surface>
           )}
           {!groupsQuery.isLoading && groups.length > 0 && (
             <div className="text-center text-caption-1-medium text-text-tertiary">
@@ -172,9 +174,9 @@ export default function ModelAssetsPage() {
         <TabPanel id="all" className="flex flex-col gap-4">
           <Surface>
             {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载模型资产…</div> : assets.length ? (
-              <AssetTable assets={assets} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} />
+              <AssetTable assets={assets} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />
             ) : (
-              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="每次训练完成都会生成一个新模型资产；重命名不会覆盖历史模型。" action={<Link to="/runs/new"><Button>开始训练</Button></Link>} />
+              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="每次训练完成都会生成一个新模型资产；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
             )}
             {assets.length ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">

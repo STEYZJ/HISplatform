@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { useAuth } from "@/src/auth/AuthContext";
+import { LoginPage } from "@/src/auth/LoginPage";
 import DashboardPage from "@/pages/Dashboard";
 import DatasetsPage from "@/pages/Datasets";
 import DatasetDetailPage from "@/pages/DatasetDetail";
@@ -12,7 +14,17 @@ import ComparePage from "@/pages/Compare";
 import GroupDetailPage from "@/pages/GroupDetail";
 import SettingsPage from "@/pages/Settings";
 
+function NewRunGuard() {
+  const { canEdit } = useAuth();
+  return canEdit ? <NewRunPage /> : <Navigate to="/runs" replace />;
+}
+
 export default function App() {
+  const { loading, setupRequired, user } = useAuth();
+  if (loading) {
+    return <div className="flex min-h-dvh items-center justify-center bg-background-full text-body-regular text-text-tertiary">正在读取登录状态…</div>;
+  }
+  if (setupRequired || !user) return <LoginPage />;
   return (
     <Routes>
       <Route path="/" element={<DashboardPage />} />
@@ -22,7 +34,7 @@ export default function App() {
       <Route path="/models/:id" element={<ModelDetailPage />} />
       <Route path="/model-assets" element={<ModelAssetsPage />} />
       <Route path="/runs" element={<RunsPage />} />
-      <Route path="/runs/new" element={<NewRunPage />} />
+      <Route path="/runs/new" element={<NewRunGuard />} />
       <Route path="/runs/:id" element={<RunDetailPage />} />
       <Route path="/groups/:id" element={<GroupDetailPage />} />
       <Route path="/compare" element={<ComparePage />} />

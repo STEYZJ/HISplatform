@@ -4,6 +4,11 @@ import { useTemplateCopy, useTemplateLanguageSelector } from "@/components/found
 
 import { useDirection } from "@/components/foundations/direction/direction";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { api } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
+import type { UserRole } from "@/types";
 import { RiAddFill, RiEqualizer3Line } from "@remixicon/react";
 import {
   Button as AriaButton,
@@ -31,18 +36,17 @@ import { cx } from "@/utils/cx";
 
 type AvatarColor = "neutral" | "lime" | "pink";
 
-type UserRow = {
-  initials: string;
-  color: AvatarColor;
-  name: string;
-  isSelected?: boolean;
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "管理员",
+  researcher: "研究员",
+  viewer: "只读",
 };
 
-const USERS: UserRow[] = [
-  { initials: "M", color: "neutral", name: "HIS Lab" },
-  { initials: "S", color: "lime", name: "Researcher" },
-  { initials: "L", color: "pink", name: "Viewer" },
-];
+function roleColor(role: UserRole): AvatarColor {
+  if (role === "admin") return "neutral";
+  if (role === "researcher") return "lime";
+  return "pink";
+}
 
 /** Label slot on the trigger: blurs + fades away as the rail collapses. */
 function Collapsible({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
@@ -59,7 +63,17 @@ function Collapsible({ collapsed, children }: { collapsed: boolean; children: Re
   ));
 }
 
-function UserMenuItem({ initials, color, name, isSelected, onSelect }: UserRow & { onSelect: () => void }) {
+function UserMenuItem({
+  name,
+  role,
+  isSelected,
+  onSelect,
+}: {
+  name: string;
+  role: UserRole;
+  isSelected?: boolean;
+  onSelect: () => void;
+}) {
   const localize = useTemplateCopy();
   return localize((
     <AriaButton
@@ -73,8 +87,9 @@ function UserMenuItem({ initials, color, name, isSelected, onSelect }: UserRow &
           : "hover:bg-background-primary-hover focus-visible:bg-background-primary-hover",
       )}
     >
-      <Avatar size="xs" color={color} initials={initials} />
+      <Avatar size="xs" color={roleColor(role)} initials={name.slice(0, 1).toUpperCase()} />
       <span className="truncate text-body-medium text-text-primary">{name}</span>
+      <span className="ms-auto shrink-0 text-caption-2-regular text-text-tertiary">{ROLE_LABELS[role]}</span>
     </AriaButton>
   ));
 }
@@ -85,35 +100,45 @@ function UserMenuItem({ initials, color, name, isSelected, onSelect }: UserRow &
 export function AccountMenuContent({ onSelect }: { onSelect: () => void }) {
   const localize = useTemplateCopy();
   const languageSelector = useTemplateLanguageSelector();
+  const { user, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const { data } = useQuery({ queryKey: ["team-users"], queryFn: api.teamUsers });
+  const users = data?.users?.length ? data.users : user ? [user] : [];
+  const go = (path: string) => {
+    onSelect();
+    navigate(path);
+  };
   return localize((
     <>
-      {/* Users with access */}
       <div className="flex w-full flex-col gap-1 pt-1">
-        <span className="px-2 text-body-medium text-text-secondary">Users with access</span>
+        <span className="px-2 text-body-medium text-text-secondary">有权限的用户</span>
         <div className="flex w-full flex-col gap-1">
-          {USERS.map((user) => (
-            <UserMenuItem key={user.name} {...user} onSelect={onSelect} />
+          {users.map((item) => (
+            <UserMenuItem
+              key={item.id ?? item.username}
+              name={item.display_name || item.username}
+              role={item.role}
+              isSelected={item.id === user?.id}
+              onSelect={onSelect}
+            />
           ))}
         </div>
       </div>
 
-      {/* Full-bleed divider, 4px from the list and the actions */}
       <div className="-mx-1 my-1 h-px bg-border-button-default" />
 
-      {/* Actions — 6px from the divider, the panel's edges and each other;
-          the buttons' 8px radius stays concentric in the 14px panel. */}
       <div className="flex w-full items-center gap-1.5 p-0.5">
-        <Button variant="secondary" size="small" leadingIcon={RiAddFill} className="flex-1" onClick={onSelect}>
-          Add user
+        <Button variant="secondary" size="small" leadingIcon={RiAddFill} className="flex-1" onClick={() => go("/settings?users=1")}>
+          添加用户
         </Button>
         <Button
           variant="secondary"
           size="small"
           leadingIcon={RiEqualizer3Line}
           className="flex-1"
-          onClick={onSelect}
+          onClick={() => go(isAdmin ? "/settings?users=1" : "/settings")}
         >
-          Manage
+          管理
         </Button>
       </div>
       {languageSelector}
@@ -136,6 +161,8 @@ export function DashboardUserMenu({
 }) {
   const localize = useTemplateCopy();
   const direction = useDirection();
+  const { user } = useAuth();
+  const displayName = user?.display_name || user?.username || "本地用户";
   const [isOpen, setIsOpen] = useState(false);
   // "right" placement assumes room to the sidebar's right (true in-flow on
   // desktop) — on mobile the sidebar can span the full viewport, so the
@@ -153,7 +180,7 @@ export function DashboardUserMenu({
   return localize((
     <AriaDialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
       <AriaButton
-        aria-label="HIS Lab"
+        aria-label={displayName}
         onPointerLeave={() => {
           if (suppressHover) onHoverSuppressionEnd?.();
         }}
@@ -176,10 +203,10 @@ export function DashboardUserMenu({
           collapsed && "w-9 justify-center gap-0 before:-inset-x-[3px]",
         )}
       >
-        <Avatar size="md" color="neutral" initials="M" className={avatarClassName} />
+        <Avatar size="md" color="neutral" initials={displayName.slice(0, 1).toUpperCase()} className={avatarClassName} />
         <Collapsible collapsed={collapsed}>
           <span className="flex items-center gap-0.5">
-            <span className="text-body-medium whitespace-nowrap text-text-primary">HIS Lab</span>
+            <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
             <ChevronUpDownSmall className="size-4 shrink-0 text-foreground-icon-tertiary" />
           </span>
         </Collapsible>

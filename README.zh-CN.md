@@ -36,7 +36,8 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **实验管理**：单 run 或多 seed 实验组；stage、tags、notes；排队、GPU 选择、取消、重试、删除。
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
-- **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO 保存数据集、split、checkpoint、分类图、日志等大文件；MinIO 不可用时自动回退本地对象目录。
+- **多用户与权限**：管理员、研究员、只读三种角色；首次访问创建管理员；支持添加用户、调整角色、停用账号和重置密码；实验记录显示创建者，只读用户不能修改平台数据。
+- **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；模型资产按基础模型分组，展开后查看不同数据集、种子和参数变体，新训练不会覆盖旧资产。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
@@ -299,6 +300,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | 默认设备 |
 | `HISPLATFORM_RUNNER_MODE` | `tmux` | `tmux` 或 `process`；tmux 断线不中断 |
 | `HISPLATFORM_TMUX_SESSION_PREFIX` | `hsi-run` | tmux 会话名前缀 |
+| `HISPLATFORM_AUTH_SESSION_DAYS` | `7` | 登录会话有效天数 |
+| `HISPLATFORM_AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API 监听地址 |
 | `HISPLATFORM_API_PORT` | `8010` | API 端口（`.env` 示例） |
 
@@ -461,6 +464,19 @@ python scripts/import_history.py --apply
 - 结果文件、日志、分类图、混淆矩阵和 checkpoint 复制到 `runs/<id>/...`；有 checkpoint 的训练会生成模型资产。
 - 每次导入用结果文件内容和路径生成 `[history:<key>]` 去重键，重复执行不会重复导入。
 - 导入的 run 使用阶段「历史导入」和 `imported` 标签，可按模型/数据集/seed 参与对比。
+
+## 用户与权限
+
+- **首次访问**：如果 `users` 表为空，页面显示「创建管理员」；创建后自动登录。
+- **角色**：
+  - `admin`：用户管理、模型同步、所有创建/修改/删除操作；
+  - `researcher`：创建数据集、模型包、实验和对比，不能管理用户；
+  - `viewer`：只读；可以查看数据、实验、对比、模型和文献，不能提交写操作。
+- **登录**：`POST /api/auth/login` 设置 HttpOnly Cookie；默认 7 天有效。
+- **用户管理**：管理员可以通过左侧用户菜单或「设置 → 用户与权限」添加用户、调整角色、停用账号和重置密码；「我的账号」支持修改显示名称和密码。
+- **实验室共享**：数据集和模型库对登录用户共享；实验记录显示创建者；所有写操作经过后端角色校验，不能仅靠隐藏按钮。
+- **接口**：`/api/auth/*`、`/api/users` 为认证/用户接口；其余 `/api/*` 需要登录，`/api/health` 保持公开。
+- 密码使用 PBKDF2-SHA256 加盐哈希，用户和会话分别存于 `users` / `user_sessions` 表；不在配置文件里保存明文密码。
 
 ## 项目边界与只读原则
 

@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { cx } from "@/utils/cx";
 
-export function Surface({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx("rounded-2xl bg-background-secondary-default p-5", className)}>{children}</section>;
+export function Surface({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={cx("rounded-2xl bg-background-secondary-default p-5", className)}>{children}</section>;
 }
 
 export function SectionHeader({

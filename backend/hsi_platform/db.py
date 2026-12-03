@@ -87,6 +87,13 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE runs ADD COLUMN tmux_session VARCHAR(128)"
             )
+        if "owner_id" not in columns:
+            connection.exec_driver_sql("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
+        dataset_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(datasets)")
+        }
+        if "owner_id" not in dataset_columns:
+            connection.exec_driver_sql("ALTER TABLE datasets ADD COLUMN owner_id INTEGER")
 
 
 def reset_database_state() -> None:

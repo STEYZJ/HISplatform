@@ -10,6 +10,7 @@ export function RunsTable({ runs, compact = false }: { runs: RunSummary[]; compa
       <TableHeader>
         <TableColumn isRowHeader>实验</TableColumn>
         <TableColumn>模型 / 数据集</TableColumn>
+        {!compact && <TableColumn>用户</TableColumn>}
         <TableColumn>状态</TableColumn>
         <TableColumn className="text-right">OA</TableColumn>
         {!compact && <TableColumn className="text-right">AA</TableColumn>}
@@ -37,6 +38,7 @@ export function RunsTable({ runs, compact = false }: { runs: RunSummary[]; compa
                 {run.dataset?.slug || "—"}{run.dataset?.version ? ` v${run.dataset.version}` : ""}
               </div>
             </TableCell>
+            {!compact && <TableCell className="text-caption-1-medium text-text-secondary">{run.owner?.display_name || "—"}</TableCell>}
             <TableCell><StatusChip status={run.status} /></TableCell>
             <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-primary">{formatMetric(run.metrics?.oa)}</TableCell>
             {!compact && <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.aa)}</TableCell>}

@@ -264,6 +264,8 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | Default device |
 | `HISPLATFORM_RUNNER_MODE` | `tmux` | `tmux` or `process`; tmux survives disconnects |
 | `HISPLATFORM_TMUX_SESSION_PREFIX` | `hsi-run` | tmux session name prefix |
+| `HISPLATFORM_AUTH_SESSION_DAYS` | `7` | Login session lifetime in days |
+| `HISPLATFORM_AUTH_COOKIE_SECURE` | `false` | Set `true` for HTTPS deployments |
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API bind address |
 | `HISPLATFORM_API_PORT` | `8010` | API port in the example `.env` |
 
@@ -360,6 +362,19 @@ python scripts/import_history.py --apply
 - Copies result files, logs, maps, confusion matrices and checkpoints into `runs/<id>/...`; training runs with checkpoints get model assets.
 - Idempotent: a `[history:<key>]` marker derived from the file path and content prevents duplicate imports.
 - Imported runs use stage “历史导入” and the `imported` tag, and work in comparisons.
+
+## Users and permissions
+
+- **First visit**: when the `users` table is empty, the UI shows “create administrator”; creating the account logs in automatically.
+- **Roles**:
+  - `admin`: user management, model sync, all create/update/delete actions;
+  - `researcher`: datasets, model packages, runs and comparisons, but no user management;
+  - `viewer`: read-only across datasets, runs, comparisons, models and literature.
+- **Login**: `POST /api/auth/login` sets an HttpOnly session cookie (7 days by default).
+- **User management**: admins can add users, change roles, deactivate accounts and reset passwords from the user menu or Settings → Users & permissions; “My account” supports display-name and password changes.
+- **Shared lab data**: datasets and models are shared by authenticated users; runs show their creator. Every write is checked on the backend, not only hidden in the UI.
+- **API**: `/api/auth/*` and `/api/users` handle authentication; all other `/api/*` routes require a session, while `/api/health` stays public.
+- Passwords use salted PBKDF2-SHA256 hashes; users and sessions live in `users` / `user_sessions`; no plaintext password is stored in configuration.
 
 ## Project boundaries and read-only sources
 

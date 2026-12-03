@@ -27,6 +27,7 @@ from ..models import (
 )
 from ..schemas import InferenceRequest, RunCreate
 from ..services.adapters import load_adapter
+from ..services.auth import require_user
 from ..services.files import cleanup_orphan_files
 from ..services.object_store import get_object_store
 from ..services.run_queue import get_scheduler
@@ -155,7 +156,7 @@ def list_runs(
 
 
 @router.post("/runs")
-def create_runs(payload: RunCreate, session: Session = Depends(get_db)):
+def create_runs(payload: RunCreate, session: Session = Depends(get_db), user=Depends(require_user)):
     version = session.get(DatasetVersion, payload.dataset_version_id)
     if version is None:
         raise HTTPException(404, "Dataset version not found")
@@ -199,6 +200,7 @@ def create_runs(payload: RunCreate, session: Session = Depends(get_db)):
             dataset_version_id=version.id,
             split_id=split.id,
             model_id=model.id,
+            owner_id=getattr(user, "id", None),
             seed=int(seed),
             device=payload.device,
             status="queued",

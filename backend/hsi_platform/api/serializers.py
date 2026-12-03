@@ -15,6 +15,7 @@ from ..models import (
     ModelRegistry,
     Run,
     RunGroup,
+    User,
     RunMetric,
     Split,
 )
@@ -164,6 +165,7 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
     split = session.get(Split, run.split_id) if run.split_id else None
     summary = run.summary or {}
     metrics = summary.get("metrics") or {}
+    owner = session.get(User, run.owner_id) if run.owner_id else None
     payload = {
         "id": run.id,
         "name": run.name,
@@ -189,6 +191,12 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
         "split_fingerprint": run.split_fingerprint,
         "error": run.error if detail else (run.error[:500] if run.error else ""),
         "duration_sec": run.duration_sec,
+        "owner": {
+            "id": owner.id,
+            "username": owner.username,
+            "display_name": owner.display_name or owner.username,
+            "role": owner.role,
+        } if owner else None,
         "created_at": run.created_at.isoformat() if run.created_at else None,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,

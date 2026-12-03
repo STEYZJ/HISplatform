@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { RiAddLine, RiDatabase2Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
 import { api, toast, uploadDataset } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
@@ -14,6 +15,7 @@ import type { Dataset } from "@/types";
 
 export default function DatasetsPage() {
   const queryClient = useQueryClient();
+  const { canEdit } = useAuth();
   const [query, setQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [ingesting, setIngesting] = useState(false);
@@ -41,14 +43,14 @@ export default function DatasetsPage() {
     <AppFrame
       title="数据集"
       eyebrow="数据集"
-      actions={
+      actions={canEdit ? (
         <>
           <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={ingest} disabled={ingesting}>
             {ingesting ? "扫描中…" : "扫描源目录"}
           </Button>
           <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传数据集</Button>
         </>
-      }
+      ) : undefined}
     >
       <Surface className="flex flex-wrap items-end gap-3">
         <Input

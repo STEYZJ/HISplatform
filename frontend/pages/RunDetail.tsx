@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { RiArrowLeftLine, RiDownload2Line, RiRefreshLine, RiStopCircleLine, RiMagicLine } from "@remixicon/react";
 import { api, subscribeRunEvents, toast } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
@@ -16,6 +17,7 @@ export default function RunDetailPage() {
   const { id } = useParams();
   const runId = Number(id);
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
   const queryClient = useQueryClient();
   const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
   const [logs, setLogs] = useState("");
@@ -60,12 +62,12 @@ export default function RunDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/runs")}>返回</Button>
-          {!imported && (active ? (
+          {!imported && canEdit && (active ? (
             <Button variant="danger" leadingIcon={RiStopCircleLine} onClick={async () => { await api.cancelRun(run.id); toast("已请求取消"); queryClient.invalidateQueries({ queryKey: ["run", run.id] }); }}>取消</Button>
           ) : (
             <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
           ))}
-          {run.status === "completed" && run.model?.source_type === "native" && checkpoints.length > 0 && (
+          {canEdit && run.status === "completed" && run.model?.source_type === "native" && checkpoints.length > 0 && (
             <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
           )}
         </>
@@ -116,6 +118,7 @@ export default function RunDetailPage() {
             <KeyValue label="数据集" value={`${run.dataset?.name || "—"} v${run.dataset?.version || "?"}`} />
             <KeyValue label="数据划分" value={run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—"} />
             <KeyValue label="划分指纹" value={<span className="font-mono">{shortFingerprint(run.split_fingerprint)}</span>} />
+            <KeyValue label="创建者" value={run.owner?.display_name || "—"} />
             <KeyValue label="种子" value={run.seed} />
             <KeyValue label="设备" value={run.device} />
             <KeyValue label="tmux 会话" value={run.tmux_session ? <span className="font-mono">{run.tmux_session}</span> : "—"} />

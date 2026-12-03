@@ -17,10 +17,12 @@ import { ProgressBar } from "@/components/base/progress/progress";
 import { RunsTable } from "@/src/components/RunsTable";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
+import { useAuth } from "@/src/auth/AuthContext";
 import { useState } from "react";
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const { canEdit } = useAuth();
   const queryClient = useQueryClient();
   const [ingesting, setIngesting] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, refetchInterval: 10000 });
@@ -59,14 +61,14 @@ export default function DashboardPage() {
     <AppFrame
       title="仪表盘"
       eyebrow="概览"
-      actions={
+      actions={canEdit ? (
         <>
           <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={ingest} disabled={ingesting}>
             {ingesting ? "扫描中…" : "扫描数据集"}
           </Button>
           <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>
         </>
-      }
+      ) : undefined}
     >
       <StatCards stats={stats} variant="plain" />
 
@@ -85,7 +87,7 @@ export default function DashboardPage() {
                 icon={<RiFlaskLine className="size-6" />}
                 title="还没有实验"
                 description="创建第一个实验后，最新的结果会出现在这里。"
-                action={<Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>}
+                action={canEdit ? <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined}
               />
             )}
           </div>

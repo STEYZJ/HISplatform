@@ -186,11 +186,6 @@ def _storage(session: Session) -> dict:
     }
 
 
-@router.get("/health")
-def health():
-    return {"ok": True, "app": get_settings().app_name, "version": get_settings().app_version}
-
-
 @router.get("/system/tmux")
 def tmux_sessions(session: Session = Depends(get_db)):
     available = bool(shutil.which("tmux"))

@@ -1,4 +1,5 @@
 import type {
+  AuthUser,
   ComparisonPayload,
   Dashboard,
   Dataset,
@@ -27,6 +28,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      window.dispatchEvent(new Event("hsi:unauthorized"));
+    }
     let detail = `${response.status} ${response.statusText}`;
     try {
       const payload = await response.json();
@@ -51,6 +55,21 @@ function qs(params: Record<string, string | number | boolean | null | undefined>
 
 export const api = {
   dashboard: () => request<Dashboard>("/dashboard"),
+  authStatus: () => request<{ setup_required: boolean; authenticated: boolean; user: AuthUser | null }>("/auth/status"),
+  authSetup: (payload: { username: string; display_name: string; password: string }) =>
+    request<{ user: AuthUser }>("/auth/setup", { method: "POST", body: JSON.stringify(payload) }),
+  authLogin: (payload: { username: string; password: string }) =>
+    request<{ user: AuthUser }>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  authLogout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
+  authMe: () => request<{ user: AuthUser }>("/auth/me"),
+  updateMe: (payload: { display_name?: string; current_password?: string; new_password?: string }) =>
+    request<{ user: AuthUser }>("/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
+  teamUsers: () => request<{ users: AuthUser[] }>("/auth/team"),
+  users: () => request<{ items: AuthUser[] }>("/users"),
+  createUser: (payload: { username: string; display_name: string; password: string; role: string }) =>
+    request<{ user: AuthUser }>("/users", { method: "POST", body: JSON.stringify(payload) }),
+  updateUser: (id: number, payload: Record<string, unknown>) =>
+    request<{ user: AuthUser }>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   system: () => request<SystemInfo>("/system"),
   gpuDetail: (index: number) => request<GpuDetail>(`/gpus/${index}`),
   storage: () => request<StorageInfo>("/storage"),
