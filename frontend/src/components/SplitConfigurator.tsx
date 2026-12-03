@@ -5,6 +5,7 @@ import { api, toast } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import type { DatasetVersion } from "@/types";
 
 export type SplitMode = "auto" | "existing" | "preset" | "ratio" | "fixed" | "manual";
@@ -237,6 +238,20 @@ export function SplitConfigurator({
     }
   };
 
+  const manualSummary = classRows.reduce((summary, row) => {
+    const counts = selection.manual[String(row.classId)] || { train: "0", val: "0", test: "0" };
+    const train = Number(counts.train) || 0;
+    const val = Number(counts.val) || 0;
+    const test = counts.test === ""
+      ? Math.max(0, row.total - train - val)
+      : Number(counts.test) || 0;
+    return {
+      train: summary.train + train,
+      val: summary.val + val,
+      test: summary.test + test,
+    };
+  }, { train: 0, val: 0, test: 0 });
+
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -290,43 +305,62 @@ export function SplitConfigurator({
 
       {!multiple && selection.mode === "manual" && (
         <div className="flex flex-col gap-2">
-          <div className="overflow-x-auto rounded-xl border border-border-secondary">
-            <table className="w-full min-w-[640px] text-left">
-              <thead className="bg-background-primary-default text-caption-1-medium text-text-tertiary">
-                <tr><th className="px-3 py-2">类别</th><th className="px-3 py-2">总数</th><th className="px-3 py-2">训练</th><th className="px-3 py-2">验证</th><th className="px-3 py-2">测试</th></tr>
-              </thead>
-              <tbody className="divide-y divide-border-secondary">
-                {classRows.map((row) => {
-                  const counts = selection.manual[String(row.classId)] || { train: "0", val: "0", test: "0" };
-                  const remaining = row.total - (Number(counts.train) || 0) - (Number(counts.val) || 0) - (Number(counts.test) || 0);
-                  return (
-                    <tr key={row.classId}>
-                      <td className="px-3 py-2 text-body-regular text-text-secondary">{row.classId} · {row.name}</td>
-                      <td className="px-3 py-2 text-body-regular text-text-tertiary">
-                        {row.total || "—"}
-                        {row.total > 0 && remaining > 0 && counts.test === "" && (
-                          <span className="ml-1 text-caption-2-regular text-text-tertiary">（剩余 {remaining}）</span>
-                        )}
-                      </td>
-                      {(["train", "val", "test"] as const).map((split) => (
-                        <td key={split} className="px-3 py-2">
-                          <Input
-                            aria-label={`${row.name} ${split}`}
-                            type="number"
-                            value={counts[split]}
-                            placeholder={split === "test" ? "剩余" : undefined}
-                            onChange={(value) => {
-                              const next = { ...selection.manual, [String(row.classId)]: { ...counts, [split]: value } };
-                              update({ manual: next });
-                            }}
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <Table
+            aria-label="手动每类划分"
+            size="sm"
+            className="min-w-[640px] table-fixed"
+            containerClassName="w-full overflow-x-auto rounded-xl border border-border-secondary"
+          >
+            <TableHeader>
+              <TableColumn isRowHeader className="w-[46%]">类别</TableColumn>
+              <TableColumn className="w-[18%]">训练</TableColumn>
+              <TableColumn className="w-[18%]">验证</TableColumn>
+              <TableColumn className="w-[18%]">测试</TableColumn>
+            </TableHeader>
+            <TableBody>
+              {classRows.map((row) => {
+                const counts = selection.manual[String(row.classId)] || { train: "0", val: "0", test: "0" };
+                const trainCount = Number(counts.train) || 0;
+                const valCount = Number(counts.val) || 0;
+                const testCount = counts.test === ""
+                  ? Math.max(0, row.total - trainCount - valCount)
+                  : Number(counts.test) || 0;
+                const remaining = Math.max(0, row.total - trainCount - valCount - testCount);
+                return (
+                  <TableRow key={row.classId} id={String(row.classId)}>
+                    <TableCell>
+                      <div className="text-body-medium text-text-primary">{row.classId} · {row.name}</div>
+                      <div className="text-caption-2-regular text-text-tertiary">
+                        总数 {row.total || "—"} · {counts.test === ""
+                          ? `测试剩余 ${Math.max(0, row.total - trainCount - valCount)}`
+                          : `未分配 ${remaining}`}
+                      </div>
+                    </TableCell>
+                    {(["train", "val", "test"] as const).map((split) => (
+                      <TableCell key={split}>
+                        <Input
+                          aria-label={`${row.name} ${split}`}
+                          size="small"
+                          type="number"
+                          value={counts[split]}
+                          placeholder={split === "test" ? "剩余" : undefined}
+                          onChange={(value) => {
+                            const next = { ...selection.manual, [String(row.classId)]: { ...counts, [split]: value } };
+                            update({ manual: next });
+                          }}
+                        />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-caption-1-medium text-text-tertiary">
+            <span>共 {classRows.length} 类，类别名称已自动填入</span>
+            <span className="font-mono">
+              训练 {manualSummary.train} · 验证 {manualSummary.val} · 测试 {manualSummary.test}
+            </span>
           </div>
           <p className="text-caption-2-regular text-text-tertiary">测试集留空表示该类剩余样本；三类合计不能超过该类像素总数。</p>
         </div>
