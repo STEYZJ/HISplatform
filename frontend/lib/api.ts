@@ -3,6 +3,7 @@ import type {
   Dashboard,
   Dataset,
   DatasetVersion,
+  GpuDetail,
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
@@ -51,6 +52,7 @@ function qs(params: Record<string, string | number | boolean | null | undefined>
 export const api = {
   dashboard: () => request<Dashboard>("/dashboard"),
   system: () => request<SystemInfo>("/system"),
+  gpuDetail: (index: number) => request<GpuDetail>(`/gpus/${index}`),
   storage: () => request<StorageInfo>("/storage"),
   trainingSchema: () =>
     request<{ native: any[]; statuses: string[] }>("/meta/training-schema"),

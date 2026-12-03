@@ -314,6 +314,22 @@ export interface GpuInfo {
   temperature_c: number;
 }
 
+export interface GpuProcess {
+  pid: number;
+  user: string;
+  process_name: string;
+  used_memory_mb: number;
+  command: string;
+  run_id: number | null;
+  run_name: string | null;
+  run_status: string | null;
+}
+
+export interface GpuDetail extends GpuInfo {
+  processes: GpuProcess[];
+  process_count: number;
+}
+
 export interface StorageInfo {
   backend: { backend: string; ready: boolean; detail: string };
   database_bytes: number;

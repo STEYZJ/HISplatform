@@ -319,7 +319,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
 | 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |
-| 系统设置 | `/settings` | 平台信息、API/路径、存储用量、GPU、同步模型库、已保存对比管理 |
+| 系统设置 | `/settings` | 平台信息、API/路径、存储用量、GPU（点击卡片查看进程、所属用户、显存和命令）、tmux 会话、同步模型库 |
 
 ## 典型工作流
 

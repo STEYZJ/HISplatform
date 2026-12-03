@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
+import pwd
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -50,6 +53,80 @@ def gpu_info() -> list[dict]:
         except ValueError:
             continue
     return rows
+
+
+def _gpu_processes(session: Session) -> dict[int, list[dict]]:
+    try:
+        output = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=gpu_uuid,pid,process_name,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return {}
+    try:
+        gpu_rows = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=index,uuid", "--format=csv,noheader"],
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return {}
+    uuid_to_index: dict[str, int] = {}
+    for line in gpu_rows.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) >= 2 and parts[0].isdigit():
+            uuid_to_index[parts[1]] = int(parts[0])
+
+    result: dict[int, list[dict]] = {}
+    runs_by_id = {
+        run.id: run
+        for run in session.scalars(select(Run).where(Run.status.in_(["starting", "running", "cancelling"]))).all()
+    }
+    for line in output.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) < 4 or not parts[1].isdigit():
+            continue
+        gpu_index = uuid_to_index.get(parts[0])
+        pid = int(parts[1])
+        if gpu_index is None:
+            continue
+        try:
+            user = pwd.getpwuid(os.stat(f"/proc/{pid}").st_uid).pw_name
+        except (OSError, KeyError):
+            user = "unknown"
+        command = ""
+        try:
+            command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace").strip()
+        except OSError:
+            pass
+        match = re.search(r"--run-id[ =](\d+)", command)
+        run = runs_by_id.get(int(match.group(1))) if match else None
+        result.setdefault(gpu_index, []).append({
+            "pid": pid,
+            "user": user,
+            "process_name": parts[2],
+            "used_memory_mb": int(float(parts[3])) if parts[3].replace(".", "", 1).isdigit() else 0,
+            "command": command[:300],
+            "run_id": run.id if run else None,
+            "run_name": run.name if run else None,
+            "run_status": run.status if run else None,
+        })
+    return result
+
+
+def gpu_detail(index: int, session: Session) -> dict:
+    gpu = next((item for item in gpu_info() if item["index"] == index), None)
+    if gpu is None:
+        raise HTTPException(404, "GPU not found")
+    processes = _gpu_processes(session).get(index, [])
+    gpu["processes"] = processes
+    gpu["process_count"] = len(processes)
+    return gpu
 
 
 def _counts(session: Session) -> dict:
@@ -178,6 +255,11 @@ def system_info(session: Session = Depends(get_db)):
 @router.get("/gpus")
 def gpus():
     return gpu_info()
+
+
+@router.get("/gpus/{index}")
+def gpu_detail_endpoint(index: int, session: Session = Depends(get_db)):
+    return gpu_detail(index, session)
 
 
 @router.get("/storage")
