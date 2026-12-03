@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RiArrowLeftLine, RiAddLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
@@ -78,9 +79,24 @@ export default function ModelDetailPage() {
   const { canEdit } = useAuth();
   const { data: model } = useQuery({ queryKey: ["model", Number(id)], queryFn: () => api.model(Number(id)) });
   const { data: models } = useQuery({ queryKey: ["models"], queryFn: api.models, enabled: Boolean(model) });
+  const { data: recentRuns } = useQuery({
+    queryKey: ["model-recent-runs", model?.id],
+    queryFn: () => api.runs({ model_id: model!.id, limit: 20, sort_by: "created_at", sort_dir: "desc" }),
+    enabled: Boolean(model),
+  });
   if (!model) return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><div className="py-16 text-center text-text-tertiary">加载模型…</div></Surface></AppFrame>;
   const baseModel = model.base_model || model.name;
   const siblings = (models || []).filter((item) => (item.base_model || item.name) === baseModel);
+  const recentPerformance = (recentRuns?.items || [])
+    .filter((run) => run.status === "completed" && run.metrics?.oa != null)
+    .slice(0, 20)
+    .reverse()
+    .map((run) => ({
+      label: `#${run.id}`,
+      dataset: run.dataset?.slug || "—",
+      seed: run.seed,
+      OA: Number(run.metrics.oa),
+    }));
   return (
     <AppFrame
       title={model.name}
@@ -122,6 +138,30 @@ export default function ModelDetailPage() {
           </div>
         </Surface>
       </div>
+      {recentPerformance.length > 0 && (
+        <Surface>
+          <SectionHeader
+            title="近期实验表现"
+            subtitle={`最近 ${recentPerformance.length} 条已完成实验的 OA`}
+            actions={<Button size="small" variant="secondary" onClick={() => navigate(`/runs?model_id=${model.id}`)}>查看全部实验</Button>}
+          />
+          <div className="mt-4">
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={recentPerformance} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke="var(--color-border-secondary)" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: "var(--color-text-tertiary)", fontSize: 11 }} minTickGap={4} />
+                <YAxis domain={[0, "auto"]} tickLine={false} axisLine={false} width={42} tick={{ fill: "var(--color-text-tertiary)", fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{ background: "var(--color-background-primary-default)", border: "1px solid var(--color-border-secondary)", borderRadius: 12, color: "var(--color-text-primary)" }}
+                  labelFormatter={(label, payload) => payload?.[0]?.payload ? `${label} · ${payload[0].payload.dataset} · seed ${payload[0].payload.seed}` : label}
+                  formatter={(value: any) => [Number(value).toFixed(2), "OA"]}
+                />
+                <Bar dataKey="OA" fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Surface>
+      )}
       {siblings.length > 1 && (
         <Surface>
           <SectionHeader title="代码变体" subtitle={`${baseModel} 的不同代码实现，来自不同模型文件夹`} />

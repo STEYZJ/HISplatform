@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RiAddLine, RiArrowLeftLine, RiDownload2Line, RiFlaskLine, RiGitBranchLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
@@ -33,6 +33,12 @@ export default function DatasetDetailPage() {
   const classData = Object.entries(version.class_counts || {}).map(([key, count]) => ({
     name: version.class_names[Number(key) - 1] || `Class ${key}`,
     count,
+  }));
+  const splitData = version.splits.map((split) => ({
+    name: split.name,
+    train: split.train_count,
+    val: split.val_count,
+    test: split.test_count,
   }));
 
   return (
@@ -90,6 +96,26 @@ export default function DatasetDetailPage() {
           </ResponsiveContainer>
         </div>
       </Surface>
+
+      {splitData.length > 0 && (
+        <Surface>
+          <SectionHeader title="划分分布" subtitle="各数据划分的训练 / 验证 / 测试数量" />
+          <div className="mt-4">
+            <ResponsiveContainer width="100%" height={Math.max(220, splitData.length * 52)}>
+              <BarChart data={splitData} layout="vertical" margin={{ top: 4, right: 20, left: 20, bottom: 0 }}>
+                <CartesianGrid stroke="var(--color-border-secondary)" strokeDasharray="3 3" horizontal={false} />
+                <XAxis type="number" tickLine={false} axisLine={false} tick={{ fill: "var(--color-text-tertiary)", fontSize: 11 }} />
+                <YAxis type="category" dataKey="name" width={180} tickLine={false} axisLine={false} tick={{ fill: "var(--color-text-tertiary)", fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: "var(--color-background-primary-default)", border: "1px solid var(--color-border-secondary)", borderRadius: 12 }} />
+                <Legend wrapperStyle={{ fontSize: 12, color: "var(--color-text-tertiary)" }} />
+                <Bar dataKey="train" name="训练" stackId="split" fill="var(--color-chart-1)" barSize={18} />
+                <Bar dataKey="val" name="验证" stackId="split" fill="var(--color-chart-2)" barSize={18} />
+                <Bar dataKey="test" name="测试" stackId="split" fill="var(--color-chart-3)" radius={[0, 4, 4, 0]} barSize={18} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Surface>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface>
