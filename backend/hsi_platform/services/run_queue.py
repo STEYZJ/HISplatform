@@ -15,20 +15,20 @@ from sqlalchemy import func, select
 
 from ..config import get_settings
 from ..db import get_session_factory, init_db
-from ..models import Run, utcnow
+from ..models import Run, RunResource, utcnow
 from .records import set_run_params
 
 logger = logging.getLogger(__name__)
 
 
-def _gpu_rows() -> list[tuple[int, int]]:
+def _gpu_rows() -> list[tuple[int, int, int]]:
     try:
         import subprocess as sp
 
         output = sp.check_output(
             [
                 "nvidia-smi",
-                "--query-gpu=index,memory.used",
+                "--query-gpu=index,memory.used,memory.total",
                 "--format=csv,noheader,nounits",
             ],
             text=True,
@@ -39,27 +39,60 @@ def _gpu_rows() -> list[tuple[int, int]]:
     rows = []
     for line in output.splitlines():
         parts = [part.strip() for part in line.split(",")]
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            rows.append((int(parts[0]), int(parts[1])))
+        if len(parts) >= 3 and all(part.isdigit() for part in parts[:3]):
+            rows.append((int(parts[0]), int(parts[1]), int(parts[2])))
     return rows
 
 
-def choose_device(requested: str) -> tuple[str, str | None]:
-    """Return (run.device, CUDA_VISIBLE_DEVICES value)."""
+def choose_device(requested: str, required_mb: int = 0) -> tuple[str, str | None]:
+    """Return (run.device, CUDA_VISIBLE_DEVICES value).
+
+    ``required_mb`` is an optional historical peak estimate. When set, a GPU
+    without enough free memory is not selected; ``wait`` asks the scheduler to
+    keep the run queued instead of risking an OOM alongside other work.
+    """
     requested = (requested or "auto").lower().strip()
     if requested == "cpu":
         return "cpu", ""
+    rows = _gpu_rows()
     if requested.startswith("cuda:"):
         index = requested.split(":", 1)[1]
         if index.isdigit():
+            if required_mb and rows:
+                match = next((item for item in rows if item[0] == int(index)), None)
+                if match and match[2] - match[1] < required_mb:
+                    return "wait", ""
             return "cuda:0", index
     if requested.isdigit():
+        if required_mb and rows:
+            match = next((item for item in rows if item[0] == int(requested)), None)
+            if match and match[2] - match[1] < required_mb:
+                return "wait", ""
         return "cuda:0", requested
-    rows = _gpu_rows()
     if not rows:
         return "cpu", ""
-    index = min(rows, key=lambda item: item[1])[0]
+    candidates = [row for row in rows if not required_mb or row[2] - row[1] >= required_mb]
+    if not candidates:
+        return "wait", ""
+    index = min(candidates, key=lambda item: item[1])[0]
     return "cuda:0", str(index)
+
+
+def _estimate_gpu_mb(session, run: Run) -> int:
+    if run.device == "cpu":
+        return 0
+    average = session.scalar(
+        select(func.avg(RunResource.gpu_memory_peak_mb))
+        .join(Run, Run.id == RunResource.run_id)
+        .where(
+            Run.model_id == run.model_id,
+            Run.status == "completed",
+            RunResource.gpu_memory_peak_mb.isnot(None),
+        )
+    )
+    if average is None:
+        return 0
+    return int(float(average) * 1.15) + 512
 
 
 class RunScheduler:
@@ -219,8 +252,15 @@ class RunScheduler:
             run.tmux_session = None
             self._dead_since.pop(run.id, None)
 
-    def _launch(self, session, run: Run, settings) -> None:
-        device, visible = choose_device(run.device)
+    def _launch(self, session, run: Run, settings) -> bool:
+        required_mb = _estimate_gpu_mb(session, run)
+        device, visible = choose_device(run.device, required_mb)
+        if device == "wait":
+            logger.info(
+                "Run %s stays queued: no GPU with %s MB free",
+                run.id, required_mb,
+            )
+            return False
         run.device = device
         set_run_params(session, run, "runtime", {"physical_gpu": visible or "cpu"})
         run.status = "starting"
@@ -296,6 +336,7 @@ class RunScheduler:
             logger.info("Launched run %s pid=%s device=%s", run.id, process.pid, device)
         finally:
             log_handle.close()
+        return True
 
 
 def _pid_alive(pid: int | None) -> bool:

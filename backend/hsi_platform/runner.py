@@ -16,6 +16,7 @@ from .models import Artifact, Run, utcnow
 from .services.files import put_path_as_file
 from .services.object_store import get_object_store
 from .services.model_assets import create_asset_for_run
+from .services.resources import ResourceSampler, gpu_index_for_run, save_run_resources
 from .services.runner_external import run_external_training
 from .training.trainer import run_training
 
@@ -72,6 +73,7 @@ def execute_run(run_id: int) -> int:
     sys.stdout = Tee(old_stdout, log_handle)
     sys.stderr = Tee(old_stderr, log_handle)
     started = time.time()
+    sampler: ResourceSampler | None = None
     try:
         run = session.get(Run, run_id)
         if run is None:
@@ -88,6 +90,8 @@ def execute_run(run_id: int) -> int:
         run.updated_at = utcnow()
         run.pid = os.getpid()
         session.commit()
+        sampler = ResourceSampler(gpu_index_for_run(session, run.id))
+        sampler.start()
         print(f"=== HISplatform run {run.id} ===", flush=True)
         print(f"model_id={run.model_id} dataset_version_id={run.dataset_version_id} split_id={run.split_id}", flush=True)
         model_record = run.model_id
@@ -140,6 +144,13 @@ def execute_run(run_id: int) -> int:
         print(traceback.format_exc(), file=old_stderr, flush=True)
         return 1
     finally:
+        if sampler is not None:
+            stats = sampler.stop()
+            try:
+                save_run_resources(session, run_id, stats)
+                session.commit()
+            except Exception:
+                session.rollback()
         sys.stdout, sys.stderr = old_stdout, old_stderr
         log_handle.close()
         session.close()

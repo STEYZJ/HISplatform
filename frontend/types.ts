@@ -158,6 +158,17 @@ export interface RunSummary {
   params: Record<string, unknown>;
   summary: Record<string, any>;
   metrics: Record<string, any>;
+  resources?: {
+    gpu_index: number | null;
+    gpu_memory_peak_mb: number | null;
+    gpu_memory_avg_mb: number | null;
+    gpu_util_avg: number | null;
+    gpu_util_max: number | null;
+    cpu_peak_percent: number | null;
+    ram_peak_mb: number | null;
+    samples: number;
+    scope: string;
+  } | null;
   best_epoch: number | null;
   split_fingerprint: string;
   error: string;

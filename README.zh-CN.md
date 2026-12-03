@@ -38,6 +38,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表、登录卡等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
 - **侧栏全局搜索**：搜索实验、模型、数据集和模型资产，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
 - **多用户与权限**：管理员、研究员、只读三种角色；首次访问创建管理员；支持添加用户、调整角色、停用账号和重置密码；实验记录显示创建者，只读用户不能修改平台数据。
+- **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；模型资产按基础模型分组，展开后查看不同数据集、种子和参数变体，新训练不会覆盖旧资产。
@@ -89,7 +90,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（32 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（35 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
@@ -320,7 +321,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；参数使用可折叠表单，可添加多个参数条件（同时满足）；分页浏览全部记录 |
 | 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
-| 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
+| 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
 | 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |
 | 我的账号 | `/account` | 当前用户资料：显示名称、修改密码 |
@@ -494,7 +495,7 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 32 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint、对比/关联/选项、审计预留。
+- 35 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、用户/会话、对比/关联/选项、审计预留。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -602,7 +603,7 @@ doctor:
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
 - Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 32 张业务表，与 `models.py` 的 `Base.metadata` 一致。
+- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 35 张业务表，与 `models.py` 的 `Base.metadata` 一致。
 
 常用检查命令：
 
@@ -659,7 +660,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、32 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、35 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

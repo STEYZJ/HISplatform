@@ -91,6 +91,31 @@ export default function RunDetailPage() {
         ))}
       </div>
 
+      <Surface>
+        <SectionHeader title="资源开销" subtitle="训练期间每 3 秒采样；用于评估后续实验的 GPU/CPU 需求" />
+        {run.resources ? (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+            {[
+              ["GPU", run.resources.gpu_index === null ? "—" : `GPU ${run.resources.gpu_index}`],
+              ["显存峰值", run.resources.gpu_memory_peak_mb === null ? "—" : `${run.resources.gpu_memory_peak_mb} MB`],
+              ["GPU 利用率", run.resources.gpu_util_avg === null ? "—" : `${run.resources.gpu_util_avg.toFixed(0)}% / ${run.resources.gpu_util_max?.toFixed(0) ?? "—"}%`],
+              ["CPU 峰值", run.resources.cpu_peak_percent === null ? "—" : `${run.resources.cpu_peak_percent.toFixed(0)}%`],
+              ["内存峰值", run.resources.ram_peak_mb === null ? "—" : `${run.resources.ram_peak_mb} MB`],
+              ["采样次数", String(run.resources.samples)],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl bg-background-primary-default p-3">
+                <div className="text-caption-2-medium text-text-tertiary">{label}</div>
+                <div className="mt-1 font-mono text-body-large-medium text-text-primary">{value}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-4 rounded-xl bg-background-primary-default/40 px-4 py-6 text-center text-body-regular text-text-tertiary">
+            暂无资源记录；历史导入或旧版本 run 不会补采。
+          </div>
+        )}
+      </Surface>
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Surface>
           <SectionHeader title="训练曲线" subtitle={imported ? "历史结果仅包含最终指标" : "逐 epoch 指标"} actions={!imported ? (

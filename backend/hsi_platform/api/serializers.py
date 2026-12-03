@@ -17,6 +17,7 @@ from ..models import (
     RunGroup,
     User,
     RunMetric,
+    RunResource,
     Split,
 )
 from ..services.literature import model_literature
@@ -224,6 +225,18 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
         "split": split_summary(split) if split else None,
     }
     if detail:
+        resource = session.get(RunResource, run.id)
+        payload["resources"] = {
+            "gpu_index": resource.gpu_index,
+            "gpu_memory_peak_mb": resource.gpu_memory_peak_mb,
+            "gpu_memory_avg_mb": resource.gpu_memory_avg_mb,
+            "gpu_util_avg": resource.gpu_util_avg,
+            "gpu_util_max": resource.gpu_util_max,
+            "cpu_peak_percent": resource.cpu_peak_percent,
+            "ram_peak_mb": resource.ram_peak_mb,
+            "samples": resource.samples,
+            "scope": resource.scope,
+        } if resource else None
         artifacts = session.scalars(
             select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.id)
         ).all()

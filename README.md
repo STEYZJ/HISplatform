@@ -37,6 +37,7 @@ In progress / not finished:
 - **Checkpoints and maps**: best/last checkpoints, full-scene classification maps, and native checkpoint inference.
 - **Run management**: single runs or multi-seed groups; stage, tags, notes; queueing, GPU selection, cancellation, retry, deletion.
 - **Comparison**: choose a model, then filter its experiment records by dataset, date, stage and parameters before selecting 2–8 runs; compare final metrics, curves, per-class accuracy, confusion matrices, maps and configuration differences, with split/dataset warnings.
+- **Resource cost**: runs sample GPU memory/utilization, CPU and RAM peaks every 3 seconds; run detail shows the cost, and the scheduler uses the same model's historical GPU peak to avoid starting on a GPU without enough free memory.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
 - **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Assets are grouped by base model, with datasets, seeds and parameter variants under each group; renaming never overwrites older models.
@@ -60,7 +61,7 @@ FastAPI (backend/hsi_platform)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 32-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
+See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 35-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
 
 ## Directory layout
 
@@ -70,7 +71,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (32 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (35 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
@@ -283,7 +284,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
 | Runs | `/runs` | Model-first filters by dataset/date/stage/status; a collapsible form supports multiple parameter conditions (AND); paginated run/group lists |
 | New run | `/runs/new` | Dataset version, split, model, parameters, seed/repeats, device, stage/tags/notes |
-| Run detail | `/runs/:id` | Metrics, curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
+| Run detail | `/runs/:id` | Metrics, resource cost (GPU memory/utilization, CPU/RAM peaks), curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |
 | Compare | `/compare`, `/compare/:id` | Compare runs/groups: metrics, curves, per-class heatmap, confusion matrices, maps, config diff; save/export |
 | My account | `/account` | Current user profile: display name and password |
@@ -392,7 +393,7 @@ python scripts/import_history.py --apply
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 32 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints; comparisons/links/options; reserved audit events.
+- 35 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; users/sessions; comparisons/links/options; reserved audit events.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -555,7 +556,7 @@ Recommended next steps:
 
 ## Related documents
 
-- [Architecture (Chinese)](docs/architecture.md): components, data flows, 32-table 3NF schema, object-storage layout, known limitations.
+- [Architecture (Chinese)](docs/architecture.md): components, data flows, 35-table 3NF schema, object-storage layout, known limitations.
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

@@ -922,6 +922,24 @@ class ComparisonOption(Base):
     comparison: Mapped["Comparison"] = relationship(back_populates="option_rows")
 
 
+class RunResource(Base):
+    __tablename__ = "run_resources"
+
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    gpu_index: Mapped[int | None] = mapped_column(Integer)
+    gpu_memory_peak_mb: Mapped[int | None] = mapped_column(Integer)
+    gpu_memory_avg_mb: Mapped[float | None] = mapped_column(Float)
+    gpu_util_avg: Mapped[float | None] = mapped_column(Float)
+    gpu_util_max: Mapped[float | None] = mapped_column(Float)
+    cpu_peak_percent: Mapped[float | None] = mapped_column(Float)
+    ram_peak_mb: Mapped[int | None] = mapped_column(Integer)
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    scope: Mapped[str] = mapped_column(String(32), default="process")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ModelAsset(Base):
     __tablename__ = "model_assets"
     __table_args__ = (UniqueConstraint("run_id", name="uq_model_asset_run"),)

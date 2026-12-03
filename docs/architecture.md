@@ -286,7 +286,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（32 张）
+### 5.2 表清单（35 张）
 
 #### 文件与数据集
 
@@ -334,6 +334,14 @@ SQLite + 对象存储
 | `artifacts` | run 的普通产物 | `id` PK；`run_id` FK；`file_id` FK；`kind`、`name`、`created_at` |
 | `checkpoints` | run 的模型权重 | `id` PK；`run_id` FK；`file_id` FK；`epoch`、`is_best`、`created_at` |
 | `model_assets` | 每次训练产出的不可变模型资产 | `id` PK；`name`、`notes`；`run_id` FK UNIQUE（RESTRICT）；`checkpoint_id` FK（RESTRICT，可为空）；`model_id`/`dataset_version_id` FK；时间戳 |
+| `run_resources` | 单次 run 的资源开销 | `run_id` PK/FK；`gpu_index`、`gpu_memory_peak_mb`、`gpu_memory_avg_mb`、`gpu_util_avg/max`、`cpu_peak_percent`、`ram_peak_mb`、`samples`、`scope`、`created_at` |
+
+#### 用户与会话
+
+| 表 | 作用 | 关键字段与约束 |
+| --- | --- | --- |
+| `users` | 平台账号、角色和密码哈希 | `id` PK；`username` UNIQUE；`display_name`、`password_hash`、`role`、`is_active`、`created_at`、`last_login_at` |
+| `user_sessions` | 登录会话 | `id` PK；`user_id` FK；`token_hash` UNIQUE；`created_at`、`expires_at`、`last_seen_at` |
 
 #### 对比与审计
 
@@ -359,6 +367,9 @@ models 1---N model_datasets
 run_groups 1---N runs
 runs 1---N run_params / run_tags / run_metrics / run_confusion / artifacts / checkpoints
 runs 1---1 run_summaries
+runs 1---1 run_resources
+users 1---N user_sessions
+users 1---N datasets / runs（owner_id，可为空）
 runs 1---1 model_assets（训练 run 完成后自动生成；有资产的 run 不能直接删除）
 run_metrics 1---N run_metric_classes
 comparisons 1---N comparison_runs N---1 runs
