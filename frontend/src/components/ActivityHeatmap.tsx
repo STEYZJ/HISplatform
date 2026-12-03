@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { Focusable } from "react-aria-components";
 import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
+import { Select, SelectItem } from "@/components/base/select/select";
 import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
-import type { RunActivity } from "@/types";
+import type { ActivityUser, RunActivity } from "@/types";
 
 type ViewMode = "week" | "month" | "year";
 
@@ -112,47 +113,66 @@ function ContributionGrid({ activity }: { activity: RunActivity }) {
   );
 }
 
-export function ActivityHeatmap({ activity }: { activity: RunActivity }) {
+export function ActivityHeatmap({ activity, users = [] }: { activity: RunActivity; users?: ActivityUser[] }) {
   const [view, setView] = useState<ViewMode>("week");
-  const maxMonthly = Math.max(1, ...activity.monthly.map((item) => item.count));
-  const maxYearly = Math.max(1, ...activity.yearly.map((item) => item.count));
-  const deltaColor = activity.delta_percent == null ? "neutral" : activity.delta_percent > 0 ? "lime" : activity.delta_percent < 0 ? "rose" : "neutral";
+  const [selectedUser, setSelectedUser] = useState("all");
+  const user = selectedUser === "all" ? null : users.find((item) => String(item.id) === selectedUser) || null;
+  const current = user?.activity ?? activity;
+  const maxMonthly = Math.max(1, ...current.monthly.map((item) => item.count));
+  const maxYearly = Math.max(1, ...current.yearly.map((item) => item.count));
+  const deltaColor = current.delta_percent == null ? "neutral" : current.delta_percent > 0 ? "lime" : current.delta_percent < 0 ? "rose" : "neutral";
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-body-medium text-text-secondary">今年的贡献</div>
+          <div className="text-body-medium text-text-secondary">{user ? `@${user.username} 的贡献` : "今年的贡献"}</div>
           <div className="mt-1 flex flex-wrap items-end gap-2">
-            <span className="font-mono text-title-1-medium tabular-nums text-text-primary">{activity.total}</span>
-            {activity.delta_percent != null && (
+            <span className="font-mono text-title-1-medium tabular-nums text-text-primary">{current.total}</span>
+            {current.delta_percent != null && (
               <Chip variant="bold" color={deltaColor}>
-                {activity.delta_percent > 0 ? "+" : ""}{activity.delta_percent.toFixed(1)}%
+                {current.delta_percent > 0 ? "+" : ""}{current.delta_percent.toFixed(1)}%
               </Chip>
             )}
-            <span className="pb-0.5 text-caption-1-medium text-text-tertiary">{activity.year} 年实验次数</span>
+            <span className="pb-0.5 text-caption-1-medium text-text-tertiary">{current.year} 年实验次数</span>
           </div>
         </div>
-        <SegmentedControl
-          aria-label="贡献视图"
-          selectedKeys={new Set([view])}
-          onSelectionChange={(keys) => {
-            const next = [...keys][0];
-            if (next) setView(String(next) as ViewMode);
-          }}
-        >
-          <SegmentedControlItem id="week">每周</SegmentedControlItem>
-          <SegmentedControlItem id="month">每月</SegmentedControlItem>
-          <SegmentedControlItem id="year">每年</SegmentedControlItem>
-        </SegmentedControl>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {users.length > 0 && (
+            <Select
+              aria-label="贡献用户"
+              size="sm"
+              selectedKey={selectedUser}
+              onSelectionChange={(key) => setSelectedUser(String(key))}
+              className="w-[150px]"
+            >
+              <SelectItem id="all">全部用户</SelectItem>
+              {users.map((item) => (
+                <SelectItem key={item.id} id={String(item.id)}>@{item.username}</SelectItem>
+              ))}
+            </Select>
+          )}
+          <SegmentedControl
+            aria-label="贡献视图"
+            selectedKeys={new Set([view])}
+            onSelectionChange={(keys) => {
+              const next = [...keys][0];
+              if (next) setView(String(next) as ViewMode);
+            }}
+          >
+            <SegmentedControlItem id="week">每周</SegmentedControlItem>
+            <SegmentedControlItem id="month">每月</SegmentedControlItem>
+            <SegmentedControlItem id="year">每年</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ["今年实验", activity.total, ""],
-          ["活跃天数", activity.active_days, "天"],
-          ["最长连续", activity.longest_streak, "天"],
-          ["单日最高", activity.peak_day?.count ?? 0, activity.peak_day ? `次 · ${activity.peak_day.date.slice(5)}` : "次"],
+          ["今年实验", current.total, ""],
+          ["活跃天数", current.active_days, "天"],
+          ["最长连续", current.longest_streak, "天"],
+          ["单日最高", current.peak_day?.count ?? 0, current.peak_day ? `次 · ${current.peak_day.date.slice(5)}` : "次"],
         ].map(([label, value, suffix]) => (
           <div key={String(label)} className="rounded-xl bg-background-primary-default p-3">
             <div className="text-caption-2-medium text-text-tertiary">{label}</div>
@@ -161,11 +181,11 @@ export function ActivityHeatmap({ activity }: { activity: RunActivity }) {
         ))}
       </div>
 
-      {view === "week" && <ContributionGrid activity={activity} />}
+      {view === "week" && <ContributionGrid activity={current} />}
 
       {view === "month" && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-6">
-          {activity.monthly.map((item) => (
+          {current.monthly.map((item) => (
             <div key={item.month} className={`rounded-xl p-3 ${TILE_LEVELS[level(item.count, maxMonthly)]}`}>
               <div className="text-caption-2-medium text-text-tertiary">{item.month}月</div>
               <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{item.count}</div>
@@ -176,7 +196,7 @@ export function ActivityHeatmap({ activity }: { activity: RunActivity }) {
 
       {view === "year" && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          {activity.yearly.map((item) => (
+          {current.yearly.map((item) => (
             <div key={item.year} className={`rounded-xl p-3 ${TILE_LEVELS[level(item.count, maxYearly)]}`}>
               <div className="text-caption-2-medium text-text-tertiary">{item.year}</div>
               <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{item.count}</div>

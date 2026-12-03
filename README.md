@@ -278,7 +278,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 
 | Page | Path | Main functions |
 | --- | --- | --- |
-| Dashboard | `/` | Dataset/model/run counts, storage and GPU status, recent/running/best runs |
+| Dashboard | `/` | Dataset/model/run counts, storage and GPU status, recent/running/best runs, contribution heatmap switchable by user |
 | Datasets | `/datasets` | Search, ingest from source, upload, previews |
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, RGB/GT preview, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor |

@@ -83,7 +83,7 @@ export default function DashboardPage() {
       <StatCards stats={stats} variant="plain" />
 
       <Surface>
-        <ActivityHeatmap activity={data.activity} />
+        <ActivityHeatmap activity={data.activity} users={data.activity_users} />
       </Surface>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">

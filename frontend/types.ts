@@ -401,6 +401,13 @@ export interface RunActivity {
   peak_day: { date: string; count: number } | null;
 }
 
+export interface ActivityUser {
+  id: number;
+  username: string;
+  display_name: string;
+  activity: RunActivity;
+}
+
 export interface Dashboard {
   counts: {
     datasets: number;
@@ -416,6 +423,7 @@ export interface Dashboard {
     comparisons: number;
   };
   activity: RunActivity;
+  activity_users: ActivityUser[];
   storage: StorageInfo;
   gpus: GpuInfo[];
   recent_runs: RunSummary[];

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelAsset, ModelRegistry, Run, RunGroup
+from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelAsset, ModelRegistry, Run, RunGroup, User
 from ..services.model_registry import native_training_schema
 from ..services.object_store import get_object_store
 from .serializers import run_summary
@@ -272,14 +272,15 @@ def training_schema():
     }
 
 
-def _run_activity(session: Session) -> dict:
+def _run_activity(session: Session, owner_id: int | None = None) -> dict:
     today = date.today()
     year = today.year
     start = datetime(year, 1, 1, tzinfo=timezone.utc)
     end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    owner_filter = [Run.owner_id == owner_id] if owner_id is not None else []
     rows = session.execute(
         select(func.date(Run.created_at), func.count(Run.id))
-        .where(Run.created_at >= start, Run.created_at < end)
+        .where(Run.created_at >= start, Run.created_at < end, *owner_filter)
         .group_by(func.date(Run.created_at))
     ).all()
     daily = {str(day): int(count) for day, count in rows if day}
@@ -310,6 +311,7 @@ def _run_activity(session: Session) -> dict:
 
     yearly_rows = session.execute(
         select(func.strftime("%Y", Run.created_at), func.count(Run.id))
+        .where(*owner_filter)
         .group_by(func.strftime("%Y", Run.created_at))
     ).all()
     yearly_map = {int(value): int(count) for value, count in yearly_rows if value}
@@ -327,6 +329,7 @@ def _run_activity(session: Session) -> dict:
         select(func.count(Run.id)).where(
             Run.created_at >= previous_start,
             Run.created_at < previous_end,
+            *owner_filter,
         )
     ) or 0)
     delta_percent = None
@@ -347,6 +350,21 @@ def _run_activity(session: Session) -> dict:
     }
 
 
+def _activity_users(session: Session) -> list[dict]:
+    users = session.scalars(
+        select(User).where(User.is_active.is_(True)).order_by(User.username)
+    ).all()
+    return [
+        {
+            "id": user.id,
+            "username": user.username,
+            "display_name": user.display_name,
+            "activity": _run_activity(session, user.id),
+        }
+        for user in users
+    ]
+
+
 @router.get("/dashboard")
 def dashboard(session: Session = Depends(get_db)):
     recent = session.scalars(select(Run).order_by(Run.id.desc()).limit(8)).all()
@@ -364,6 +382,7 @@ def dashboard(session: Session = Depends(get_db)):
     return {
         "counts": _counts(session),
         "activity": _run_activity(session),
+        "activity_users": _activity_users(session),
         "storage": _storage(session),
         "gpus": gpu_info(),
         "recent_runs": [run_summary(session, run) for run in recent],
