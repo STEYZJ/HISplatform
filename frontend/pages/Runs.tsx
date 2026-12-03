@@ -23,6 +23,7 @@ export default function RunsPage() {
     ...EMPTY_RUN_FILTERS,
     modelId: searchParams.get("model_id") || "",
     datasetId: searchParams.get("dataset_id") || "",
+    status: searchParams.get("status") || "",
     stage: searchParams.get("stage") || "",
     q: searchParams.get("q") || "",
   }));

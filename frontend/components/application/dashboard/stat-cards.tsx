@@ -57,6 +57,9 @@ export type Stat = {
   caption?: string;
   /** Footer variant: shows an info glyph with this text on hover. */
   hint?: string;
+  /** Optional navigation/action when the card is clicked. */
+  href?: string;
+  onClick?: () => void;
 };
 
 const DEFAULT_STATS: Stat[] = [
@@ -181,8 +184,11 @@ function StatHint({ label, hint }: { label: string; hint: string }) {
 
 function PlainStatCard({ stat }: { stat: Stat }) {
   const localize = useTemplateCopy();
-  return localize((
-    <section className="flex h-[132px] min-w-0 flex-col items-start justify-between rounded-2xl bg-background-secondary-default p-4">
+  const card = (
+    <section className={cx(
+      "flex h-[132px] min-w-0 flex-col items-start justify-between rounded-2xl bg-background-secondary-default p-4",
+      stat.onClick && "transition hover:bg-background-secondary-hover",
+    )}>
       <span className="flex items-center rounded-md bg-stat-card-icon-background p-1.5">
         <stat.icon className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
       </span>
@@ -196,6 +202,20 @@ function PlainStatCard({ stat }: { stat: Stat }) {
         </div>
       </div>
     </section>
+  );
+  if (!stat.onClick) return localize(card);
+  return localize((
+    <a
+      href={stat.href || "#"}
+      aria-label={`查看${stat.label}`}
+      onClick={(event) => {
+        event.preventDefault();
+        stat.onClick?.();
+      }}
+      className="block min-w-0 cursor-pointer rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2"
+    >
+      {card}
+    </a>
   ));
 }
 
