@@ -4,7 +4,7 @@ import { useTemplateCopy } from "@/components/foundations/template-copy/template
 
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { Calendar, Dialog, Popover, useLocale } from "react-aria-components";
+import { Calendar, Dialog, I18nProvider, Popover } from "react-aria-components";
 import type { CalendarDate } from "@internationalized/date";
 import { RiCalendarLine } from "@remixicon/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -56,6 +56,11 @@ export interface DatePickerProps {
   triggerRef?: RefObject<HTMLElement | null>;
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
+  placeholder?: string;
+  cancelLabel?: string;
+  applyLabel?: string;
+  dateChipLabel?: string;
+  displayLocale?: string;
 }
 
 export function DatePicker({
@@ -68,9 +73,13 @@ export function DatePicker({
   triggerRef: externalTriggerRef,
   isOpen: controlledIsOpen,
   onOpenChange: controlledOnOpenChange,
+  placeholder = "Select date",
+  cancelLabel = "Cancel",
+  applyLabel = "Apply",
+  dateChipLabel = "Date",
+  displayLocale = "zh-CN",
 }: DatePickerProps) {
   const localize = useTemplateCopy();
-  const { locale } = useLocale();
   const ownTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerRef = externalTriggerRef ?? ownTriggerRef;
   const isExternal = externalTriggerRef !== undefined;
@@ -119,7 +128,7 @@ export function DatePicker({
   useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef]);
 
   return localize((
-    <>
+    <I18nProvider locale={displayLocale}>
       {!isExternal && (
         <button
           ref={ownTriggerRef}
@@ -130,7 +139,7 @@ export function DatePicker({
         >
           <RiCalendarLine className="size-5 shrink-0 text-foreground-icon-primary" aria-hidden />
           <span className="flex items-center justify-center whitespace-nowrap px-1 text-body-medium text-text-primary">
-            {committedValue ? formatTriggerDate(committedValue, locale) : "Select date"}
+            {committedValue ? formatTriggerDate(committedValue, displayLocale) : placeholder}
           </span>
         </button>
       )}
@@ -159,7 +168,7 @@ export function DatePicker({
                         exit={{ opacity: 0, y: -12 }}
                         transition={{ duration: 0.25, ease: [0.34, 1.2, 0.64, 1] }}
                       >
-                        <DateChipInput date={pendingValue} label="Date" onCommit={setPendingValue} />
+                        <DateChipInput date={pendingValue} label={dateChipLabel} onCommit={setPendingValue} />
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -172,10 +181,10 @@ export function DatePicker({
                       setIsOpen(false);
                     }}
                   >
-                    Cancel
+                    {cancelLabel}
                   </Button>
                   <Button onClick={() => commit(pendingValue)} disabled={!pendingValue}>
-                    Apply
+                    {applyLabel}
                   </Button>
                 </div>
               </div>
@@ -183,6 +192,6 @@ export function DatePicker({
           </Calendar>
         </Dialog>
       </Popover>
-    </>
+    </I18nProvider>
   ));
 }

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { parseDate } from "@internationalized/date";
 import { RiRefreshLine, RiSearchLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
+import { DatePicker } from "@/components/base/date-picker/date-picker";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { cx } from "@/utils/cx";
@@ -97,18 +99,32 @@ export function RunFilterBar({
           value={filters.stage}
           onChange={(value) => update({ stage: value })}
         />
-        <Input
-          label="开始日期"
-          type="date"
-          value={filters.dateFrom}
-          onChange={(value) => update({ dateFrom: value })}
-        />
-        <Input
-          label="结束日期"
-          type="date"
-          value={filters.dateTo}
-          onChange={(value) => update({ dateTo: value })}
-        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-body-medium text-text-secondary">开始日期</span>
+          <DatePicker
+            aria-label="开始日期"
+            value={filters.dateFrom ? parseDate(filters.dateFrom) : null}
+            onChange={(date) => update({ dateFrom: date ? date.toString() : "" })}
+            placeholder="选择日期"
+            cancelLabel="取消"
+            applyLabel="确定"
+            dateChipLabel="日期"
+            className="w-full justify-start"
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-body-medium text-text-secondary">结束日期</span>
+          <DatePicker
+            aria-label="结束日期"
+            value={filters.dateTo ? parseDate(filters.dateTo) : null}
+            onChange={(date) => update({ dateTo: date ? date.toString() : "" })}
+            placeholder="选择日期"
+            cancelLabel="取消"
+            applyLabel="确定"
+            dateChipLabel="日期"
+            className="w-full justify-start"
+          />
+        </div>
         <Select
           label="参数"
           selectedKey={filters.paramKey || "all"}
