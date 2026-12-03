@@ -53,7 +53,8 @@ export function ModelAssetFilterBar({
   const update = (patch: Partial<ModelAssetFilterState>) => onChange({ ...filters, ...patch });
 
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
       <Select
         label="基模型"
         selectedKey={filters.baseModel || "all"}
@@ -85,17 +86,18 @@ export function ModelAssetFilterBar({
         onChange={(value) => update({ q: value })}
         leadingIcon={RiSearchLine}
       />
-      <div className="flex flex-col gap-1.5 md:col-span-2">
-        <span className="text-body-medium text-text-secondary">日期范围</span>
-        <DateRangePicker
-          aria-label="日期范围"
-          value={filters.dateFrom && filters.dateTo ? { start: parseDate(filters.dateFrom), end: parseDate(filters.dateTo) } : null}
-          onChange={(range) => update({ dateFrom: range?.start.toString() || "", dateTo: range?.end.toString() || "" })}
-          placeholder="选择开始和结束日期"
-          className="w-full"
-        />
       </div>
-      <div className="flex items-end">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-[260px] flex-1 flex-col gap-1.5">
+          <span className="text-body-medium text-text-secondary">日期范围</span>
+          <DateRangePicker
+            aria-label="日期范围"
+            value={filters.dateFrom && filters.dateTo ? { start: parseDate(filters.dateFrom), end: parseDate(filters.dateTo) } : null}
+            onChange={(range) => update({ dateFrom: range?.start.toString() || "", dateTo: range?.end.toString() || "" })}
+            placeholder="选择开始和结束日期"
+            className="w-full"
+          />
+        </div>
         <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => onChange({ ...EMPTY_MODEL_ASSET_FILTERS })}>重置筛选</Button>
       </div>
     </div>

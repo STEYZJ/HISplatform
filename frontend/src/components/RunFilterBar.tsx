@@ -59,7 +59,7 @@ export function RunFilterBar({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className={`grid gap-3 md:grid-cols-2 ${showStatus ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
         <Select
           label="模型"
           selectedKey={filters.modelId || "all"}
@@ -99,7 +99,9 @@ export function RunFilterBar({
           value={filters.stage}
           onChange={(value) => update({ stage: value })}
         />
-        <div className="flex flex-col gap-1.5 md:col-span-2">
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
           <span className="text-body-medium text-text-secondary">日期范围</span>
           <DateRangePicker
             aria-label="日期范围"
@@ -109,18 +111,17 @@ export function RunFilterBar({
             className="w-full"
           />
         </div>
-        <Input
-          aria-label="搜索实验"
-          label="搜索"
-          placeholder="名称、模型、数据集、阶段、标签或备注"
-          className="md:col-span-2"
-          value={filters.q}
-          onChange={(value) => update({ q: value })}
-          leadingIcon={RiSearchLine}
-        />
-        <div className="flex items-end">
-          <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => onChange({ ...EMPTY_RUN_FILTERS })}>重置筛选</Button>
+        <div className="min-w-[240px] flex-[2]">
+          <Input
+            aria-label="搜索实验"
+            label="搜索"
+            placeholder="名称、模型、数据集、阶段、标签或备注"
+            value={filters.q}
+            onChange={(value) => update({ q: value })}
+            leadingIcon={RiSearchLine}
+          />
         </div>
+        <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => onChange({ ...EMPTY_RUN_FILTERS })}>重置筛选</Button>
       </div>
 
       <Accordion variant="contained">
