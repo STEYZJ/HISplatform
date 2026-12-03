@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
+import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { cx } from "@/utils/cx";
 
 export function Surface({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
@@ -73,10 +74,40 @@ export function EmptyState({
 
 export function KeyValue({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-border-secondary py-2 last:border-0">
+    <div className="flex items-start justify-between gap-4 py-1.5">
       <span className="text-body-regular text-text-tertiary">{label}</span>
       <span className="max-w-[68%] break-all text-right text-body-medium text-text-primary">{value}</span>
     </div>
+  );
+}
+
+export interface KeyValueItem {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+  wrap?: boolean;
+}
+
+export function KeyValueTable({ items, ariaLabel = "详情" }: { items: KeyValueItem[]; ariaLabel?: string }) {
+  return (
+    <Table aria-label={ariaLabel} size="sm">
+      <TableHeader>
+        <TableColumn isRowHeader>字段</TableColumn>
+        <TableColumn className="text-right">值</TableColumn>
+      </TableHeader>
+      <TableBody>
+        {items.map((item) => (
+          <TableRow key={item.label} id={item.label}>
+            <TableCell className="whitespace-nowrap text-text-tertiary">{item.label}</TableCell>
+            <TableCell className="text-right text-body-medium text-text-primary">
+              <span className={cx(item.mono && "font-mono text-caption-1-medium", item.wrap ? "break-all whitespace-normal" : "whitespace-nowrap")}>
+                {item.value}
+              </span>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 

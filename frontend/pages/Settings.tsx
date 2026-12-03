@@ -9,7 +9,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
-import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
 
 const PATH_LABELS: Record<string, string> = {
@@ -32,14 +32,19 @@ export default function SettingsPage() {
         <Surface>
           <SectionHeader title={<span className="inline-flex items-center gap-2"><RiServerLine className="size-5 text-accent-400" />平台</span>} />
           <div className="mt-2">
-            <KeyValue label="应用" value={`${data.app} v${data.version}`} />
-            <KeyValue label="API" value={`http://${data.settings.api_host}:${data.settings.api_port}`} />
-            <KeyValue label="并发任务" value={String(data.settings.max_concurrent_runs)} />
-            <KeyValue label="默认设备" value={String(data.settings.default_device)} />
-            <KeyValue label="模型运行时" value={String(data.settings.model_runtime)} />
-            <KeyValue label="容器镜像" value={String(data.settings.docker_image)} />
-            <KeyValue label="源数据目录" value={String(data.settings.dataset_source_root)} />
-            <KeyValue label="对比模型目录" value={String(data.settings.external_repos_root)} />
+            <KeyValueTable
+              ariaLabel="平台信息"
+              items={[
+                { label: "应用", value: `${data.app} v${data.version}` },
+                { label: "API", value: `http://${data.settings.api_host}:${data.settings.api_port}` },
+                { label: "并发任务", value: String(data.settings.max_concurrent_runs) },
+                { label: "默认设备", value: String(data.settings.default_device) },
+                { label: "模型运行时", value: String(data.settings.model_runtime) },
+                { label: "容器镜像", value: String(data.settings.docker_image), wrap: true },
+                { label: "源数据目录", value: String(data.settings.dataset_source_root), wrap: true },
+                { label: "对比模型目录", value: String(data.settings.external_repos_root), wrap: true },
+              ]}
+            />
           </div>
           <div className="mt-4 grid grid-cols-4 gap-2">
             {[["数据集", data.counts.datasets], ["实验", data.counts.runs], ["模型", data.counts.models], ["资产", data.counts.model_assets]].map(([label, value]) => (
@@ -54,12 +59,17 @@ export default function SettingsPage() {
         <Surface>
           <SectionHeader title={<span className="inline-flex items-center gap-2"><RiHardDrive2Line className="size-5 text-accent-400" />对象存储</span>} actions={<StatusChip status={data.storage.backend.ready ? "ready" : "failed"} />} />
           <div className="mt-2">
-            <KeyValue label="后端" value={data.storage.backend.backend} />
-            <KeyValue label="访问端点" value={data.storage.backend.detail} />
-            <KeyValue label="对象数" value={data.storage.object_count.toLocaleString()} />
-            <KeyValue label="对象体积" value={formatBytes(data.storage.object_bytes)} />
-            <KeyValue label="SQLite" value={formatBytes(data.storage.database_bytes)} />
-            <KeyValue label="磁盘剩余" value={formatBytes(data.storage.disk.free)} />
+            <KeyValueTable
+              ariaLabel="对象存储信息"
+              items={[
+                { label: "后端", value: data.storage.backend.backend },
+                { label: "访问端点", value: data.storage.backend.detail, wrap: true },
+                { label: "对象数", value: data.storage.object_count.toLocaleString() },
+                { label: "对象体积", value: formatBytes(data.storage.object_bytes) },
+                { label: "SQLite", value: formatBytes(data.storage.database_bytes) },
+                { label: "磁盘剩余", value: formatBytes(data.storage.disk.free) },
+              ]}
+            />
           </div>
           <div className="mt-4">
             <div className="mb-1.5 flex justify-between text-caption-1-medium text-text-tertiary"><span>平台盘使用</span><span className="font-mono">{formatBytes(data.storage.disk.used)}</span></div>

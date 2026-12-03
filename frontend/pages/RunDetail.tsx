@@ -9,8 +9,8 @@ import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
-import { EmptyState, KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
-import { formatDate, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
+import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { formatDateTime, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
 
 const PHASES = ["train", "val", "test"];
 
@@ -140,26 +140,33 @@ export default function RunDetailPage() {
         <Surface>
           <SectionHeader title="运行信息" />
           <div className="mt-2">
-            <KeyValue label="模型" value={run.model?.name || "—"} />
-            <KeyValue label="数据集" value={`${run.dataset?.name || "—"} v${run.dataset?.version || "?"}`} />
-            <KeyValue label="数据划分" value={run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—"} />
-            <KeyValue label="划分指纹" value={<span className="font-mono">{shortFingerprint(run.split_fingerprint)}</span>} />
-            <KeyValue label="创建者" value={run.owner?.display_name || "—"} />
-            <KeyValue label="阶段" value={run.stage || "—"} />
-            <KeyValue
-              label="标签"
-              value={run.tags.length ? (
-                <span className="flex flex-wrap justify-end gap-1">
-                  {run.tags.map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
-                </span>
-              ) : "—"}
+            <KeyValueTable
+              ariaLabel="运行信息"
+              items={[
+                { label: "模型", value: run.model?.name || "—" },
+                { label: "数据集", value: `${run.dataset?.name || "—"} v${run.dataset?.version || "?"}` },
+                { label: "数据划分", value: run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—" },
+                { label: "划分指纹", value: shortFingerprint(run.split_fingerprint), mono: true },
+                { label: "创建者", value: run.owner?.display_name || "—" },
+                { label: "阶段", value: run.stage || "—" },
+                { label: "标签", value: run.tags.length ? (
+                  <span className="flex flex-wrap justify-end gap-1">
+                    {run.tags.map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
+                  </span>
+                ) : "—" },
+                { label: "种子", value: run.seed },
+                { label: "设备", value: run.device },
+                { label: "tmux 会话", value: run.tmux_session || "—", mono: true },
+                { label: "创建", value: formatDateTime(run.created_at) },
+                { label: "状态", value: <StatusChip status={run.status} /> },
+              ]}
             />
-            <KeyValue label="备注" value={run.notes ? <span className="whitespace-pre-wrap">{run.notes}</span> : "—"} />
-            <KeyValue label="种子" value={run.seed} />
-            <KeyValue label="设备" value={run.device} />
-            <KeyValue label="tmux 会话" value={run.tmux_session ? <span className="font-mono">{run.tmux_session}</span> : "—"} />
-            <KeyValue label="创建" value={formatDate(run.created_at)} />
-            <KeyValue label="状态" value={<StatusChip status={run.status} />} />
+            {run.notes && (
+              <div className="mt-3 rounded-xl bg-background-primary-default p-3">
+                <div className="text-caption-2-medium text-text-tertiary">备注</div>
+                <p className="mt-1 whitespace-pre-wrap break-all text-body-regular text-text-secondary">{run.notes}</p>
+              </div>
+            )}
           </div>
         </Surface>
       </div>

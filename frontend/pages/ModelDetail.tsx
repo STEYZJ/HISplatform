@@ -7,7 +7,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
-import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate } from "@/lib/format";
 import type { ParamSpec } from "@/types";
 
@@ -117,14 +117,19 @@ export default function ModelDetailPage() {
         <Surface>
           <SectionHeader title="模型信息" actions={<StatusChip status={model.status} />} />
           <div className="mt-2">
-            <KeyValue label="来源" value={model.source_type === "native" ? "平台原生" : "外部适配器"} />
-            <KeyValue label="基模型" value={baseModel} />
-            {siblings.length > 1 && model.variant_label && <KeyValue label="代码变体" value={model.variant_label} />}
-            <KeyValue label="支持数据集" value={model.supported_datasets.includes("*") ? "全部" : model.supported_datasets.join(", ")} />
-            <KeyValue label="实验次数" value={model.run_count ?? 0} />
-            <KeyValue label="Python" value={model.python_path || "hsi-platform"} />
-            <KeyValue label="入口" value={model.entry || "native"} />
-            <KeyValue label="更新时间" value={formatDate(model.updated_at)} />
+            <KeyValueTable
+              ariaLabel="模型信息"
+              items={[
+                { label: "来源", value: model.source_type === "native" ? "平台原生" : "外部适配器" },
+                { label: "基模型", value: baseModel },
+                ...(siblings.length > 1 && model.variant_label ? [{ label: "代码变体", value: model.variant_label }] : []),
+                { label: "支持数据集", value: model.supported_datasets.includes("*") ? "全部" : model.supported_datasets.join(", "), wrap: true },
+                { label: "实验次数", value: model.run_count ?? 0 },
+                { label: "Python", value: model.python_path || "hsi-platform", wrap: true },
+                { label: "入口", value: model.entry || "native" },
+                { label: "更新时间", value: formatDate(model.updated_at) },
+              ]}
+            />
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {Object.entries(model.capabilities || {}).flatMap(([key, value]) => {

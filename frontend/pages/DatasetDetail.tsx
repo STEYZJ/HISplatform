@@ -11,7 +11,7 @@ import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { EmptyState, KeyValue, SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
 export default function DatasetDetailPage() {
@@ -70,14 +70,19 @@ export default function DatasetDetailPage() {
         <Surface>
           <SectionHeader title="元数据" subtitle={`版本 v${version.version}`} />
           <div className="mt-2">
-            <KeyValue label="空间尺寸" value={`${version.shape[0]} × ${version.shape[1]}`} />
-            <KeyValue label="波段数" value={version.bands} />
-            <KeyValue label="类别数" value={version.classes} />
-            <KeyValue label="标注像素" value={version.labeled_pixels.toLocaleString()} />
-            <KeyValue label="数据类型" value={version.dtype || "—"} />
-            <KeyValue label="源目录" value={dataset.source} />
-            <KeyValue label="入库时间" value={formatDate(version.created_at)} />
-            <KeyValue label="文件数" value={`${version.file_count} 个对象`} />
+            <KeyValueTable
+              ariaLabel="数据集元数据"
+              items={[
+                { label: "空间尺寸", value: `${version.shape[0]} × ${version.shape[1]}` },
+                { label: "波段数", value: version.bands },
+                { label: "类别数", value: version.classes },
+                { label: "标注像素", value: version.labeled_pixels.toLocaleString() },
+                { label: "数据类型", value: version.dtype || "—" },
+                { label: "源目录", value: dataset.source, wrap: true },
+                { label: "入库时间", value: formatDate(version.created_at) },
+                { label: "文件数", value: `${version.file_count} 个对象` },
+              ]}
+            />
           </div>
         </Surface>
       </div>
