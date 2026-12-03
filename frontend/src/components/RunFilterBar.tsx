@@ -188,7 +188,7 @@ export function RunFilterBar({
   );
 }
 
-export function runFilterParams(filters: RunFilterState, limit: number, offset: number) {
+export function runFilterParams(filters: RunFilterState, limit: number, offset: number, sort?: { key: string; dir: "asc" | "desc" }) {
   return {
     status: filters.status || undefined,
     model_id: filters.modelId || undefined,
@@ -203,6 +203,8 @@ export function runFilterParams(filters: RunFilterState, limit: number, offset: 
         })))
       : undefined,
     q: filters.q || undefined,
+    sort_by: sort?.key,
+    sort_dir: sort?.dir,
     limit,
     offset,
   };

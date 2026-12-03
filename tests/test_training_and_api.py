@@ -136,6 +136,25 @@ def test_api_upload_and_queue(isolated_platform, synthetic_dataset):
         searched = client.get("/api/search", params={"q": "note-searchable"})
         assert searched.status_code == 200, searched.text
         assert any(item["id"] == run["id"] for item in searched.json()["runs"])
+        second = client.post(
+            "/api/runs",
+            json={
+                "dataset_version_id": version_id,
+                "split_id": split_id,
+                "model_id": mlp["id"],
+                "params": {"epochs": 1, "batch_size": 8, "lr": 0.01},
+                "seed": 43,
+                "device": "cpu",
+                "repeats": 1,
+            },
+        )
+        assert second.status_code == 200, second.text
+        ascending = client.get("/api/runs", params={"sort_by": "id", "sort_dir": "asc", "limit": 10}).json()["items"]
+        assert [item["id"] for item in ascending] == sorted(item["id"] for item in ascending)
+        descending = client.get("/api/runs", params={"sort_by": "id", "sort_dir": "desc", "limit": 10}).json()["items"]
+        assert [item["id"] for item in descending] == sorted((item["id"] for item in descending), reverse=True)
+        by_name = client.get("/api/runs", params={"sort_by": "name", "sort_dir": "asc", "limit": 10}).json()["items"]
+        assert [item["name"] for item in by_name] == sorted(item["name"] for item in by_name)
         detail = client.get(f"/api/runs/{run['id']}")
         assert detail.status_code == 200
         assert detail.json()["summary"]["metrics"] == {}

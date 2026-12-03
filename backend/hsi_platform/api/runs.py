@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -25,6 +25,7 @@ from ..models import (
     RunParam,
     RunTag,
     Split,
+    User,
     utcnow,
 )
 from ..schemas import InferenceRequest, RunCreate
@@ -87,6 +88,24 @@ def _prepare_split(session: Session, payload: RunCreate, version: DatasetVersion
         raise HTTPException(400, f"Could not create split: {exc}") from exc
 
 
+def _metric_sort_expression(column):
+    """Sort by the same test row that Run.metrics displays."""
+    return (
+        select(column)
+        .where(
+            RunMetric.run_id == Run.id,
+            RunMetric.phase == "test",
+            RunMetric.oa.isnot(None),
+        )
+        .order_by(
+            case((RunMetric.epoch == Run.best_epoch, 0), else_=1),
+            RunMetric.epoch.desc(),
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
 @router.get("/runs")
 def list_runs(
     status: str | None = None,
@@ -103,6 +122,8 @@ def list_runs(
     param_key: str | None = None,
     param_value: str | None = None,
     param_filters: str | None = None,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_db),
@@ -191,7 +212,39 @@ def list_runs(
         stmt = stmt.where(condition)
         count_stmt = count_stmt.where(condition)
     total = int(session.scalar(count_stmt) or 0)
-    stmt = stmt.order_by(Run.created_at.desc(), Run.id.desc()).offset(offset).limit(limit)
+    sort_columns = {
+        "id": Run.id,
+        "name": Run.name,
+        "model": ModelRegistry.name,
+        "dataset": Dataset.name,
+        "owner": User.display_name,
+        "status": Run.status,
+        "oa": _metric_sort_expression(RunMetric.oa),
+        "aa": _metric_sort_expression(RunMetric.aa),
+        "kappa": _metric_sort_expression(RunMetric.kappa),
+        "seed": Run.seed,
+        "stage": Run.stage,
+        "duration": Run.duration_sec,
+        "created_at": Run.created_at,
+        "started_at": Run.started_at,
+        "finished_at": Run.finished_at,
+    }
+    sort_key = sort_by if sort_by in sort_columns else "created_at"
+    if sort_key == "model":
+        stmt = stmt.outerjoin(ModelRegistry, Run.model_id == ModelRegistry.id)
+    elif sort_key == "dataset":
+        stmt = stmt.outerjoin(
+            DatasetVersion, Run.dataset_version_id == DatasetVersion.id
+        ).outerjoin(Dataset, DatasetVersion.dataset_id == Dataset.id)
+    elif sort_key == "owner":
+        stmt = stmt.outerjoin(User, Run.owner_id == User.id)
+    column = sort_columns[sort_key]
+    order = column.asc() if str(sort_dir).lower() == "asc" else column.desc()
+    if sort_key == "id":
+        stmt = stmt.order_by(order)
+    else:
+        stmt = stmt.order_by(order.nulls_last(), Run.id.desc())
+    stmt = stmt.offset(offset).limit(limit)
     runs = session.scalars(stmt).all()
     return {"items": [run_summary(session, run) for run in runs], "total": total}
 

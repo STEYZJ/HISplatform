@@ -7,7 +7,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
-import { RunsTable } from "@/src/components/RunsTable";
+import { RunsTable, defaultSortDirection, type RunsSort, type RunsSortKey } from "@/src/components/RunsTable";
 import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
@@ -28,9 +28,20 @@ export default function RunsPage() {
     q: searchParams.get("q") || "",
   }));
   const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<RunsSort>(() => {
+    const key = (searchParams.get("sort_by") || "created_at") as RunsSortKey;
+    const direction = searchParams.get("sort_dir");
+    return { key, dir: direction === "asc" || direction === "desc" ? direction : defaultSortDirection(key) };
+  });
+  const changeSort = (key: RunsSortKey) => {
+    setSort((prev) => prev.key === key
+      ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+      : { key, dir: defaultSortDirection(key) });
+    setPage(0);
+  };
   const { data, isLoading } = useQuery({
-    queryKey: ["runs", filters, page],
-    queryFn: () => api.runs(runFilterParams(filters, PAGE_SIZE, page * PAGE_SIZE)),
+    queryKey: ["runs", filters, page, sort],
+    queryFn: () => api.runs(runFilterParams(filters, PAGE_SIZE, page * PAGE_SIZE, sort)),
     refetchInterval: (q) => (q.state.data?.items?.some((item) => ["running", "queued"].includes(item.status)) ? 5000 : false),
   });
   const total = data?.total ?? 0;
@@ -53,7 +64,7 @@ export default function RunsPage() {
             <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
           </Surface>
           <Surface>
-            {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} /> : (
+            {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} sort={sort} onSortChange={changeSort} /> : (
               <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={canEdit ? <Button onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined} />
             )}
             {data?.items.length ? (
