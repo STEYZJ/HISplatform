@@ -6,6 +6,7 @@ import { api, toast } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
+import { Radio, RadioGroup } from "@/components/base/radio/radio";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
@@ -300,19 +301,25 @@ export default function NewRunPage() {
             ))}
           </SegmentedControl>
         </div>
-        <div className="mt-3 grid max-h-[422px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+        <RadioGroup
+          aria-label="选择模型"
+          value={modelId ? String(modelId) : ""}
+          onChange={(value) => setModelId(Number(value))}
+          className="mt-3 grid max-h-[422px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {visibleModels.map((item) => (
-            <button
+            <Radio
               key={item.id}
-              type="button"
-              onClick={() => setModelId(item.id)}
-              className={`flex flex-col rounded-xl p-3 text-left transition ${modelId === item.id ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}
+              value={String(item.id)}
+              className={(state) => `flex w-full items-start gap-2 rounded-xl p-3 text-left transition ${state.isSelected ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}
             >
-              <span className="truncate text-body-medium text-text-primary">{item.name}</span>
-              <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{item.family}</span>
-            </button>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-body-medium text-text-primary">{item.name}</span>
+                <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{item.family}</span>
+              </span>
+            </Radio>
           ))}
-        </div>
+        </RadioGroup>
         {!visibleModels.length && (
           <p className="mt-3 text-body-regular text-text-tertiary">当前类型没有模型。</p>
         )}
@@ -339,20 +346,20 @@ export default function NewRunPage() {
               const version = dataset.latest_version!;
               const selected = datasetIds.includes(dataset.id);
               return (
-                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl p-3 transition ${selected ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}>
-                  <Checkbox
-                    aria-label={`选择 ${dataset.name}`}
-                    isSelected={selected}
-                    onChange={() => toggleDataset(dataset.id)}
-                    className="mt-0.5"
-                  />
-                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleDataset(dataset.id)}>
+                <Checkbox
+                  key={dataset.id}
+                  aria-label={`选择 ${dataset.name}`}
+                  isSelected={selected}
+                  onChange={() => toggleDataset(dataset.id)}
+                  className={(state) => `flex w-full items-start gap-3 rounded-xl p-3 text-left transition ${state.isSelected ? "bg-accent-500/15 hover:bg-accent-500/20" : "bg-background-primary-default hover:bg-background-secondary-hover"}`}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
                     <span className="block truncate text-body-medium text-text-primary">{dataset.name}</span>
                     <span className="mt-0.5 block text-caption-2-regular text-text-tertiary">
                       {version.shape.join(" × ")} · {version.classes} 类 · {version.labeled_pixels.toLocaleString()} 标注
                     </span>
-                  </button>
-                </div>
+                  </span>
+                </Checkbox>
               );
             })}
           </div>

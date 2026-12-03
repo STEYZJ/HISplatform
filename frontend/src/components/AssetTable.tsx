@@ -71,7 +71,7 @@ export function AssetTable({
             <TableCell className="max-w-[200px] text-caption-1-medium text-text-tertiary">
               <span className="block truncate" title={formatParams(asset.params)}>{formatParams(asset.params)}</span>
             </TableCell>
-            <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDateTime(asset.created_at)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right text-caption-1-medium text-text-tertiary">{formatDateTime(asset.created_at)}</TableCell>
             <TableCell>
               <div className="flex items-center gap-1">
                 {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}

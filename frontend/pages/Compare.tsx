@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { RiGitMergeLine, RiPlayListLine } from "@remixicon/react";
+import { RiCloseLine, RiGitMergeLine, RiPlayListLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { Chip } from "@/components/base/badges/chip";
 import { Heatmap, MetricChart } from "@/src/components/charts";
 import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
@@ -98,9 +97,7 @@ export default function ComparePage() {
             <SectionHeader title="已选实验" subtitle="2–8 个" />
             <div className="mt-3 flex flex-wrap gap-1.5">
               {selected.map((id) => (
-                <button key={id} type="button" onClick={() => setSelected((prev) => prev.filter((item) => item !== id))} aria-label={`移除实验 #${id}`}>
-                  <Chip color="blue">#{id} ×</Chip>
-                </button>
+                <Button key={id} size="small" variant="secondary" trailingIcon={RiCloseLine} onClick={() => setSelected((prev) => prev.filter((item) => item !== id))} aria-label={`移除实验 #${id}`}>#{id}</Button>
               ))}
               {!selected.length && <span className="text-body-regular text-text-tertiary">尚未选择</span>}
             </div>

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { RiArrowDownSLine, RiArrowUpSLine, RiSparkling2Line } from "@remixicon/react";
+import { RiSparkling2Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -9,6 +9,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Chip } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { AssetTable } from "@/src/components/AssetTable";
 import { EMPTY_MODEL_ASSET_FILTERS, ModelAssetFilterBar, modelAssetFilterParams, type ModelAssetFilterState } from "@/src/components/ModelAssetFilterBar";
@@ -49,49 +50,46 @@ function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: s
 }
 
 function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAssetGroup; filters: ModelAssetFilterState; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <Surface className="overflow-hidden p-0">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full flex-wrap items-center gap-4 p-4 text-left transition hover:bg-background-secondary-hover sm:flex-nowrap"
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-title-3-semibold text-text-primary">{group.model.name}</span>
+    <Accordion variant="contained" className="gap-3 rounded-none bg-transparent p-0">
+      <AccordionItem
+        id={group.base_model}
+        isExpanded={expanded}
+        onExpandedChange={setExpanded}
+        className="rounded-2xl bg-background-secondary-default"
+        title={(
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{group.model.name}</span>
             <span className="font-mono text-caption-1-medium text-text-tertiary">{group.model.slug}</span>
             <Chip variant="caption" color="neutral">{group.model.family}</Chip>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption-1-medium text-text-tertiary">
-            <span>{group.variants.length} 个代码变体</span>
-            <span>{group.asset_count} 条实验记录</span>
-            <span>{group.dataset_count} 个数据集</span>
-            <span>{group.seed_count} 个种子</span>
-            {group.latest_created_at && <span>最近 {group.latest_created_at.slice(0, 10)}</span>}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {group.datasets.slice(0, 5).map((dataset) => (
-              <Chip key={dataset.id} variant="caption" color="blue">{dataset.name}</Chip>
-            ))}
-            {group.datasets.length > 5 && <Chip variant="caption" color="neutral">+{group.datasets.length - 5}</Chip>}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-4">
-          <div className="text-right">
-            <div className="text-caption-2-medium text-text-tertiary">最佳 OA</div>
-            <div className="font-mono text-title-2-medium tabular-nums text-text-primary">{formatMetric(group.best_oa)}</div>
-          </div>
-          <span className="flex items-center gap-1 text-caption-1-medium text-accent-400">
-            {open ? "收起" : "展开实验记录"}
-            {open ? <RiArrowUpSLine className="size-4" /> : <RiArrowDownSLine className="size-4" />}
           </span>
-        </div>
-      </button>
-      {open && (
-        <div className="p-4">
-          <div className="mb-4 flex flex-col gap-2">
+        )}
+        description={(
+          <span className="flex w-full flex-col gap-2">
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption-1-medium text-text-tertiary">
+              <span>{group.variants.length} 个代码变体</span>
+              <span>{group.asset_count} 条实验记录</span>
+              <span>{group.dataset_count} 个数据集</span>
+              <span>{group.seed_count} 个种子</span>
+              {group.latest_created_at && <span>最近 {group.latest_created_at.slice(0, 10)}</span>}
+              <span className="ms-auto inline-flex items-baseline gap-2">
+                <span className="text-caption-2-medium text-text-tertiary">最佳 OA</span>
+                <span className="font-mono text-title-3-semibold tabular-nums text-text-primary">{formatMetric(group.best_oa)}</span>
+              </span>
+            </span>
+            <span className="flex flex-wrap gap-1.5">
+              {group.datasets.slice(0, 5).map((dataset) => (
+                <Chip key={dataset.id} variant="caption" color="blue">{dataset.name}</Chip>
+              ))}
+              {group.datasets.length > 5 && <Chip variant="caption" color="neutral">+{group.datasets.length - 5}</Chip>}
+            </span>
+          </span>
+        )}
+      >
+        {expanded && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
             <span className="text-caption-2-medium uppercase text-text-tertiary">代码变体 · 模型代码实现</span>
             <div className="flex flex-wrap gap-1.5">
               {group.variants.map((variant) => (
@@ -109,8 +107,9 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
           </div>
           <RecordTable baseModel={group.base_model} filters={filters} onRename={onRename} canManage={canManage} />
         </div>
-      )}
-    </Surface>
+        )}
+      </AccordionItem>
+    </Accordion>
   );
 }
 
