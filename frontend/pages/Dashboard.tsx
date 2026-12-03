@@ -104,7 +104,7 @@ export default function DashboardPage() {
                   key={gpu.index}
                   type="button"
                   onClick={() => setSelectedGpu(gpu.index)}
-                  className="flex flex-col gap-1.5 rounded-xl p-1 text-left transition hover:bg-background-primary-hover"
+                  className="flex flex-col gap-1.5 rounded-xl p-1 text-left transition hover:bg-background-secondary-hover"
                 >
                   <div className="flex items-center justify-between gap-2 text-body-regular text-text-secondary">
                     <span className="truncate">GPU {gpu.index} · {gpu.name}</span>

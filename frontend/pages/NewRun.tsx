@@ -294,7 +294,7 @@ export default function NewRunPage() {
               key={item.id}
               type="button"
               onClick={() => setModelId(item.id)}
-              className={`flex flex-col rounded-xl border p-3 text-left transition ${modelId === item.id ? "border-accent-400 bg-accent-500/10" : "border-border-secondary bg-background-primary-default hover:border-border-secondary"}`}
+              className={`flex flex-col rounded-xl border p-3 text-left transition ${modelId === item.id ? "border-accent-400 bg-accent-500/10 hover:bg-accent-500/20" : "border-border-secondary bg-background-primary-default hover:bg-background-secondary-hover"}`}
             >
               <span className="truncate text-body-medium text-text-primary">{item.name}</span>
               <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{item.family}</span>
@@ -327,7 +327,7 @@ export default function NewRunPage() {
               const version = dataset.latest_version!;
               const selected = datasetIds.includes(dataset.id);
               return (
-                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl border p-3 transition ${selected ? "border-accent-400 bg-accent-500/10" : "border-border-secondary bg-background-primary-default"}`}>
+                <div key={dataset.id} className={`flex items-start gap-3 rounded-xl border p-3 transition ${selected ? "border-accent-400 bg-accent-500/10 hover:bg-accent-500/20" : "border-border-secondary bg-background-primary-default hover:bg-background-secondary-hover"}`}>
                   <Checkbox
                     aria-label={`选择 ${dataset.name}`}
                     isSelected={selected}

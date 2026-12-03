@@ -78,7 +78,7 @@ export default function SettingsPage() {
               key={gpu.index}
               type="button"
               onClick={() => setSelectedGpu(gpu.index)}
-              className="rounded-xl bg-background-primary-default p-3 text-left transition hover:bg-background-primary-hover hover:ring-1 hover:ring-border-secondary"
+              className="rounded-xl bg-background-primary-default p-3 text-left transition hover:bg-background-secondary-hover"
             >
               <div className="flex items-center justify-between text-body-regular text-text-primary"><span>GPU {gpu.index} · {gpu.name}</span><span className="font-mono text-caption-1-medium text-text-tertiary">{gpu.utilization}%</span></div>
               <ProgressBar aria-label={`GPU ${gpu.index}`} value={gpu.memory_used_mb} minValue={0} maxValue={gpu.memory_total_mb} showValueLabel={false} className="mt-2" />

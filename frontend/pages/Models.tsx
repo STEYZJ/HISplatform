@@ -44,7 +44,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
       {multiple && (
         <div className="flex flex-col gap-1.5">
           {group.variants.map((variant) => (
-            <div key={variant.id} className="flex items-center justify-between gap-2 rounded-lg bg-background-primary-default px-2.5 py-2">
+            <div key={variant.id} className="flex items-center justify-between gap-2 rounded-lg bg-background-primary-default px-2.5 py-2 transition hover:bg-background-secondary-hover">
               <Link to={`/models/${variant.id}`} className="min-w-0 flex-1 hover:text-accent-400">
                 <span className="block truncate text-body-medium text-text-primary">{variant.name}</span>
                 <span className="block truncate text-caption-2-regular text-text-tertiary">

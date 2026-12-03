@@ -54,7 +54,7 @@ function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; on
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full flex-wrap items-center gap-4 p-4 text-left transition hover:bg-background-secondary-hover/40 sm:flex-nowrap"
+        className="flex w-full flex-wrap items-center gap-4 p-4 text-left transition hover:bg-background-secondary-hover sm:flex-nowrap"
       >
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -97,7 +97,7 @@ function ModelGroup({ group, onRename, canManage }: { group: ModelAssetGroup; on
                   key={variant.id}
                   to={`/models/${variant.id}`}
                   title={variant.source_path}
-                  className="rounded-lg border border-border-secondary bg-background-primary-default px-2.5 py-1.5 text-caption-1-medium text-text-secondary transition hover:text-accent-400"
+                  className="rounded-lg border border-border-secondary bg-background-primary-default px-2.5 py-1.5 text-caption-1-medium text-text-secondary transition hover:bg-background-secondary-hover hover:text-accent-400"
                 >
                   {variant.name}
                   {variant.variant_label ? ` · ${variant.variant_label}` : ""}

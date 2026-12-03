@@ -133,7 +133,7 @@ export default function ModelDetailPage() {
                 className={`rounded-lg border px-3 py-2 text-caption-1-medium transition ${
                   item.id === model.id
                     ? "border-accent-400 bg-accent-500/10 text-text-primary"
-                    : "border-border-secondary bg-background-primary-default text-text-secondary hover:text-accent-400"
+                    : "border-border-secondary bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover hover:text-accent-400"
                 }`}
               >
                 {item.name}{item.variant_label ? ` · ${item.variant_label}` : ""}

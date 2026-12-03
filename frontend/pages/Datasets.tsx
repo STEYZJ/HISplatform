@@ -69,11 +69,11 @@ export default function DatasetsPage() {
       ) : filtered.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((dataset) => (
-            <Link key={dataset.id} to={`/datasets/${dataset.id}`} className="group block min-w-0">
-              <Surface className="h-full overflow-hidden p-0 transition hover:ring-1 hover:ring-border-secondary">
+            <Link key={dataset.id} to={`/datasets/${dataset.id}`} className="block min-w-0">
+              <Surface className="h-full overflow-hidden p-0 transition hover:bg-background-secondary-hover">
                 <div className="relative aspect-[16/9] overflow-hidden bg-background-primary-default">
                   {dataset.latest_version?.preview_rgb_url ? (
-                    <img src={dataset.latest_version.preview_rgb_url} alt={dataset.name} className="size-full object-cover transition duration-300 group-hover:scale-[1.02]" />
+                    <img src={dataset.latest_version.preview_rgb_url} alt={dataset.name} className="size-full object-cover" />
                   ) : (
                     <div className="flex size-full items-center justify-center text-foreground-icon-secondary"><RiDatabase2Line className="size-8" /></div>
                   )}
@@ -166,7 +166,7 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
         <Input label="数据集名称" placeholder="例如 WHU-Hi-HanChuan" value={name} onChange={setName} />
         <button
           type="button"
-          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-secondary bg-background-primary-default px-6 py-10 text-center outline-none hover:bg-background-primary-hover"
+          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-secondary bg-background-primary-default px-6 py-10 text-center outline-none transition hover:bg-background-secondary-hover"
           onClick={() => inputRef.current?.click()}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { event.preventDefault(); setFiles(Array.from(event.dataTransfer.files)); }}
