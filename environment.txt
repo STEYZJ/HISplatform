@@ -125,24 +125,34 @@ Node.js:         v22.20.0
 npm:             10.9.3
 
 前端直接依赖（package-lock.json 实际解析版本）:
-  react                         18.3.1
-  react-dom                     18.3.1
-  react-router-dom              6.30.6
+  react                         19.3.1
+  react-dom                     19.3.1
+  react-router-dom              7.18.7
+  react-aria-components         1.23.0
   @tanstack/react-query         5.108.4
-  recharts                      2.15.4
-  lucide-react                  0.468.0
-  sonner                        1.7.4
+  @tanstack/react-table         8.21.3
+  @remixicon/react              4.9.0
+  recharts                      3.11.3
+  tailwindcss                   4.3.5
+  @tailwindcss/vite             4.3.5
+  tailwind-merge                3.7.3
   clsx                          2.1.1
+  motion                        12.43.0
 
 前端开发依赖（实际解析版本）:
-  vite                          5.4.21
-  typescript                    5.9.3
-  tailwindcss                   3.4.19
-  postcss                       8.5.34
-  autoprefixer                  10.7.1
-  @vitejs/plugin-react          4.7.0
-  @types/react                  18.3.32
-  @types/react-dom              18.3.7
+  vite                          8.4.1
+  typescript                    7.0.2
+  @vitejs/plugin-react          6.3.1
+  @types/react                  19.3.3
+  @types/react-dom              19.3.0
+  playwright                    1.65.2
+  oxlint                        1.96.0
+
+UI 方案:
+  - BoardUI 免费组件（源码位于 frontend/components，通过 @/ 别名引用），
+    基础为 React Aria Components；设计 token 位于 frontend/styles/globals.css。
+  - 页面在 frontend/pages，布局在 frontend/src/layout，图表在 frontend/src/components。
+  - 不再使用旧版自定义深色界面；旧前端源码仅保留在本地 var/archive/frontend-legacy（gitignore）。
 
 说明:
   - package.json 使用 ^ 版本范围；上表是当前 package-lock.json 解析出的版本。
@@ -213,13 +223,14 @@ License:        GNU AGPLv3
    services/adapters.py 和 services/runner_external.py 已支持 JSON/文本/stdout 解析、
    checkpoint bundle、docker 运行时和 sandbox。
 
-6) 前端测试
+7) 前端测试
    Playwright 1.65.2（devDependency），Chromium headless 已下载；
    `cd frontend && npm run ui-smoke` 会检查页面加载、console/page errors、
-   横向溢出和截图，输出到 var/ui-smoke/。
+   横向溢出、移动端导航和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
-   tests/ 当前为空；pytest 已安装并配置，但不会收集到测试用例。
+   tests/ 有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、
+   Docker 命令构造和模型包导入。
 
 7) 外部模型环境
    当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），

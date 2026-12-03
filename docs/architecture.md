@@ -21,7 +21,7 @@ HISplatform 是一个面向高光谱图像（HSI）分类实验的本地实验�
 
 ```mermaid
 flowchart LR
-    U[浏览器] --> FE[React SPA<br/>frontend/src]
+    U[浏览器] --> FE[React SPA<br/>frontend]
     FE -->|/api JSON| API[FastAPI<br/>backend/hsi_platform]
     API --> DB[(SQLite<br/>var/hsi.db)]
     API -->|S3 API| OBJ[(MinIO<br/>bucket: hsi-platform)]
@@ -48,10 +48,12 @@ flowchart LR
 
 ### 3.1 前端
 
-- 位置：`frontend/src`，React 18 + Vite 5 + TypeScript + Tailwind CSS。
-- 开发模式：Vite 默认端口 5173，`frontend/vite.config.ts` 将 `/api` 代理到 `http://127.0.0.1:8010`。
+- 位置：`frontend`，React 19 + Vite 8 + TypeScript 7 + Tailwind CSS 4；组件使用 BoardUI 免费组件（源码位于 `frontend/components`，基于 React Aria Components），设计 token 在 `frontend/styles/globals.css`。
+- 页面：`frontend/pages`；布局与页面框架：`frontend/src/layout/AppFrame.tsx`；图表和运行表格：`frontend/src/components`。
+- 开发模式：Vite 端口 5174，`frontend/vite.config.ts` 将 `/api` 代理到 `http://127.0.0.1:8010`。
 - 生产模式：`npm run build` 输出 `frontend/dist`；FastAPI 在 `main.py` 中挂载 `/assets`，其余非 `/api` 路径回退到 `index.html`，由同一个 8010 端口提供页面和 API。
-- 数据请求：`frontend/src/api/client.ts` 封装 REST 请求；运行中的 run 通过 `/api/runs/{id}/events` 的 Server-Sent Events 接收状态和日志增量。
+- 数据请求：`frontend/lib/api.ts` 封装 REST 请求；运行中的 run 通过 `/api/runs/{id}/events` 的 Server-Sent Events 接收状态和日志增量。
+- 验收：`frontend/scripts/ui-smoke.mjs` 使用 Playwright 检查页面、详情页、弹窗、移动端导航、console/page/request 错误和横向溢出。
 
 ### 3.2 FastAPI 应用
 
@@ -455,7 +457,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 - 默认 API 绑定 `127.0.0.1:8010`（由 `.env` 指定；代码默认 8000）。这是本地实验平台，没有认证/授权层，不应直接暴露到公网。
 - `scripts/start.sh` 会启动 MinIO、按需构建前端、启动 uvicorn 并等待 `/api/health`。
 - `scripts/stop.sh` 停止 API 和 MinIO。
-- `scripts/dev.sh` 用于开发：启动 Vite 5173 和 uvicorn 8010；Vite 代理同样指向 8010。
+- `scripts/dev.sh` 用于开发：启动 Vite 5174 和 uvicorn 8010；Vite 代理同样指向 8010。
 - `scripts/setup_env.sh` 通过克隆本机已有的 `HIS_test` conda 环境创建 `hsi-platform`；没有该环境时需要手动创建并安装依赖。
 - 外部模型使用各自的 Python 环境；平台只负责拼命令和收集结果，不把外部仓库依赖安装进 `hsi-platform`。
 

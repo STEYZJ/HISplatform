@@ -2,7 +2,7 @@
 
 English | [中文](README.zh-CN.md) | [Architecture (Chinese)](docs/architecture.md)
 
-HISplatform is a local-first experiment platform for hyperspectral image (HSI) classification. It connects dataset ingestion, train/validation/test splitting, model training, metric/artifact tracking, and experiment comparison in one workspace. The backend is FastAPI + SQLite + MinIO; the frontend is React + Vite + Tailwind CSS.
+HISplatform is a local-first experiment platform for hyperspectral image (HSI) classification. It connects dataset ingestion, train/validation/test splitting, model training, metric/artifact tracking, and experiment comparison in one workspace. The backend is FastAPI + SQLite + MinIO; the frontend is React 19 + Vite 8 + Tailwind CSS 4, built with BoardUI free components (React Aria Components).
 
 Version `0.1.0` targets single-machine experiments. The API binds to localhost by default, and training runs execute as subprocesses managed by the platform scheduler. There is no user authentication, authorization, or multi-node scheduling.
 
@@ -42,13 +42,13 @@ In progress / not finished:
 - **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint; assets can be renamed without overwriting older models.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
-- **Consistent UI system**: fixed sidebar, centered content column, unified cards/tables/forms, clear hierarchy and semantic color usage.
+- **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
 
 ## Architecture
 
 ```text
 Browser
-  │  React SPA (frontend/src, Vite/Tailwind)
+  │  React SPA (frontend, React 19/Vite 8/Tailwind 4/BoardUI)
   ▼
 FastAPI (backend/hsi_platform)
   ├─ SQLite (var/hsi.db): metadata, parameters, metrics, indexes
@@ -59,7 +59,7 @@ FastAPI (backend/hsi_platform)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 31-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
+See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 32-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
 
 ## Directory layout
 
@@ -77,7 +77,13 @@ HISplatform/
 │   ├── api/                    # system/datasets/models/runs/groups/comparisons/files
 │   ├── services/               # object store, ingest, splits, queue, adapters, records, comparison
 │   └── training/               # native models, pipeline, trainer, inference, metrics
-├── frontend/src/               # api client, components, pages
+├── frontend/
+│   ├── components/             # BoardUI free components (source-owned)
+│   ├── pages/                  # Dashboard/Datasets/Models/Runs/NewRun/Compare/...
+│   ├── lib/                    # REST + SSE client and formatters
+│   ├── src/                    # AppFrame layout, charts, runs table, UI helpers
+│   ├── scripts/ui-smoke.mjs    # Playwright UI verification
+│   └── styles/globals.css      # BoardUI design tokens
 ├── adapters/                   # external model YAML adapters (batch added, still being verified)
 ├── scripts/                    # env, MinIO, start/stop, ingest
 ├── tests/                      # pytest automated tests
@@ -208,7 +214,7 @@ bash scripts/stop.sh
 bash scripts/dev.sh
 ```
 
-It starts MinIO, Vite on 5173, and uvicorn with `--reload` on 8010. If you change `HISPLATFORM_API_PORT`, update the Vite proxy as well.
+It starts MinIO, Vite on 5174, and uvicorn with `--reload` on 8010. If you change `HISPLATFORM_API_PORT`, update the Vite proxy as well.
 
 ### Manual backend start
 
@@ -431,7 +437,8 @@ There are ten committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).
-- Frontend TypeScript build: `cd frontend && npm run typecheck` and `npm run build`.
+- Frontend build: `cd frontend && npm run build` (`tsc -b` + Vite).
+- Playwright UI smoke: `cd frontend && npm run ui-smoke`, checking all pages, model/dataset details, comparison results, import modal, mobile navigation, and horizontal overflow; screenshots and the report go to `var/ui-smoke/`.
 - DB/ORM consistency check: the current `var/hsi.db` has 32 business tables matching `Base.metadata` in `models.py`.
 
 Useful commands:
@@ -440,8 +447,8 @@ Useful commands:
 python -m compileall -q backend/hsi_platform
 
 cd frontend
-npm run typecheck
 npm run build
+npm run ui-smoke   # requires the API on 8010
 
 curl -fsS http://127.0.0.1:8010/api/health
 ```
@@ -450,7 +457,7 @@ Recommended next steps:
 
 - pytest integration tests with a temporary SQLite DB and local object store (ingest, split fingerprints, run lifecycle, metric serialization).
 - Adapter command building, log parsing, result mapping, and a fake external adapter end-to-end test.
-- Frontend TypeScript production build and Playwright UI smoke (`npm run ui-smoke`).
+- Frontend production build and Playwright UI smoke (`npm run ui-smoke`), both now wired and passing.
 - Migration tests after introducing Alembic are still future work.
 
 ## Troubleshooting
@@ -485,7 +492,7 @@ Recommended next steps:
 
 ## Related documents
 
-- [Architecture (Chinese)](docs/architecture.md): components, data flows, 31-table 3NF schema, object-storage layout, known limitations.
+- [Architecture (Chinese)](docs/architecture.md): components, data flows, 32-table 3NF schema, object-storage layout, known limitations.
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

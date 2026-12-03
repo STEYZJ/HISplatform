@@ -1,0 +1,150 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { RiArrowLeftLine, RiDownload2Line, RiRefreshLine, RiStopCircleLine, RiMagicLine } from "@remixicon/react";
+import { api, subscribeRunEvents, toast } from "@/lib/api";
+import { AppFrame } from "@/src/layout/AppFrame";
+import { Button } from "@/components/base/buttons/button";
+import { Chip } from "@/components/base/badges/chip";
+import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
+import { EmptyState, KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { formatDate, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
+
+const PHASES = ["train", "val", "test"];
+
+export default function RunDetailPage() {
+  const { id } = useParams();
+  const runId = Number(id);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
+  const [logs, setLogs] = useState("");
+  const { data: run } = useQuery({
+    queryKey: ["run", runId],
+    queryFn: () => api.run(runId),
+    refetchInterval: (q) => (q.state.data && ["running", "starting", "queued"].includes(q.state.data.status) ? 4000 : false),
+  });
+  const active = run ? ["queued", "starting", "running", "cancelling"].includes(run.status) : false;
+
+  useEffect(() => {
+    if (!run) return;
+    if (active) {
+      setLogs("");
+      const unsubscribe = subscribeRunEvents(run.id, {
+        onLog: (line) => setLogs((prev) => `${prev}${line}\n`),
+        onStatus: () => queryClient.invalidateQueries({ queryKey: ["run", run.id] }),
+        onDone: () => api.runLogs(run.id, 100000).then((payload) => setLogs(payload.text)).catch(() => undefined),
+      });
+      return unsubscribe;
+    }
+    api.runLogs(run.id, 100000).then((payload) => setLogs(payload.text)).catch(() => setLogs(""));
+  }, [run?.id, active, queryClient]);
+
+  const chartSeries = useMemo(() => {
+    if (!run?.metrics_series) return [];
+    const labels: Record<string, string> = { train: "训练", val: "验证", test: "测试" };
+    return PHASES.filter((phase) => run.metrics_series[phase]?.length).map((phase) => ({ id: phase, label: labels[phase] || phase, points: run.metrics_series[phase] }));
+  }, [run]);
+  const perClass = (run?.metrics?.per_class_accuracy || {}) as Record<string, number>;
+  const classes = (run?.dataset?.class_names || []) as string[];
+  const map = run?.artifacts.find((item) => item.kind === "classification_map");
+  const checkpoints = run?.checkpoints || [];
+
+  if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
+
+  return (
+    <AppFrame
+      title={run.name}
+      eyebrow={`实验 #${run.id}`}
+      actions={
+        <>
+          <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/runs")}>返回</Button>
+          {active ? (
+            <Button variant="danger" leadingIcon={RiStopCircleLine} onClick={async () => { await api.cancelRun(run.id); toast("已请求取消"); queryClient.invalidateQueries({ queryKey: ["run", run.id] }); }}>取消</Button>
+          ) : (
+            <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
+          )}
+          {run.status === "completed" && run.model?.source_type === "native" && checkpoints.length > 0 && (
+            <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
+          )}
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {[
+          ["OA", run.metrics?.oa, "%"],
+          ["AA", run.metrics?.aa, "%"],
+          ["Kappa", run.metrics?.kappa, "%"],
+          ["最佳轮次", run.best_epoch, ""],
+          ["耗时", formatDuration(run.duration_sec), ""],
+        ].map(([label, value, unit]) => (
+          <Surface key={String(label)} className="p-4">
+            <div className="text-caption-1-medium uppercase text-text-tertiary">{label}</div>
+            <div className="mt-1 font-mono text-title-2-medium tabular-nums text-text-primary">
+              {label === "OA" || label === "AA" || label === "Kappa" ? formatMetric(value) : value}
+              <span className="ms-1 text-body-regular text-text-tertiary">{unit}</span>
+            </div>
+          </Surface>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Surface>
+          <SectionHeader title="训练曲线" subtitle="逐 epoch 指标" actions={
+            <div className="flex gap-1">
+              {(["oa", "aa", "kappa", "loss"] as const).map((item) => (
+                <Button key={item} size="small" variant={metric === item ? "primary" : "secondary"} onClick={() => setMetric(item)}>{item.toUpperCase()}</Button>
+              ))}
+            </div>
+          } />
+          <div className="mt-4"><MetricChart series={chartSeries} metric={metric} height={300} /></div>
+        </Surface>
+        <Surface>
+          <SectionHeader title="运行信息" />
+          <div className="mt-2">
+            <KeyValue label="模型" value={run.model?.name || "—"} />
+            <KeyValue label="数据集" value={`${run.dataset?.name || "—"} v${run.dataset?.version || "?"}`} />
+            <KeyValue label="数据划分" value={run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—"} />
+            <KeyValue label="划分指纹" value={<span className="font-mono">{shortFingerprint(run.split_fingerprint)}</span>} />
+            <KeyValue label="种子" value={run.seed} />
+            <KeyValue label="设备" value={run.device} />
+            <KeyValue label="创建" value={formatDate(run.created_at)} />
+            <KeyValue label="状态" value={<StatusChip status={run.status} />} />
+          </div>
+        </Surface>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Surface><SectionHeader title="逐类精度" /><div className="mt-3"><PerClassBars classes={classes} values={perClass} height={Math.max(320, classes.length * 30)} /></div></Surface>
+        <Surface><SectionHeader title="混淆矩阵" /><div className="mt-3">{run.metrics?.confusion_matrix?.length ? <ConfusionMatrix matrix={run.metrics.confusion_matrix} classNames={classes} /> : <EmptyState title="暂无混淆矩阵" />}</div></Surface>
+        <Surface>
+          <SectionHeader title="分类图" actions={map ? <a className="inline-flex items-center gap-1 text-caption-1-medium text-accent-400" href={map.download_url}><RiDownload2Line className="size-4" />下载</a> : null} />
+          <div className="mt-3">
+            {map ? <img src={map.url} alt="分类图" className="max-h-[420px] w-full rounded-xl object-contain" /> : <EmptyState title="暂无分类图" />}
+          </div>
+        </Surface>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Surface>
+          <SectionHeader title="权重文件" subtitle={`${checkpoints.length} 个`} />
+          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+            {checkpoints.map((checkpoint) => (
+              <div key={checkpoint.id} className="flex items-center gap-3 py-2.5">
+                <span className="font-mono text-body-medium text-text-primary">epoch {checkpoint.epoch}</span>
+                {checkpoint.is_best && <Chip color="lime" variant="caption">best</Chip>}
+                <span className="ms-auto font-mono text-caption-1-medium text-text-tertiary">OA {formatMetric(checkpoint.metrics?.oa)}</span>
+                <a href={checkpoint.download_url} className="text-foreground-icon-secondary hover:text-text-primary"><RiDownload2Line className="size-4" /></a>
+              </div>
+            ))}
+            {!checkpoints.length && <EmptyState title="没有 checkpoint" description="该模型没有保存权重。" />}
+          </div>
+        </Surface>
+        <Surface>
+          <SectionHeader title="运行日志" subtitle={active ? "实时流" : "历史日志"} />
+          <pre className="mt-3 h-[320px] overflow-auto rounded-xl bg-background-full p-3 font-mono text-caption-2-regular leading-5 text-text-secondary">{logs || "暂无日志"}</pre>
+        </Surface>
+      </div>
+    </AppFrame>
+  );
+}

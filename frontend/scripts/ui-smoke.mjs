@@ -10,7 +10,17 @@ mkdirSync(outDir, { recursive: true });
 
 const base = process.env.HISPLATFORM_URL || "http://127.0.0.1:8010";
 const browser = await chromium.launch({ headless: true });
-const report = { base, pages: [], consoleErrors: [], pageErrors: [], failedRequests: [], layout: {} };
+const report = {
+  base,
+  pages: [],
+  consoleErrors: [],
+  pageErrors: [],
+  failedRequests: [],
+  layout: {},
+  leakedEnglish: [],
+};
+
+const VISIBLE_ENGLISH = ["Quick Search", "Support", "Settings", "Model Zoo", "Experiments", "Overview", "Compare"];
 
 async function openPage(path, screenshotName, viewport = { width: 1440, height: 1000 }) {
   const context = await browser.newContext({ viewport });
@@ -24,6 +34,10 @@ async function openPage(path, screenshotName, viewport = { width: 1440, height: 
   await page.waitForTimeout(1200);
   const title = await page.title();
   const h1 = await page.locator("h1").first().textContent().catch(() => null);
+  const bodyText = await page.locator("body").innerText().catch(() => "");
+  for (const word of VISIBLE_ENGLISH) {
+    if (bodyText.includes(word)) report.leakedEnglish.push(`${path}: ${word}`);
+  }
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
@@ -44,6 +58,46 @@ for (const [path, name] of [
   ["/runs/new", "new-run"],
 ]) {
   const { context } = await openPage(path, name);
+  await context.close();
+}
+
+// Model detail (first model card)
+{
+  const { page, context } = await openPage("/models", "models-before-detail");
+  const firstModel = page.locator('a[href^="/models/"]').first();
+  if (await firstModel.count()) {
+    await firstModel.click();
+    await page.waitForTimeout(900);
+    const heading = await page.locator("h1").first().textContent().catch(() => "");
+    await page.screenshot({ path: join(outDir, "model-detail.png"), fullPage: true });
+    report.pages.push({ path: "/models/:id", h1: heading?.trim() });
+  }
+  await context.close();
+}
+
+// Comparison result (when at least two completed runs exist)
+{
+  const payload = await fetch(`${base}/api/runs?status=completed&limit=20`).then((response) => response.json()).catch(() => ({ items: [] }));
+  const ids = (payload.items || []).slice(0, 2).map((item) => item.id);
+  if (ids.length >= 2) {
+    const { context } = await openPage(`/compare?runs=${ids.join(",")}`, "compare-results");
+    report.pages.push({ path: "/compare?runs=…", runIds: ids });
+    await context.close();
+  }
+}
+
+// Run detail (only when at least one run exists)
+{
+  const { page, context } = await openPage("/runs", "runs-with-data");
+  const firstRun = page.locator('a[href^="/runs/"]').first();
+  if (await firstRun.count()) {
+    await firstRun.click();
+    await page.waitForTimeout(1500);
+    const heading = await page.locator("h1").first().textContent().catch(() => "");
+    const mapImages = await page.locator("img").count();
+    await page.screenshot({ path: join(outDir, "run-detail.png"), fullPage: true });
+    report.pages.push({ path: "/runs/:id", h1: heading?.trim(), images: mapImages });
+  }
   await context.close();
 }
 
@@ -71,7 +125,7 @@ for (const [path, name] of [
   const modalVisible = await page.getByText("导入模型包").first().isVisible();
   await page.screenshot({ path: join(outDir, "model-import-modal.png"), fullPage: false });
   report.pages.push({ path: "/models#import", modalVisible });
-  await page.getByRole("button", { name: "取消" }).click();
+  await page.keyboard.press("Escape");
   await context.close();
 }
 
@@ -93,6 +147,10 @@ for (const [path, name] of [
 // Centering of the content shell
 {
   const { page, context } = await openPage("/", "dashboard-centering");
+  report.layout.fontsLoaded = await page.evaluate(() => ({
+    inter: document.fonts.check('16px Inter'),
+    jetbrainsMono: document.fonts.check('16px "JetBrains Mono"'),
+  }));
   report.layout.centering = await page.evaluate(() => {
     const main = document.querySelector("main");
     if (!main) return null;

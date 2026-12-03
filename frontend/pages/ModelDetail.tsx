@@ -1,0 +1,87 @@
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "react-router-dom";
+import { RiArrowLeftLine, RiAddLine } from "@remixicon/react";
+import { api } from "@/lib/api";
+import { AppFrame } from "@/src/layout/AppFrame";
+import { Button } from "@/components/base/buttons/button";
+import { Chip } from "@/components/base/badges/chip";
+import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { formatDate } from "@/lib/format";
+
+const CAPABILITY_VALUES: Record<string, Record<string, string>> = {
+  input_type: { spectra: "光谱向量", patch: "切片", patch3d: "三维切片" },
+  backend: { torch: "PyTorch", sklearn: "scikit-learn", tensorflow: "TensorFlow" },
+};
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  per_epoch_metrics: "逐 epoch 指标",
+  classification_map: "分类图",
+  checkpoints: "权重文件",
+  inference: "推理",
+  sklearn: "sklearn",
+  input_type: "输入",
+  requires_patch: "需要切片",
+  backend: "后端",
+};
+
+export default function ModelDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { data: model } = useQuery({ queryKey: ["model", Number(id)], queryFn: () => api.model(Number(id)) });
+  if (!model) return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><div className="py-16 text-center text-text-tertiary">加载模型…</div></Surface></AppFrame>;
+  return (
+    <AppFrame
+      title={model.name}
+      eyebrow="模型详情"
+      actions={<><Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/models")}>返回</Button><Button leadingIcon={RiAddLine} onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button></>}
+    >
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Surface>
+          <SectionHeader title="可调参数" subtitle={`${model.param_schema.length} 个`} />
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left">
+              <thead className="text-caption-1-medium text-text-tertiary"><tr><th className="py-2">参数</th><th>类型</th><th>默认值</th><th>范围 / 选项</th></tr></thead>
+              <tbody className="divide-y divide-border-secondary text-body-regular">
+                {model.param_schema.map((param) => (
+                  <tr key={param.key}>
+                    <td className="py-2"><div className="text-text-primary">{param.label}</div><div className="font-mono text-caption-2-regular text-text-tertiary">{param.key}{param.cli ? ` · ${param.cli}` : ""}</div></td>
+                    <td className="font-mono text-caption-1-medium text-text-secondary">{param.type}</td>
+                    <td className="font-mono text-caption-1-medium text-accent-400">{String(param.default ?? "—")}</td>
+                    <td className="text-caption-1-medium text-text-tertiary">{param.choices?.join(" / ") || [param.min, param.max].filter((v) => v != null).join(" – ") || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Surface>
+        <Surface>
+          <SectionHeader title="模型信息" actions={<StatusChip status={model.status} />} />
+          <div className="mt-2">
+            <KeyValue label="来源" value={model.source_type === "native" ? "平台原生" : "外部适配器"} />
+            <KeyValue label="支持数据集" value={model.supported_datasets.includes("*") ? "全部" : model.supported_datasets.join(", ")} />
+            <KeyValue label="实验次数" value={model.run_count ?? 0} />
+            <KeyValue label="Python" value={model.python_path || "hsi-platform"} />
+            <KeyValue label="入口" value={model.entry || "native"} />
+            <KeyValue label="更新时间" value={formatDate(model.updated_at)} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {Object.entries(model.capabilities || {}).flatMap(([key, value]) => {
+              const label = CAPABILITY_LABELS[key] || key;
+              if (typeof value === "boolean") {
+                return value ? [<Chip key={key} variant="caption" color="lime">{label}</Chip>] : [];
+              }
+              const text = CAPABILITY_VALUES[key]?.[String(value)] || String(value);
+              return [<Chip key={key} variant="caption" color="neutral">{label} {text}</Chip>];
+            })}
+          </div>
+        </Surface>
+      </div>
+      <Surface>
+        <SectionHeader title="最近实验" />
+        {model.last_run ? (
+          <Button variant="secondary" className="mt-3" onClick={() => navigate(`/runs/${model.last_run!.id}`)}>{model.last_run.name}</Button>
+        ) : <div className="mt-3 text-body-regular text-text-tertiary">还没有实验。</div>}
+      </Surface>
+    </AppFrame>
+  );
+}

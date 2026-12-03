@@ -2,7 +2,7 @@
 
 中文 | [English](README.md) | [架构设计](docs/architecture.md)
 
-HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台。它把数据集入库、训练/验证/测试划分、模型训练、指标与产物记录、实验对比放在同一个工作区里，后端使用 FastAPI + SQLite + MinIO，前端使用 React + Vite + Tailwind CSS。
+HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台。它把数据集入库、训练/验证/测试划分、模型训练、指标与产物记录、实验对比放在同一个工作区里，后端使用 FastAPI + SQLite + MinIO，前端使用 React 19 + Vite 8 + Tailwind CSS 4，界面组件来自 BoardUI 免费组件库（基于 React Aria Components）。
 
 当前版本为 `0.1.0`，面向单机实验：API 默认只监听本机，训练任务由平台调度器以子进程方式执行。平台不包含用户登录、权限和多节点调度。
 
@@ -35,7 +35,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **checkpoint 与分类图**：保存 best/last checkpoint；训练后生成全场景分类图；原生 PyTorch 模型可从 checkpoint 发起推理 run（SVM 的 joblib 推理尚未接入）。
 - **实验管理**：单 run 或多 seed 实验组；stage、tags、notes；排队、GPU 选择、取消、重试、删除。
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
-- **统一视觉系统**：固定侧栏 + 居中内容区、统一卡片/表格/表单间距、清晰的主次层级、数字右对齐和一致的语义色。
+- **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO 保存数据集、split、checkpoint、分类图、日志等大文件；MinIO 不可用时自动回退本地对象目录。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；新训练不会覆盖旧资产。
@@ -66,7 +66,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 ```text
 浏览器
-  │  React SPA（frontend/src，Vite/Tailwind）
+  │  React SPA（frontend，React 19/Vite 8/Tailwind 4/BoardUI）
   ▼
 FastAPI（backend/hsi_platform）
   ├─ SQLite（var/hsi.db）：元数据、参数、指标、索引
@@ -97,12 +97,15 @@ HISplatform/
 │   ├── services/               # 对象存储、入库、split、调度、适配器、记录、对比
 │   └── training/               # 原生模型、pipeline、trainer、inference、metrics
 ├── frontend/
+│   ├── components/             # BoardUI 免费组件（源码自有，@/ 别名引用）
+│   ├── pages/                  # Dashboard/Datasets/Models/Runs/NewRun/Compare/...
+│   ├── lib/                    # REST + SSE 客户端与格式化工具
 │   ├── src/
-│   │   ├── api/client.ts       # REST + SSE 客户端
-│   │   ├── components/         # Layout、ParamForm、SplitForm、图表、上传、日志等
-│   │   └── pages/              # Dashboard/Datasets/Models/Runs/NewRun/...
-│   ├── package.json
-│   └── vite.config.ts          # 开发代理 /api -> 127.0.0.1:8010
+│   │   ├── layout/AppFrame.tsx # 侧栏 + 面包屑 + 页面头部 + 内容居中
+│   │   └── components/         # 图表、运行表格、通用 Surface/StatusChip 等
+│   ├── scripts/ui-smoke.mjs    # Playwright 页面验收
+│   ├── styles/globals.css      # BoardUI 设计 token
+│   └── vite.config.ts          # 开发端口 5174，代理 /api -> 127.0.0.1:8010
 ├── adapters/                   # 外部模型 YAML 适配器（已有一批，仍在验证）
 ├── scripts/                    # 环境、MinIO、启动/停止、数据入库
 ├── tests/                      # pytest 自动化测试
@@ -246,7 +249,7 @@ bash scripts/stop.sh
 bash scripts/dev.sh
 ```
 
-开发模式启动 MinIO、Vite（5173）和带 `--reload` 的 API。开发模式 API 与 Vite 代理均使用 8010；如果修改 `.env` 端口，请同步修改 `frontend/vite.config.ts`。
+开发模式启动 MinIO、Vite（5174）和带 `--reload` 的 API。开发模式 API 与 Vite 代理均使用 8010；如果修改 `.env` 端口，请同步修改 `frontend/vite.config.ts`。
 
 ### 手动启动后端
 
@@ -533,7 +536,8 @@ doctor:
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
-- 前端 TypeScript 构建：`cd frontend && npm run typecheck`、`npm run build`。
+- 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
+- Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
 - 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 32 张业务表，与 `models.py` 的 `Base.metadata` 一致。
 
 常用检查命令：
@@ -542,10 +546,10 @@ doctor:
 # 后端语法/导入检查
 python -m compileall -q backend/hsi_platform
 
-# 前端类型检查与构建
+# 前端构建与 UI 验收
 cd frontend
-npm run typecheck
 npm run build
+npm run ui-smoke   # 需要 API 已在 8010 运行
 
 # API 健康检查（服务启动后）
 curl -fsS http://127.0.0.1:8010/api/health
@@ -574,7 +578,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 | SQLite `database is locked` | 避免多个 API/训练进程同时写；保持 WAL 和 busy timeout；必要时停止后重启 API；不要手改数据库 |
 | 取消后状态不变 | 调度器先 SIGTERM，8 秒后 SIGKILL；等待一个轮询周期；检查 pid 是否还存在 |
 | 外部模型无法运行 | 检查 `adapters/` 下是否存在对应 YAML；确认 `source_path`/`entry`/`python_env`（或 `python`）正确；先运行模型详情页的 doctor；查看 run 的 `command.json` 和日志；当前主库已有完成和失败的外部 run，说明适配仍在逐个调试 |
-| 前端修改后页面没变 | `start.sh` 只在 dist 不存在时构建；手动 `cd frontend && npm run build` 后重启/刷新 |
+| 前端修改后页面没变 | `start.sh` 会在源码比 dist 新时自动构建；也可手动 `cd frontend && npm run build` 后刷新 |
 | `pip freeze` 出现 git 警告 | 仓库尚无初始 commit 时，editable 安装的 VCS 定位会告警；不影响运行。提交初始 commit 后可消除 |
 | numpy 版本显示不一致 | 当前环境同时存在 `numpy-1.26.4.dist-info` 和 `numpy-2.2.6.dist-info`，运行时为 2.2.6，`pip list/freeze` 可能显示 1.26.4；见 `environment.txt` |
 
@@ -595,4 +599,5 @@ curl -fsS http://127.0.0.1:8010/api/health
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)
 - [工作日志 003：数据库 3NF 重构](日志/003-数据库3NF重构.md)
+- [工作日志 013：BoardUI 前端重构与部署](日志/013-BoardUI前端重构与部署.md)
 - [English README](README.md)

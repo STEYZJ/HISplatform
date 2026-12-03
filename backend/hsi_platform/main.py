@@ -83,6 +83,16 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
     assets = dist / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+    fonts = dist / "fonts"
+    if fonts.is_dir():
+        app.mount("/fonts", StaticFiles(directory=str(fonts)), name="fonts")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon():
+        path = dist / "favicon.svg"
+        if path.is_file():
+            return FileResponse(path)
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
 
     @app.get("/", include_in_schema=False)
     def index():

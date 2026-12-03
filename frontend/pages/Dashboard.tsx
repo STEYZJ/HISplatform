@@ -1,0 +1,186 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import {
+  RiAddLine,
+  RiContrastLine,
+  RiDatabase2Line,
+  RiFlaskLine,
+  RiRefreshLine,
+  RiServerLine,
+  RiStackLine,
+} from "@remixicon/react";
+import { api, toast } from "@/lib/api";
+import { AppFrame } from "@/src/layout/AppFrame";
+import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
+import { Button } from "@/components/base/buttons/button";
+import { ProgressBar } from "@/components/base/progress/progress";
+import { RunsTable } from "@/src/components/RunsTable";
+import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
+import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
+import { useState } from "react";
+
+export default function DashboardPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [ingesting, setIngesting] = useState(false);
+  const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, refetchInterval: 10000 });
+
+  const ingest = async () => {
+    if (!window.confirm("扫描源数据目录并入库全部数据集？已有数据集会跳过。")) return;
+    setIngesting(true);
+    try {
+      const result = await api.ingestDatasets();
+      const added = result.results.filter((item) => item.status === "ok").length;
+      toast(`数据集扫描完成：新增 ${added} 个`);
+      queryClient.invalidateQueries();
+    } catch (error) {
+      toast(`扫描失败：${(error as Error).message}`);
+    } finally {
+      setIngesting(false);
+    }
+  };
+
+  if (isLoading || !data) {
+    return (
+      <AppFrame title="仪表盘" eyebrow="概览">
+        <Surface><div className="py-16 text-center text-body-regular text-text-tertiary">正在读取平台状态…</div></Surface>
+      </AppFrame>
+    );
+  }
+
+  const stats: Stat[] = [
+    { icon: RiDatabase2Line, label: "数据集", value: String(data.counts.datasets), delta: `${data.counts.dataset_versions} 版本`, deltaColor: "neutral" },
+    { icon: RiStackLine, label: "模型", value: String(data.counts.models), delta: `${data.counts.model_assets} 资产`, deltaColor: "neutral" },
+    { icon: RiFlaskLine, label: "实验", value: String(data.counts.runs), delta: `${data.counts.completed} 完成`, deltaColor: data.counts.completed > 0 ? "lime" : "neutral" },
+    { icon: RiContrastLine, label: "运行中 / 排队", value: `${data.counts.running} / ${data.counts.queued}`, delta: "实时", deltaColor: "neutral" },
+  ];
+
+  return (
+    <AppFrame
+      title="仪表盘"
+      eyebrow="概览"
+      actions={
+        <>
+          <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={ingest} disabled={ingesting}>
+            {ingesting ? "扫描中…" : "扫描数据集"}
+          </Button>
+          <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>
+        </>
+      }
+    >
+      <StatCards stats={stats} variant="plain" />
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Surface className="min-w-0">
+          <SectionHeader
+            title="最近实验"
+            subtitle="最新训练、推理与运行状态"
+            actions={<Button variant="secondary" size="small" onClick={() => navigate("/runs")}>查看全部</Button>}
+          />
+          <div className="mt-4">
+            {data.recent_runs.length ? (
+              <RunsTable runs={data.recent_runs} compact />
+            ) : (
+              <EmptyState
+                icon={<RiFlaskLine className="size-6" />}
+                title="还没有实验"
+                description="创建第一个实验后，最新的结果会出现在这里。"
+                action={<Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>}
+              />
+            )}
+          </div>
+        </Surface>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          <Surface>
+            <SectionHeader title="GPU" subtitle={`${data.gpus.length} 张设备`} />
+            <div className="mt-4 flex flex-col gap-4">
+              {data.gpus.length ? data.gpus.map((gpu) => (
+                <div key={gpu.index} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 text-body-regular text-text-secondary">
+                    <span className="truncate">GPU {gpu.index} · {gpu.name}</span>
+                    <span className="shrink-0 font-mono text-caption-1-medium text-text-tertiary">{gpu.utilization}%</span>
+                  </div>
+                  <ProgressBar
+                    aria-label={`GPU ${gpu.index} 显存`}
+                    value={gpu.memory_used_mb}
+                    minValue={0}
+                    maxValue={gpu.memory_total_mb}
+                    showValueLabel={false}
+                  />
+                  <div className="flex justify-between font-mono text-caption-2-regular text-text-tertiary">
+                    <span>{Math.round(gpu.memory_used_mb / 1024)} / {Math.round(gpu.memory_total_mb / 1024)} GB</span>
+                    <span>{gpu.temperature_c}°C</span>
+                  </div>
+                </div>
+              )) : <div className="text-body-regular text-text-tertiary">未检测到 GPU</div>}
+            </div>
+          </Surface>
+
+          <Surface>
+            <SectionHeader title="存储" subtitle={data.storage.backend.backend} actions={<span className="inline-flex items-center gap-1.5 text-caption-1-medium text-status-lime-text"><span className="size-1.5 rounded-full bg-green-500" />就绪</span>} />
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-background-primary-default p-3">
+                <div className="text-caption-2-medium text-text-tertiary">对象</div>
+                <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{data.storage.object_count}</div>
+              </div>
+              <div className="rounded-xl bg-background-primary-default p-3">
+                <div className="text-caption-2-medium text-text-tertiary">体积</div>
+                <div className="mt-1 font-mono text-title-3-semibold text-text-primary">{formatBytes(data.storage.object_bytes)}</div>
+              </div>
+            </div>
+            <div className="mt-4">
+              <div className="mb-1.5 flex justify-between text-caption-1-medium text-text-tertiary">
+                <span>平台盘剩余</span>
+                <span className="font-mono">{formatBytes(data.storage.disk.free)}</span>
+              </div>
+              <ProgressBar
+                aria-label="平台磁盘使用"
+                value={data.storage.disk.used}
+                minValue={0}
+                maxValue={data.storage.disk.total}
+                showValueLabel={false}
+              />
+            </div>
+          </Surface>
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Surface>
+          <SectionHeader title="最佳结果" subtitle="按最终 / 最佳 OA 排序" />
+          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+            {data.best_runs.length ? data.best_runs.map((run, index) => (
+              <button
+                key={run.id}
+                className="flex w-full items-center gap-3 py-3 text-left outline-none hover:bg-background-primary-hover"
+                onClick={() => navigate(`/runs/${run.id}`)}
+              >
+                <span className="w-5 text-center font-mono text-caption-1-medium text-text-tertiary">{index + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body-medium text-text-primary">{run.name}</span>
+                  <span className="block text-caption-2-regular text-text-tertiary">{run.model?.name} · {run.dataset?.slug} · seed {run.seed}</span>
+                </span>
+                <span className="font-mono text-title-3-semibold text-status-lime-text">{formatMetric(run.metrics?.oa)}</span>
+                <span className="text-caption-2-regular text-text-tertiary">{timeAgo(run.created_at)}</span>
+              </button>
+            )) : <EmptyState icon={<RiStackLine className="size-6" />} title="还没有完成的实验" description="完成实验后这里会展示最高 OA。" />}
+          </div>
+        </Surface>
+
+        <Surface>
+          <SectionHeader title="当前队列" subtitle="调度器按顺序执行" actions={<Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => queryClient.invalidateQueries({ queryKey: ["dashboard"] })}>刷新</Button>} />
+          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+            {data.running_runs.length ? data.running_runs.map((run) => (
+              <button key={run.id} className="flex w-full items-center gap-3 py-3 text-left" onClick={() => navigate(`/runs/${run.id}`)}>
+                <RiServerLine className="size-4 text-accent-400" />
+                <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{run.name}</span>
+                <span className="font-mono text-caption-1-medium text-text-tertiary">{run.device}</span>
+              </button>
+            )) : <EmptyState icon={<RiServerLine className="size-6" />} title="队列空闲" description="新建实验后会自动进入调度队列。" />}
+          </div>
+        </Surface>
+      </div>
+    </AppFrame>
+  );
+}

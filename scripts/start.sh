@@ -26,7 +26,8 @@ if [ -d frontend ]; then
   NEED_BUILD=0
   if [ ! -f frontend/dist/index.html ]; then
     NEED_BUILD=1
-  elif find frontend/src -type f -newer frontend/dist/index.html -print -quit | grep -q .; then
+  elif find frontend/src frontend/pages frontend/components frontend/lib frontend/styles frontend/App.tsx \
+    -type f -newer frontend/dist/index.html -print -quit | grep -q .; then
     NEED_BUILD=1
   fi
   if [ "$NEED_BUILD" = "1" ]; then
