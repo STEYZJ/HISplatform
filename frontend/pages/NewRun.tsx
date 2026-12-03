@@ -7,6 +7,7 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
+import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Switch } from "@/components/base/switch/switch";
 import { Chip } from "@/components/base/badges/chip";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
@@ -29,6 +30,7 @@ export default function NewRunPage() {
     return initialSplitId ? { ...base, mode: "existing", splitId: initialSplitId } : base;
   });
   const [modelId, setModelId] = useState<number | null>(Number(params.get("model_id")) || null);
+  const [family, setFamily] = useState("all");
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [seed, setSeed] = useState("42");
   const [repeats, setRepeats] = useState("1");
@@ -50,13 +52,31 @@ export default function NewRunPage() {
     }),
     [models, dataset],
   );
+  const familyOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    compatible.forEach((item) => counts.set(item.family, (counts.get(item.family) || 0) + 1));
+    const labels: Record<string, string> = { Classical: "经典机器学习" };
+    return [
+      { key: "all", label: "全部", count: compatible.length },
+      ...Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([key, count]) => ({ key, label: labels[key] || key, count })),
+    ];
+  }, [compatible]);
+  const visibleModels = useMemo(
+    () => (family === "all" ? compatible : compatible.filter((item) => item.family === family)),
+    [compatible, family],
+  );
 
   useEffect(() => {
     if (!datasetId && datasets?.length) setDatasetId(datasets[0].id);
   }, [datasets, datasetId]);
   useEffect(() => {
-    if (!modelId && compatible.length) setModelId(compatible[0].id);
-  }, [compatible, modelId]);
+    if (!visibleModels.length) return;
+    if (!modelId || !visibleModels.some((item) => item.id === modelId)) {
+      setModelId(visibleModels[0].id);
+    }
+  }, [visibleModels, modelId]);
   useEffect(() => {
     if (!model) return;
     const defaults: Record<string, unknown> = { ...(model.defaults || {}) };
@@ -130,7 +150,7 @@ export default function NewRunPage() {
       <Surface>
         <SectionHeader title="1 · 数据集与划分" subtitle="选择版本和划分" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Select label="数据集" selectedKey={String(datasetId || "")} onSelectionChange={(key) => { setDatasetId(Number(key)); setSplitSelection(emptySplitSelection()); }}>
+          <Select label="数据集" selectedKey={String(datasetId || "")} onSelectionChange={(key) => { setDatasetId(Number(key)); setSplitSelection(emptySplitSelection()); setFamily("all"); }}>
             {(datasets || []).map((item) => <SelectItem key={item.id} id={String(item.id)}>{item.name}</SelectItem>)}
           </Select>
           {availableVersion && (
@@ -157,9 +177,26 @@ export default function NewRunPage() {
       </Surface>
 
       <Surface>
-        <SectionHeader title="2 · 模型" subtitle={`${compatible.length} 个可用`} />
-        <div className="mt-4 grid max-h-[422px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-          {compatible.map((item) => (
+        <SectionHeader title="2 · 模型" subtitle={family === "all" ? `${compatible.length} 个可用` : `${visibleModels.length} / ${compatible.length} 个可用`} />
+        <div className="mt-4 overflow-x-auto pb-1">
+          <SegmentedControl
+            aria-label="模型类型筛选"
+            selectedKeys={new Set([family])}
+            onSelectionChange={(keys) => {
+              const next = [...keys][0];
+              if (next !== undefined) setFamily(String(next));
+            }}
+          >
+            {familyOptions.map((option) => (
+              <SegmentedControlItem key={option.key} id={option.key}>
+                {option.label}
+                <span className="ml-1 text-caption-2-regular text-text-tertiary">{option.count}</span>
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+        <div className="mt-3 grid max-h-[422px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleModels.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -171,6 +208,9 @@ export default function NewRunPage() {
             </button>
           ))}
         </div>
+        {!visibleModels.length && (
+          <p className="mt-3 text-body-regular text-text-tertiary">当前类型没有兼容该数据集的模型。</p>
+        )}
       </Surface>
 
       <Surface>

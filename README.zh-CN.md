@@ -320,7 +320,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
 | 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、阶段、状态筛选；参数使用可折叠表单，可添加多个参数条件（同时满足）；分页浏览全部记录 |
-| 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
+| 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型类型筛选（Mamba/Transformer/CNN/GCN/经典机器学习）、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
 | 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |

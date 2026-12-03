@@ -283,7 +283,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Models | `/models` | Group by family, search, sync registry, doctor |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
 | Runs | `/runs` | Model-first filters by dataset/date/stage/status; a collapsible form supports multiple parameter conditions (AND); paginated run/group lists |
-| New run | `/runs/new` | Dataset version, split, model, parameters, seed/repeats, device, stage/tags/notes |
+| New run | `/runs/new` | Dataset version, split, model-family filter (Mamba/Transformer/CNN/GCN/classical), model, parameters, seed/repeats, device, stage/tags/notes |
 | Run detail | `/runs/:id` | Metrics, resource cost (GPU memory/utilization, CPU/RAM peaks), curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |
 | Compare | `/compare`, `/compare/:id` | Compare runs/groups: metrics, curves, per-class heatmap, confusion matrices, maps, config diff; save/export |
