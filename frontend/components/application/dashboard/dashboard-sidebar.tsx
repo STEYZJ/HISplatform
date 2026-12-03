@@ -371,8 +371,11 @@ export function DashboardSidebar({
               <button
                 ref={searchTriggerRef}
                 type="button"
-                aria-label="Search"
-                onClick={activateSearch}
+                aria-label="搜索"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  activateSearch();
+                }}
                 className="flex size-5 shrink-0 cursor-pointer items-center justify-center text-foreground-icon-secondary"
               >
                 <RiSearchLine className="size-5" aria-hidden />
@@ -380,7 +383,7 @@ export function DashboardSidebar({
               <input
                 ref={searchInputRef}
                 type="search"
-                aria-label="Filter template navigation"
+                aria-label="搜索实验、模型和数据集"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -453,7 +456,7 @@ export function DashboardSidebar({
               <input
                 ref={searchInputRef}
                 type="search"
-                aria-label="Filter template navigation"
+                aria-label="搜索实验、模型和数据集"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -478,7 +481,10 @@ export function DashboardSidebar({
               type="button"
               aria-label="搜索"
               title={collapsed ? "搜索" : undefined}
-              onClick={activateSearch}
+              onClick={(event) => {
+                event.stopPropagation();
+                activateSearch();
+              }}
               className={cx(
                 "flex cursor-pointer items-center gap-2 p-2 hover:bg-background-tertiary-hover/55",
                 "transition-[width,border-radius,background-color] duration-300 ease-in-out",
