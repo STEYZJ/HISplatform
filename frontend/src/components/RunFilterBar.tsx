@@ -128,7 +128,7 @@ export function RunFilterBar({
         <Input
           aria-label="搜索实验"
           label="搜索"
-          placeholder="实验名称、模型或数据集"
+          placeholder="名称、模型、数据集、阶段、标签或备注"
           className="md:col-span-2"
           value={filters.q}
           onChange={(value) => update({ q: value })}

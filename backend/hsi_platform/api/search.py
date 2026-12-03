@@ -5,7 +5,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Dataset, DatasetVersion, ModelAsset, ModelRegistry, Run
+from ..models import Dataset, DatasetVersion, ModelAsset, ModelRegistry, Run, RunTag
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -17,6 +17,7 @@ def global_search(
     session: Session = Depends(get_db),
 ):
     pattern = f"%{q.strip()}%"
+    tag_runs = select(RunTag.run_id).where(RunTag.tag.ilike(pattern))
     runs = session.scalars(
         select(Run)
         .outerjoin(ModelRegistry, Run.model_id == ModelRegistry.id)
@@ -24,6 +25,9 @@ def global_search(
         .outerjoin(Dataset, DatasetVersion.dataset_id == Dataset.id)
         .where(or_(
             Run.name.ilike(pattern),
+            Run.stage.ilike(pattern),
+            Run.notes.ilike(pattern),
+            Run.id.in_(tag_runs),
             ModelRegistry.name.ilike(pattern),
             ModelRegistry.slug.ilike(pattern),
             Dataset.name.ilike(pattern),

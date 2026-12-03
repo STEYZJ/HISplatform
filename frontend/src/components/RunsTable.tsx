@@ -16,7 +16,7 @@ export function RunsTable({ runs, compact = false }: { runs: RunSummary[]; compa
         {!compact && <TableColumn className="text-right">AA</TableColumn>}
         {!compact && <TableColumn className="text-right">Kappa</TableColumn>}
         <TableColumn>种子</TableColumn>
-        {!compact && <TableColumn>阶段</TableColumn>}
+        {!compact && <TableColumn>阶段 / 标签 / 备注</TableColumn>}
         {!compact && <TableColumn className="text-right">耗时</TableColumn>}
         {!compact && <TableColumn className="text-right">创建</TableColumn>}
       </TableHeader>
@@ -44,7 +44,13 @@ export function RunsTable({ runs, compact = false }: { runs: RunSummary[]; compa
             {!compact && <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.aa)}</TableCell>}
             {!compact && <TableCell className="text-right font-mono text-body-regular tabular-nums text-text-secondary">{formatMetric(run.metrics?.kappa)}</TableCell>}
             <TableCell className="font-mono text-caption-1-medium text-text-secondary">{run.seed}</TableCell>
-            {!compact && <TableCell className="text-caption-1-medium text-text-tertiary">{run.stage || "—"}</TableCell>}
+            {!compact && (
+              <TableCell className="max-w-[240px]">
+                <div className="truncate text-caption-1-medium text-text-secondary" title={run.stage || "—"}>{run.stage || "—"}</div>
+                {run.tags.length > 0 && <div className="truncate text-caption-2-regular text-text-tertiary" title={run.tags.join("、")}>{run.tags.join(" · ")}</div>}
+                {run.notes && <div className="truncate text-caption-2-regular text-text-tertiary" title={run.notes}>{run.notes}</div>}
+              </TableCell>
+            )}
             {!compact && <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDuration(run.duration_sec)}</TableCell>}
             {!compact && <TableCell className="text-right text-caption-1-medium text-text-tertiary">{timeAgo(run.created_at)}</TableCell>}
           </TableRow>

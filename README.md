@@ -45,7 +45,7 @@ In progress / not finished:
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
 - **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts, auth card), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
-- **Sidebar global search**: search runs, models, datasets and model assets with direct links; `Ctrl/⌘ + L` focuses the search field.
+- **Sidebar global search**: search runs by name, model, dataset, stage, tags or notes, plus models, datasets and model assets, with direct links; `Ctrl/⌘ + L` focuses the search field.
 
 ## Architecture
 
@@ -283,7 +283,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, RGB/GT preview, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family, search, sync registry, doctor |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
-| Runs | `/runs` | Model-first filters by dataset/date/stage/status; a collapsible form supports multiple parameter conditions (AND); paginated run/group lists |
+| Runs | `/runs` | Model-first filters by dataset/date/stage/status; search covers name, model, dataset, stage, tags and notes; a collapsible form supports multiple parameter conditions (AND); the table shows stage/tags/notes |
 | New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, stage/tags/notes |
 | Run detail | `/runs/:id` | Metrics, resource cost (GPU memory/utilization, CPU/RAM peaks), curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |

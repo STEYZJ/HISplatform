@@ -120,12 +120,22 @@ def test_api_upload_and_queue(isolated_platform, synthetic_dataset):
                 "params": {"epochs": 1, "batch_size": 8, "lr": 0.01},
                 "seed": 42,
                 "device": "cpu",
+                "stage": "baseline",
+                "tags": ["paper", "pavia"],
+                "notes": "note-searchable",
                 "repeats": 1,
             },
         )
         assert response.status_code == 200, response.text
         run = response.json()["runs"][0]
         assert run["status"] == "queued"
+        for term in ["baseline", "paper", "note-searchable", "mlp"]:
+            listed = client.get("/api/runs", params={"q": term})
+            assert listed.status_code == 200, listed.text
+            assert any(item["id"] == run["id"] for item in listed.json()["items"]), term
+        searched = client.get("/api/search", params={"q": "note-searchable"})
+        assert searched.status_code == 200, searched.text
+        assert any(item["id"] == run["id"] for item in searched.json()["runs"])
         detail = client.get(f"/api/runs/{run['id']}")
         assert detail.status_code == 200
         assert detail.json()["summary"]["metrics"] == {}

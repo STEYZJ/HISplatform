@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -15,6 +15,7 @@ from ..db import get_db, get_session_factory
 from ..models import (
     Artifact,
     Checkpoint,
+    Dataset,
     DatasetVersion,
     ModelAsset,
     ModelRegistry,
@@ -22,6 +23,7 @@ from ..models import (
     RunGroup,
     RunMetric,
     RunParam,
+    RunTag,
     Split,
     utcnow,
 )
@@ -121,7 +123,25 @@ def list_runs(
     if kind:
         conditions.append(Run.kind == kind)
     if q:
-        conditions.append(Run.name.ilike(f"%{q}%"))
+        pattern = f"%{q}%"
+        tag_runs = select(RunTag.run_id).where(RunTag.tag.ilike(pattern))
+        model_ids = select(ModelRegistry.id).where(or_(
+            ModelRegistry.name.ilike(pattern),
+            ModelRegistry.slug.ilike(pattern),
+        ))
+        dataset_ids = select(Dataset.id).where(or_(
+            Dataset.name.ilike(pattern),
+            Dataset.slug.ilike(pattern),
+        ))
+        version_ids = select(DatasetVersion.id).where(DatasetVersion.dataset_id.in_(dataset_ids))
+        conditions.append(or_(
+            Run.name.ilike(pattern),
+            Run.stage.ilike(pattern),
+            Run.notes.ilike(pattern),
+            Run.model_id.in_(model_ids),
+            Run.dataset_version_id.in_(version_ids),
+            Run.id.in_(tag_runs),
+        ))
     if dataset_id:
         version_ids = session.scalars(
             select(DatasetVersion.id).where(DatasetVersion.dataset_id == dataset_id)
