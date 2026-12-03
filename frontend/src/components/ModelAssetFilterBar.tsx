@@ -4,7 +4,7 @@ import { parseDate } from "@internationalized/date";
 import { RiRefreshLine, RiSearchLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
-import { DatePicker } from "@/components/base/date-picker/date-picker";
+import { DateRangePicker } from "@/components/base/date-picker/date-range-picker";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 
@@ -85,30 +85,14 @@ export function ModelAssetFilterBar({
         onChange={(value) => update({ q: value })}
         leadingIcon={RiSearchLine}
       />
-      <div className="flex flex-col gap-1.5">
-        <span className="text-body-medium text-text-secondary">开始日期</span>
-        <DatePicker
-          aria-label="开始日期"
-          value={filters.dateFrom ? parseDate(filters.dateFrom) : null}
-          onChange={(date) => update({ dateFrom: date ? date.toString() : "" })}
-          placeholder="选择日期"
-          cancelLabel="取消"
-          applyLabel="确定"
-          dateChipLabel="日期"
-          className="w-full justify-start"
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-body-medium text-text-secondary">结束日期</span>
-        <DatePicker
-          aria-label="结束日期"
-          value={filters.dateTo ? parseDate(filters.dateTo) : null}
-          onChange={(date) => update({ dateTo: date ? date.toString() : "" })}
-          placeholder="选择日期"
-          cancelLabel="取消"
-          applyLabel="确定"
-          dateChipLabel="日期"
-          className="w-full justify-start"
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <span className="text-body-medium text-text-secondary">日期范围</span>
+        <DateRangePicker
+          aria-label="日期范围"
+          value={filters.dateFrom && filters.dateTo ? { start: parseDate(filters.dateFrom), end: parseDate(filters.dateTo) } : null}
+          onChange={(range) => update({ dateFrom: range?.start.toString() || "", dateTo: range?.end.toString() || "" })}
+          placeholder="选择开始和结束日期"
+          className="w-full"
         />
       </div>
       <div className="flex items-end">
