@@ -75,8 +75,12 @@ export function AssetTable({
             <TableCell>
               <div className="flex items-center gap-1">
                 {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}
-                {asset.checkpoint && <a href={asset.checkpoint.download_url} aria-label="下载权重" className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover"><RiDownload2Line className="size-4" /></a>}
-                {asset.run_id && <Link to={`/runs/${asset.run_id}`} className="inline-flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover" aria-label="查看实验"><RiStackLine className="size-4" /></Link>}
+                {asset.checkpoint ? (
+                  <a href={asset.checkpoint.download_url} aria-label="下载权重" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover"><RiDownload2Line className="size-4" /></a>
+                ) : <span className="inline-flex size-8 shrink-0" aria-hidden />}
+                {asset.run_id ? (
+                  <Link to={`/runs/${asset.run_id}`} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover" aria-label="查看实验"><RiStackLine className="size-4" /></Link>
+                ) : <span className="inline-flex size-8 shrink-0" aria-hidden />}
               </div>
             </TableCell>
           </TableRow>
