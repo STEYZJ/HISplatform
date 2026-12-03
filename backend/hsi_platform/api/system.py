@@ -5,6 +5,7 @@ import pwd
 import re
 import shutil
 import subprocess
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -271,6 +272,81 @@ def training_schema():
     }
 
 
+def _run_activity(session: Session) -> dict:
+    today = date.today()
+    year = today.year
+    start = datetime(year, 1, 1, tzinfo=timezone.utc)
+    end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    rows = session.execute(
+        select(func.date(Run.created_at), func.count(Run.id))
+        .where(Run.created_at >= start, Run.created_at < end)
+        .group_by(func.date(Run.created_at))
+    ).all()
+    daily = {str(day): int(count) for day, count in rows if day}
+    monthly = [0] * 12
+    active_days = []
+    for day_text, count in daily.items():
+        if count <= 0:
+            continue
+        day = date.fromisoformat(day_text)
+        monthly[day.month - 1] += count
+        active_days.append(day)
+    active_days.sort()
+    longest_streak = 0
+    current_streak = 0
+    previous_day = None
+    for day in active_days:
+        if previous_day is not None and (day - previous_day).days == 1:
+            current_streak += 1
+        else:
+            current_streak = 1
+        longest_streak = max(longest_streak, current_streak)
+        previous_day = day
+    total = sum(daily.values())
+    peak_day = None
+    if daily:
+        peak_text, peak_count = max(daily.items(), key=lambda item: item[1])
+        peak_day = {"date": peak_text, "count": int(peak_count)}
+
+    yearly_rows = session.execute(
+        select(func.strftime("%Y", Run.created_at), func.count(Run.id))
+        .group_by(func.strftime("%Y", Run.created_at))
+    ).all()
+    yearly_map = {int(value): int(count) for value, count in yearly_rows if value}
+    yearly = [
+        {"year": item_year, "count": yearly_map.get(item_year, 0)}
+        for item_year in range(year - 4, year + 1)
+    ]
+
+    previous_start = datetime(year - 1, 1, 1, tzinfo=timezone.utc)
+    try:
+        previous_end = datetime(year - 1, today.month, today.day, tzinfo=timezone.utc) + timedelta(days=1)
+    except ValueError:
+        previous_end = datetime(year - 1, 12, 31, tzinfo=timezone.utc) + timedelta(days=1)
+    previous_total = int(session.scalar(
+        select(func.count(Run.id)).where(
+            Run.created_at >= previous_start,
+            Run.created_at < previous_end,
+        )
+    ) or 0)
+    delta_percent = None
+    if previous_total > 0:
+        delta_percent = (total - previous_total) / previous_total * 100
+
+    return {
+        "year": year,
+        "total": total,
+        "previous_total": previous_total,
+        "delta_percent": delta_percent,
+        "daily": daily,
+        "monthly": [{"month": index + 1, "count": count} for index, count in enumerate(monthly)],
+        "yearly": yearly,
+        "active_days": len(active_days),
+        "longest_streak": longest_streak,
+        "peak_day": peak_day,
+    }
+
+
 @router.get("/dashboard")
 def dashboard(session: Session = Depends(get_db)):
     recent = session.scalars(select(Run).order_by(Run.id.desc()).limit(8)).all()
@@ -287,6 +363,7 @@ def dashboard(session: Session = Depends(get_db)):
     )[:8]
     return {
         "counts": _counts(session),
+        "activity": _run_activity(session),
         "storage": _storage(session),
         "gpus": gpu_info(),
         "recent_runs": [run_summary(session, run) for run in recent],

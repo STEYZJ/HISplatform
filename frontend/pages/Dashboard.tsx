@@ -19,6 +19,7 @@ import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
 import { useAuth } from "@/src/auth/AuthContext";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
+import { ActivityHeatmap } from "@/src/components/ActivityHeatmap";
 import { useState } from "react";
 
 const STORAGE_PATH_LABELS: Record<string, string> = {
@@ -80,6 +81,10 @@ export default function DashboardPage() {
       ) : undefined}
     >
       <StatCards stats={stats} variant="plain" />
+
+      <Surface>
+        <ActivityHeatmap activity={data.activity} />
+      </Surface>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Surface className="min-w-0">

@@ -386,6 +386,19 @@ export interface StorageInfo {
   paths: Record<string, string>;
 }
 
+export interface RunActivity {
+  year: number;
+  total: number;
+  previous_total: number;
+  delta_percent: number | null;
+  daily: Record<string, number>;
+  monthly: { month: number; count: number }[];
+  yearly: { year: number; count: number }[];
+  active_days: number;
+  longest_streak: number;
+  peak_day: { date: string; count: number } | null;
+}
+
 export interface Dashboard {
   counts: {
     datasets: number;
@@ -400,6 +413,7 @@ export interface Dashboard {
     groups: number;
     comparisons: number;
   };
+  activity: RunActivity;
   storage: StorageInfo;
   gpus: GpuInfo[];
   recent_runs: RunSummary[];
