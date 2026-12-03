@@ -9,10 +9,22 @@ import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
-import { SwitchField } from "@/src/components/SwitchField";
+import { ParamField } from "@/src/components/ParamField";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
 import type { ParamSpec } from "@/types";
+
+const EXPERIMENT_PARAM_KEYS = new Set([
+  "epochs", "epochs_requested", "epochs_ran",
+  "batch_size", "batch-size", "eval_batch_size",
+  "lr", "learning_rate",
+  "weight_decay",
+  "scheduler", "patience", "label_smoothing",
+  "patch_size", "patch-size", "token_patch_size",
+  "pca_components", "pca-components",
+  "num_workers", "amp", "augment",
+  "test_every", "map_after_train", "deterministic",
+]);
 
 function normalizeSlug(value: string) {
   return value.toLowerCase().replace(/_/g, "-");
@@ -126,6 +138,8 @@ export default function NewRunPage() {
   }, [model?.id, trainingMeta, primaryDataset?.id]);
 
   const schema: ParamSpec[] = model ? (model.source_type === "native" ? [...(model.param_schema || []), ...(trainingMeta?.native || [])] : model.param_schema || []) : [];
+  const modelSchema = schema.filter((item) => !EXPERIMENT_PARAM_KEYS.has(item.key));
+  const experimentParams = schema.filter((item) => EXPERIMENT_PARAM_KEYS.has(item.key));
 
   const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual"];
   const updateDatasetSelection = (next: number[]) => {
@@ -259,7 +273,7 @@ export default function NewRunPage() {
             </Button>
           </Surface>
           <Surface>
-            <SectionHeader title="参数预览" />
+            <SectionHeader title="配置预览" />
             <pre className="mt-3 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-xl bg-background-primary-default p-3 font-mono text-caption-2-regular text-text-secondary">
               {JSON.stringify(values, null, 2)}
             </pre>
@@ -361,44 +375,25 @@ export default function NewRunPage() {
       </Surface>
 
       <Surface>
-        <SectionHeader title="3 · 参数" subtitle={model?.name || "选择模型"} />
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {schema.map((item) => {
-            const value = values[item.key];
-            if (item.type === "bool") {
-              return (
-                <SwitchField
-                  key={item.key}
-                  label={item.label}
-                  isSelected={Boolean(value)}
-                  onChange={(selected) => setValues((prev) => ({ ...prev, [item.key]: selected }))}
-                  hint={item.help}
-                />
-              );
-            }
-            if (item.type === "select" || item.choices?.length) {
-              return (
-                <Select key={item.key} label={item.label} selectedKey={String(value ?? "")} onSelectionChange={(key) => setValues((prev) => ({ ...prev, [item.key]: String(key) }))}>
-                  {(item.choices || []).map((choice) => <SelectItem key={choice} id={choice}>{choice}</SelectItem>)}
-                </Select>
-              );
-            }
-            return (
-              <Input
+        <SectionHeader title="3 · 模型参数" subtitle={model?.name || "选择模型"} />
+        {modelSchema.length ? (
+          <div className={`mt-4 grid gap-4 ${modelSchema.length === 1 ? "sm:max-w-md" : modelSchema.length === 2 ? "sm:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3"}`}>
+            {modelSchema.map((item) => (
+              <ParamField
                 key={item.key}
-                label={item.label}
-                type={item.type === "int" || item.type === "float" ? "number" : "text"}
-                value={value === undefined || value === null ? "" : String(value)}
-                onChange={(raw) => setValues((prev) => ({ ...prev, [item.key]: item.type === "int" || item.type === "float" ? Number(raw) : raw }))}
-                hint={item.help}
+                item={item}
+                value={values[item.key]}
+                onChange={(value) => setValues((prev) => ({ ...prev, [item.key]: value }))}
               />
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 text-body-regular text-text-tertiary">该模型没有额外的结构参数；训练参数在下方实验设置中。</p>
+        )}
       </Surface>
 
       <Surface>
-        <SectionHeader title="4 · 实验设置" subtitle="种子、设备与标签" />
+        <SectionHeader title="4 · 实验设置" subtitle="训练、种子与标签" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
           <Input label="重复次数（多 seed）" type="number" value={repeats} onChange={setRepeats} />
@@ -409,6 +404,24 @@ export default function NewRunPage() {
           </Select>
           <Input label="阶段" placeholder="baseline / ablation" value={stage} onChange={setStage} />
         </div>
+        {experimentParams.length > 0 && (
+          <div className="mt-5 border-t border-border-secondary pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-body-large-medium text-text-primary">训练参数</h3>
+              <span className="text-caption-1-medium text-text-tertiary">{experimentParams.length} 个</span>
+            </div>
+            <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {experimentParams.map((item) => (
+                <ParamField
+                  key={item.key}
+                  item={item}
+                  value={values[item.key]}
+                  onChange={(value) => setValues((prev) => ({ ...prev, [item.key]: value }))}
+                />
+              ))}
+            </div>
+          </div>
+        )}
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Input label="Tags（逗号分隔）" value={tags} onChange={setTags} placeholder="paper, pavia, ablation" />
           <Input label="备注" value={notes} onChange={setNotes} placeholder="这一轮实验的目的…" />

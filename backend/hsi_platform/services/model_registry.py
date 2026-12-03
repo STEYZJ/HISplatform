@@ -23,8 +23,11 @@ def _p(
     step=None,
     help_: str = "",
     applies_to: str | None = None,
+    choices: list[str] | None = None,
 ) -> dict:
     item = {"key": key, "label": label, "type": type_, "default": default, "help": help_}
+    if choices:
+        item["choices"] = choices
     if minimum is not None:
         item["min"] = minimum
     if maximum is not None:
@@ -43,7 +46,7 @@ def native_training_schema() -> list[dict]:
         _p("eval_batch_size", "评估 batch", "int", 512, 1, 8192, 1),
         _p("lr", "学习率", "float", 1e-3, 1e-6, 1.0, 1e-5),
         _p("weight_decay", "Weight decay", "float", 1e-4, 0.0, 1.0, 1e-5),
-        _p("scheduler", "学习率调度", "select", "cosine", help_="cosine / step / none"),
+        _p("scheduler", "学习率调度", "select", "cosine", help_="cosine / step / none", choices=["cosine", "step", "none"]),
         _p("patience", "早停 patience", "int", 30, 0, 1000, 1),
         _p("label_smoothing", "Label smoothing", "float", 0.0, 0.0, 0.5, 0.01),
         _p("patch_size", "Patch size", "int", 13, 1, 63, 2, applies_to="patch"),

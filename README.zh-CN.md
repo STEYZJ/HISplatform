@@ -358,7 +358,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 1. 先选择模型，可按类型筛选（Transformer、Mamba、CNN、GCN、经典机器学习）；外部模型的可用数据集按 `supported_datasets` 过滤。
 2. 勾选一个或多个该模型支持的数据集；每个数据集使用各自最新版本，提交时分别创建实验。
 3. 选择已有 split，或新建 split（不选时后端按默认协议自动创建/复用：Botswana、KSC、PaviaU、WHU-Hi-LongKou 用 reference protocol，其余数据集用 10% 训练 / 10% 验证的逐类比例划分）。多数据集时支持自动、百分比和每类固定数量，已有划分/手动每类仅支持单数据集。
-4. 调整模型参数和训练参数；原生模型的训练参数包括 epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train 等。
+4. 调整模型结构参数；训练参数（epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train、deterministic）统一放在“4 · 实验设置”区，与 seed、设备、阶段、标签、备注一起配置。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
 6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组，多数据集会按数据集分别创建实验组。
 7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。设置页可以查看所有 tmux 会话和对应 run。
