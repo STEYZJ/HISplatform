@@ -42,7 +42,6 @@
     "components/application/docs",
     "components/application/app-shell",
     "components/application/agent-chat",
-    "components/application/auth",
     "components/application/landing"
   ]
 }

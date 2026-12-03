@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, system
+from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, search, system
 from .config import get_settings
 from .db import get_session_factory, init_db
 from .services.auth import require_editor_for_write
@@ -86,6 +86,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         model_assets.router,
         comparisons.router,
         files.router,
+        search.router,
     ):
         app.include_router(router, dependencies=[Depends(require_editor_for_write)])
 

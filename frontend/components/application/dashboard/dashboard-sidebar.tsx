@@ -33,6 +33,7 @@ import { Kbd } from "@/components/base/kbd/kbd";
 import { cx } from "@/utils/cx";
 import { DashboardTeamMenu } from "./dashboard-team-menu";
 import { DashboardUserMenu } from "./dashboard-user-menu";
+import { GlobalSearchResults } from "./global-search-results";
 
 /**
  * Figma sources:
@@ -461,7 +462,7 @@ export function DashboardSidebar({
                     deactivateSearch(true);
                   }
                 }}
-                placeholder="搜索导航…"
+                placeholder="搜索实验、模型、数据集…"
                 className="min-w-0 flex-1 bg-transparent text-body-medium text-text-primary outline-none placeholder:text-text-tertiary"
               />
               <CloseButton
@@ -505,13 +506,17 @@ export function DashboardSidebar({
               here pushes every item 2px right and the rail's own clip shaves
               that much off its selected fill and hover state. */}
           <nav className={cx("flex w-full flex-col gap-1", !collapsed && "px-0.5")}>
-            <NavRows
-              items={items}
-              query={normalizedQuery}
-              selected={selected}
-              collapsed={collapsed}
-              secondaryMatch={secondaryMatch}
-            />
+            {normalizedQuery ? (
+              <GlobalSearchResults query={query} onNavigate={() => deactivateSearch(false)} />
+            ) : (
+              <NavRows
+                items={items}
+                query=""
+                selected={selected}
+                collapsed={collapsed}
+                secondaryMatch={secondaryMatch}
+              />
+            )}
           </nav>
         </div>
       </div>
@@ -528,7 +533,7 @@ export function DashboardSidebar({
           ))}
         {/* Secondary nav */}
         <nav className="flex w-full flex-col gap-1">
-          {matches("设置") && (
+          {!normalizedQuery && matches("设置") && (
             <NavItem icon={RiSettings4Line} label="设置" collapsed={collapsed} href="/settings" isSelected={selected === "settings"} />
           )}
         </nav>

@@ -123,6 +123,14 @@ export interface ModelInfo {
   updated_at: string | null;
 }
 
+export interface SearchResults {
+  q: string;
+  runs: { id: number; name: string; status: string; model: string | null; dataset: string | null; oa: number | null }[];
+  models: { id: number; name: string; slug: string; family: string }[];
+  datasets: { id: number; name: string; slug: string }[];
+  assets: { id: number; name: string; run_id: number }[];
+}
+
 export interface TmuxSession {
   name: string;
   created_at: number | null;

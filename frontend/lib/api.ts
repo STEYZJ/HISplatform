@@ -8,6 +8,7 @@ import type {
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
+  SearchResults,
   TmuxSession,
   ModelInfo,
   RunDetail,
@@ -108,6 +109,7 @@ export const api = {
   deleteModelAsset: (id: number) => request(`/model-assets/${id}`, { method: "DELETE" }),
 
   models: () => request<ModelInfo[]>("/models"),
+  globalSearch: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   tmuxSessions: () => request<{ available: boolean; sessions: TmuxSession[] }>("/system/tmux"),
   model: (id: number) => request<ModelInfo>(`/models/${id}`),
   syncModels: () => request<{ models: ModelInfo[] }>("/models/sync", { method: "POST" }),

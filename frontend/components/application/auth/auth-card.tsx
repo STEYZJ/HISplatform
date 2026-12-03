@@ -91,6 +91,26 @@ export interface AuthCardProps {
   centered?: boolean;
   /** Sign-up only: adds a stacked confirm-password field. */
   confirmPassword?: boolean;
+  /** Label/placeholder/type for the name field on sign-up. */
+  nameLabel?: string;
+  namePlaceholder?: string;
+  /** Label/placeholder/type for the sign-in identifier (email or username). */
+  identifierLabel?: string;
+  identifierPlaceholder?: string;
+  identifierType?: "email" | "text";
+  identifierAutoComplete?: string;
+  /** CTA label override. */
+  submitLabel?: string;
+  passwordLabel?: string;
+  passwordPlaceholder?: string;
+  confirmPasswordLabel?: string;
+  confirmPasswordPlaceholder?: string;
+  /** Hide the "remember me / forgot password" row for local auth. */
+  showExtras?: boolean;
+  /** Hide the footer switch link. */
+  showSwitch?: boolean;
+  /** Disable the CTA while a request is running. */
+  submitting?: boolean;
   /** Small print under the card, outside its border. */
   footnote?: ReactNode;
   /** Fires with the form's own FormData; wire it to your auth library. */
@@ -147,6 +167,20 @@ export function AuthCard({
   logo,
   centered = false,
   confirmPassword = false,
+  nameLabel = "Full name",
+  namePlaceholder = "Ada Lovelace",
+  identifierLabel = "Email",
+  identifierPlaceholder = "you@company.com",
+  identifierType = "email",
+  identifierAutoComplete,
+  submitLabel,
+  passwordLabel = "Password",
+  passwordPlaceholder,
+  confirmPasswordLabel = "Confirm password",
+  confirmPasswordPlaceholder = "Repeat your password",
+  showExtras = true,
+  showSwitch = true,
+  submitting = false,
   footnote,
   onSubmit,
   onProvider,
@@ -254,18 +288,18 @@ export function AuthCard({
           </div>
         ) : null}
 
-        {signup && !confirmPassword ? (
-          <Input name="name" label="Full name" placeholder="Ada Lovelace" isRequired />
+        {signup ? (
+          <Input name="name" label={nameLabel} placeholder={namePlaceholder} isRequired />
         ) : null}
 
         {verify ? null : (
         <Input
           name="email"
-          type="email"
-          label="Email"
-          placeholder="you@company.com"
-          autoComplete="email"
-          hint={signup ? "We use this to contact you, and never share it." : undefined}
+          type={identifierType}
+          label={identifierLabel}
+          placeholder={identifierPlaceholder}
+          autoComplete={identifierAutoComplete || (identifierType === "email" ? "email" : "username")}
+          hint={signup && identifierType === "email" ? "We use this to contact you, and never share it." : undefined}
           isRequired
         />
         )}
@@ -278,16 +312,16 @@ export function AuthCard({
             <Input
               name="password"
               type="password"
-              label="Password"
-              placeholder="At least 8 characters"
+              label={passwordLabel}
+              placeholder={passwordPlaceholder ?? "At least 8 characters"}
               autoComplete="new-password"
               isRequired
             />
             <Input
               name="confirmPassword"
               type="password"
-              label="Confirm password"
-              placeholder="Repeat your password"
+              label={confirmPasswordLabel}
+              placeholder={confirmPasswordPlaceholder}
               autoComplete="new-password"
               isRequired
             />
@@ -296,24 +330,24 @@ export function AuthCard({
           <Input
             name="password"
             type="password"
-            label="Password"
-            placeholder={signup ? "At least 8 characters" : "Enter your password"}
+            label={passwordLabel}
+            placeholder={passwordPlaceholder ?? (signup ? "At least 8 characters" : "Enter your password")}
             autoComplete={signup ? "new-password" : "current-password"}
             isRequired
           />
         )}
 
-        {signup || verify ? null : (
+        {showExtras && !signup && !verify ? (
           <div className="flex items-center justify-between">
             <Checkbox size="sm" isSelected={remember} onChange={setRemember}>
               Remember me
             </Checkbox>
             <LinkButton href="#">Forgot password?</LinkButton>
           </div>
-        )}
+        ) : null}
 
-        <Button type="submit" className="w-full">
-          {copy.cta}
+        <Button type="submit" className="w-full" disabled={submitting}>
+          {submitLabel ?? copy.cta}
         </Button>
 
         {/* The split layout carries its terms line under the card instead,
@@ -340,7 +374,7 @@ export function AuthCard({
 
       {/* Resend is an action, not a destination, so on the code step the
           footer is a button. `LinkButton` renders one when given no href. */}
-      {verify ? (
+      {showSwitch && (verify ? (
         <p className="mt-6 text-center text-body-regular text-text-secondary">
           {copy.switchLead}{" "}
           <LinkButton onClick={onResend}>{copy.switchAction}</LinkButton>
@@ -349,7 +383,7 @@ export function AuthCard({
         <p className="mt-6 text-center text-body-regular text-text-secondary">
           {copy.switchLead} <LinkButton href={switchHref}>{copy.switchAction}</LinkButton>
         </p>
-      )}
+      ))}
     </>
   );
 
