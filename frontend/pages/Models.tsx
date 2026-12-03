@@ -19,8 +19,13 @@ import type { ModelInfo } from "@/types";
 
 type ModelBaseGroup = { base: string; family: string; variants: ModelInfo[] };
 
+function primaryPaper(model: ModelInfo) {
+  return model.literature?.[0];
+}
+
 function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; canEdit: boolean; onTrain: (id: number) => void }) {
   const first = group.variants[0];
+  const paper = primaryPaper(first);
   const supported = new Set<string>();
   group.variants.forEach((variant) => variant.supported_datasets.forEach((dataset) => supported.add(dataset)));
   const allDatasets = supported.has("*");
@@ -39,6 +44,13 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
         <StatusChip status={first.status} />
       </div>
       <p className="line-clamp-2 min-h-10 text-body-regular text-text-tertiary">{first.description || "暂无描述"}</p>
+      <div
+        className="flex items-center gap-2 text-caption-1-medium text-text-tertiary"
+        title={paper ? `${paper.venue || "期刊未知"} · ${paper.year || "年份未知"}` : "期刊信息待补充"}
+      >
+        <span className="truncate">{paper?.venue || "期刊信息待补充"}</span>
+        {paper?.year ? <span className="shrink-0">· {paper.year}</span> : null}
+      </div>
       <div className="flex flex-wrap gap-1.5">
         <Tag domain="model_code" value={first.code_availability} />
         <Chip color="neutral" variant="caption">{allDatasets ? "全部数据集" : `${supported.size} 数据集`}</Chip>
@@ -80,13 +92,42 @@ export default function ModelsPage() {
   const navigate = useNavigate();
   const { canEdit } = useAuth();
   const [query, setQuery] = useState("");
+  const [venue, setVenue] = useState("");
+  const [year, setYear] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["models"], queryFn: api.models });
+  const venues = useMemo(() => {
+    const values = new Set<string>();
+    (data || []).forEach((item) => {
+      const name = primaryPaper(item)?.venue;
+      if (name) values.add(name);
+    });
+    return [...values].sort((a, b) => a.localeCompare(b));
+  }, [data]);
+  const years = useMemo(() => {
+    const values = new Set<number>();
+    (data || []).forEach((item) => {
+      const value = primaryPaper(item)?.year;
+      if (value) values.add(Number(value));
+    });
+    return [...values].sort((a, b) => b - a);
+  }, [data]);
   const models = useMemo(
-    () => (data || []).filter((item) => `${item.name} ${item.slug} ${item.family} ${item.base_model} ${item.variant_label}`.toLowerCase().includes(query.toLowerCase())),
-    [data, query],
+    () => (data || []).filter((item) => {
+      const paper = primaryPaper(item);
+      const keyword = query.trim().toLowerCase();
+      const matchesQuery = !keyword || `${item.name} ${item.slug} ${item.family} ${item.base_model} ${item.variant_label} ${paper?.venue || ""} ${paper?.year || ""} ${paper?.title || ""}`.toLowerCase().includes(keyword);
+      return matchesQuery && (!venue || paper?.venue === venue) && (!year || String(paper?.year) === year);
+    }),
+    [data, query, venue, year],
   );
+  const hasFilters = Boolean(query || venue || year);
+  const resetFilters = () => {
+    setQuery("");
+    setVenue("");
+    setYear("");
+  };
   const baseGroups = useMemo(() => {
     const map = new Map<string, ModelBaseGroup>();
     models.forEach((item) => {
@@ -129,12 +170,43 @@ export default function ModelsPage() {
         </>
       ) : undefined}
     >
-      <Surface className="flex flex-wrap items-end gap-3">
-        <Input aria-label="搜索模型" placeholder="搜索模型名称、family、slug 或变体" className="min-w-[260px] flex-1" value={query} onChange={setQuery} leadingIcon={RiSearchLine} />
-        <span className="ms-auto text-body-regular text-text-tertiary">
-          <span className="font-mono text-text-primary">{baseGroups.length}</span> 个基模型 ·{" "}
-          <span className="font-mono text-text-primary">{models.length}</span> 个代码变体 · {groups.length} 个家族
-        </span>
+      <Surface className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Input
+            label="搜索"
+            placeholder="模型名称、期刊、年份、family 或 slug"
+            className="min-w-[260px] flex-1"
+            value={query}
+            onChange={setQuery}
+            leadingIcon={RiSearchLine}
+          />
+          <Select
+            label="期刊来源"
+            selectedKey={venue || "all"}
+            onSelectionChange={(key) => setVenue(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[320px]"
+          >
+            <SelectItem id="all">全部期刊</SelectItem>
+            {venues.map((name) => <SelectItem key={name} id={name}>{name}</SelectItem>)}
+          </Select>
+          <Select
+            label="发表年份"
+            selectedKey={year || "all"}
+            onSelectionChange={(key) => setYear(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[140px]"
+          >
+            <SelectItem id="all">全部年份</SelectItem>
+            {years.map((value) => <SelectItem key={value} id={String(value)}>{value}</SelectItem>)}
+          </Select>
+          <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={resetFilters} disabled={!hasFilters}>重置筛选</Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-body-regular text-text-tertiary">
+          <span>{hasFilters ? "筛选结果" : "全部模型"}</span>
+          <span>
+            <span className="font-mono text-text-primary">{baseGroups.length}</span> 个基模型 ·{" "}
+            <span className="font-mono text-text-primary">{models.length}</span> 个代码变体 · {groups.length} 个家族
+          </span>
+        </div>
       </Surface>
 
       {isLoading ? <Surface><div className="py-16 text-center text-text-tertiary">加载模型库…</div></Surface> : groups.length ? groups.map(([family, items]) => (
@@ -162,7 +234,12 @@ export default function ModelsPage() {
           </AccordionItem>
         </Accordion>
       )) : (
-        <EmptyState icon={<RiBox3Line className="size-6" />} title="模型库为空" description="同步模型库以加载原生模型和 adapters。" action={canEdit ? <Button onClick={sync}>同步模型库</Button> : undefined} />
+        <EmptyState
+          icon={<RiBox3Line className="size-6" />}
+          title={hasFilters ? "没有符合条件的模型" : "模型库为空"}
+          description={hasFilters ? "调整期刊来源、发表年份或搜索关键词后重试。" : "同步模型库以加载原生模型和 adapters。"}
+          action={hasFilters ? <Button variant="secondary" onClick={resetFilters}>重置筛选</Button> : canEdit ? <Button onClick={sync}>同步模型库</Button> : undefined}
+        />
       )}
 
       <Modal isOpen={importOpen} onOpenChange={(open) => { if (!open) setImportOpen(false); }}>
