@@ -86,6 +86,9 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
     fonts = dist / "fonts"
     if fonts.is_dir():
         app.mount("/fonts", StaticFiles(directory=str(fonts)), name="fonts")
+    literature = settings.data_dir / "literature"
+    if literature.is_dir():
+        app.mount("/literature", StaticFiles(directory=str(literature)), name="literature")
 
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon():

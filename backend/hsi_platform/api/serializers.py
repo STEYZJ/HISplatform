@@ -18,6 +18,7 @@ from ..models import (
     RunMetric,
     Split,
 )
+from ..services.literature import model_literature
 
 
 def file_url(file_id: int | None, download: bool = False) -> str | None:
@@ -121,6 +122,7 @@ def model_summary(session: Session, model: ModelRegistry, include_counts: bool =
         "status": model.status,
         "status_detail": model.status_detail,
         "meta": model.meta,
+        "literature": model_literature(model.slug),
         "updated_at": model.updated_at.isoformat() if model.updated_at else None,
     }
     if include_counts:

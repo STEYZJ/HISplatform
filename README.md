@@ -38,7 +38,7 @@ In progress / not finished:
 - **Run management**: single runs or multi-seed groups; stage, tags, notes; queueing, GPU selection, cancellation, retry, deletion.
 - **Comparison**: choose a model, then filter its experiment records by dataset, date, stage and parameters before selecting 2–8 runs; compare final metrics, curves, per-class accuracy, confusion matrices, maps and configuration differences, with split/dataset warnings.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
-- **Model registry**: native and external models share one registry; external models are described by YAML adapters.
+- **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
 - **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Assets are grouped by base model, with datasets, seeds and parameter variants under each group; renaming never overwrites older models.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
@@ -93,6 +93,7 @@ HISplatform/
 ├── var/                        # runtime data (gitignored)
 ├── data/
 │   ├── dataset/                # project-local dataset copies (gitignored)
+│   ├── literature/             # local model-paper PDFs (gitignored)
 │   └── tmp/, cache/            # upload staging/cache
 ├── pyproject.toml
 ├── environment.txt
@@ -276,7 +277,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Datasets | `/datasets` | Search, ingest from source, upload, previews |
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, RGB/GT preview, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family, search, sync registry, doctor |
-| Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history |
+| Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
 | Runs | `/runs` | Filters by status/model/dataset/stage/name; run and group lists |
 | New run | `/runs/new` | Dataset version, split, model, parameters, seed/repeats, device, stage/tags/notes |
 | Run detail | `/runs/:id` | Metrics, curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
@@ -531,6 +532,7 @@ Recommended next steps:
 - **Code license**: the repository currently declares no open-source license. Add a `LICENSE` and verify dependency/external-repository compatibility before public distribution.
 - **Third-party components**: MinIO is AGPLv3 (see upstream); PyTorch, scikit-learn, FastAPI, React, Vite, and others follow their upstream licenses. Do not commit the MinIO binary or large data files.
 - **External repositories**: source snapshots of the 19 comparison models live in `vendor/models/compare/` without datasets, weights, or run outputs. Adapters and the container runtime use these copies; the original repositories stay read-only. Their code and licenses remain with their upstream projects; refresh with `python scripts/vendor_model_code.py --clean`.
+- **Paper PDFs**: citation metadata lives in `backend/hsi_platform/data/model_literature.json`; PDFs are copied only to local `data/literature/` (gitignored) and are not redistributed. Respect the papers' copyright when using them.
 - **Privacy**: the API binds to `127.0.0.1` by default and has no authentication layer. Do not expose it to the public internet. Logs may contain local paths; review them before sharing.
 
 ## Related documents

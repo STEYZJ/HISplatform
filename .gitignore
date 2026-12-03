@@ -25,3 +25,5 @@ var/build/
 adapters/imported_*.yaml
 
 *.tsbuildinfo
+
+data/literature/

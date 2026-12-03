@@ -1,0 +1,265 @@
+{
+  "svm": [
+    {
+      "title": "Support-Vector Networks",
+      "authors": "Corinna Cortes, Vladimir Vapnik",
+      "venue": "Machine Learning",
+      "year": 1995,
+      "doi": "10.1007/BF00994018",
+      "url": "https://doi.org/10.1007/BF00994018"
+    }
+  ],
+  "mlp": [
+    {
+      "title": "Learning Representations by Back-Propagating Errors",
+      "authors": "David E. Rumelhart, Geoffrey E. Hinton, Ronald J. Williams",
+      "venue": "Nature",
+      "year": 1986,
+      "doi": "10.1038/323533a0",
+      "url": "https://doi.org/10.1038/323533a0"
+    }
+  ],
+  "cnn1d": [
+    {
+      "title": "Deep Convolutional Neural Networks for Hyperspectral Image Classification",
+      "authors": "Wei Hu, Yangyu Huang, Li Wei, Fan Zhang, Hengchao Li",
+      "venue": "Journal of Sensors",
+      "year": 2015,
+      "doi": "10.1155/2015/258619",
+      "url": "https://doi.org/10.1155/2015/258619"
+    }
+  ],
+  "cnn2d": [
+    {
+      "title": "Deep Convolutional Neural Networks for Hyperspectral Image Classification",
+      "authors": "Wei Hu, Yangyu Huang, Li Wei, Fan Zhang, Hengchao Li",
+      "venue": "Journal of Sensors",
+      "year": 2015,
+      "doi": "10.1155/2015/258619",
+      "url": "https://doi.org/10.1155/2015/258619"
+    }
+  ],
+  "cnn3d": [
+    {
+      "title": "3-D Deep Learning Approach for Remote Sensing Image Classification",
+      "authors": "A. Ben Hamida, A. Benoit, P. Lambert, C. Richard",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2018,
+      "doi": "10.1109/TGRS.2018.2818945",
+      "url": "https://doi.org/10.1109/TGRS.2018.2818945",
+      "pdf": "cnn3d.pdf"
+    }
+  ],
+  "hybridsn": [
+    {
+      "title": "HybridSN: Exploring 3-D–2-D CNN Feature Hierarchy for Hyperspectral Image Classification",
+      "authors": "Swalpa Kumar Roy, Gopal Krishna, Shiv Ram Dubey, Bidyut B. Chaudhuri",
+      "venue": "IEEE Geoscience and Remote Sensing Letters",
+      "year": 2020,
+      "doi": "10.1109/LGRS.2019.2918719",
+      "url": "https://doi.org/10.1109/LGRS.2019.2918719"
+    }
+  ],
+  "cspt": [
+    {
+      "title": "Concern With Center-Pixel Labeling: Center-Specific Perception Transformer Network for Hyperspectral Image Classification",
+      "authors": "C. Yu et al.",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3573233",
+      "url": "https://doi.org/10.1109/TGRS.2025.3573233",
+      "pdf": "cspt.pdf",
+      "note": "平台中的 CSPT 是依据论文实现的 paper-derived reproduction。"
+    }
+  ],
+  "cspt2": [
+    {
+      "title": "Concern With Center-Pixel Labeling: Center-Specific Perception Transformer Network for Hyperspectral Image Classification",
+      "authors": "C. Yu et al.",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3573233",
+      "url": "https://doi.org/10.1109/TGRS.2025.3573233",
+      "pdf": "cspt.pdf",
+      "note": "CSPT2 是同一论文的第二次独立复现，不是官方代码。"
+    }
+  ],
+  "wd_ssmamba": [
+    {
+      "title": "Wavelet Decomposition-Based Spectral–Spatial Mamba Network for Hyperspectral Image Classification",
+      "authors": "Zhang et al.",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3590154",
+      "url": "https://doi.org/10.1109/TGRS.2025.3590154",
+      "pdf": "wd_ssmamba.pdf"
+    }
+  ],
+  "no_code_mscdm": [
+    {
+      "title": "A CNN With Multiscale Convolution and Diversified Metric for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2019,
+      "doi": "10.1109/TGRS.2018.2886022",
+      "url": "https://doi.org/10.1109/TGRS.2018.2886022",
+      "pdf": "no_code_mscdm.pdf"
+    }
+  ],
+  "no_code_miefsl": [
+    {
+      "title": "Few-Shot Learning With Mutual Information Enhancement for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2024,
+      "doi": "10.1109/TGRS.2024.3461674",
+      "url": "https://doi.org/10.1109/TGRS.2024.3461674",
+      "pdf": "no_code_miefsl.pdf"
+    }
+  ],
+  "no_code_plgcn": [
+    {
+      "title": "Integrating Prototype Learning With Graph Convolution Network for Effective Active Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2024,
+      "doi": "10.1109/TGRS.2024.3352112",
+      "url": "https://doi.org/10.1109/TGRS.2024.3352112",
+      "pdf": "no_code_plgcn.pdf"
+    }
+  ],
+  "no_code_bissformer": [
+    {
+      "title": "Bi-SSFormer: An Ultralightweight Binary Spectral–Spatial Transformer for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3614356",
+      "url": "https://doi.org/10.1109/TGRS.2025.3614356",
+      "pdf": "no_code_bissformer.pdf"
+    }
+  ],
+  "no_code_s2dbft": [
+    {
+      "title": "S2DBFT: Spectral–Spatial Dual-Branch Fusion Transformer for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3608444",
+      "url": "https://doi.org/10.1109/TGRS.2025.3608444",
+      "pdf": "no_code_s2dbft.pdf"
+    }
+  ],
+  "no_code_dbhgcn": [
+    {
+      "title": "Dual-Branch Hypergraph Convolutional Network Learning Spectral–Spatial–Semantic Features for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3628483",
+      "url": "https://doi.org/10.1109/TGRS.2025.3628483",
+      "pdf": "no_code_dbhgcn.pdf"
+    }
+  ],
+  "dgfnet": [
+    {
+      "title": "Dynamic Gated Fusion Network With Hierarchical Multi-Scale Attention for Hyperspectral Image Classification",
+      "authors": "Xianjian Shi, Lilong Liu, Xin Bao, Bin Pan, Sajid Hussain",
+      "venue": "Scientific Reports",
+      "year": 2025,
+      "doi": "10.1038/s41598-025-27835-8",
+      "url": "https://doi.org/10.1038/s41598-025-27835-8",
+      "pdf": "dgfnet.pdf"
+    }
+  ],
+  "ssefn": [
+    {
+      "title": "Spatial–Spectral Enhancement and Fusion Network for Hyperspectral Image Classification With Few Labeled Samples",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2024.3523578",
+      "url": "https://doi.org/10.1109/TGRS.2024.3523578",
+      "pdf": "ssefn.pdf"
+    }
+  ],
+  "hgtfn": [
+    {
+      "title": "HGTFN: A Hypergraph and Transformer Fusion Network for Hyperspectral Image Classification",
+      "authors": "X. Zhao, J. Ma, L. Wang",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2026,
+      "doi": "10.1109/TGRS.2026.3663429",
+      "url": "https://doi.org/10.1109/TGRS.2026.3663429",
+      "pdf": "hgtfn.pdf"
+    }
+  ],
+  "scmt": [
+    {
+      "title": "Spectral Channel Mixing Transformer With Spectral-Center Attention for Hyperspectral Image Classification",
+      "authors": "Zhenming Sun et al.",
+      "venue": "Remote Sensing",
+      "year": 2025,
+      "doi": "10.3390/rs17173100",
+      "url": "https://doi.org/10.3390/rs17173100",
+      "pdf": "scmt.pdf"
+    }
+  ],
+  "cscanet": [
+    {
+      "title": "Hyperspectral Image Classification via Cascaded Spatial Cross-Attention Network",
+      "authors": "Bo Zhang, Yaxiong Chen, Shengwu Xiong, Xiaoqiang Lu",
+      "venue": "IEEE Transactions on Image Processing",
+      "year": 2025,
+      "doi": "10.1109/TIP.2025.3533205",
+      "url": "https://doi.org/10.1109/TIP.2025.3533205"
+    }
+  ],
+  "dbmgnet": [
+    {
+      "title": "DBMGNet: A Dual-Branch Mamba-GCN Network for Hyperspectral Image Classification",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2025,
+      "doi": "10.1109/TGRS.2025.3564364",
+      "url": "https://doi.org/10.1109/TGRS.2025.3564364",
+      "pdf": "dbmgnet.pdf"
+    }
+  ],
+  "spectralformer": [
+    {
+      "title": "SpectralFormer: Rethinking Hyperspectral Image Classification With Transformers",
+      "authors": "Danfeng Hong, Zhu Han, Jing Yao, Lianru Gao, Bing Zhang, Antonio Plaza, Jocelyn Chanussot",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2022,
+      "doi": "10.1109/TGRS.2021.3130716",
+      "url": "https://doi.org/10.1109/TGRS.2021.3130716",
+      "pdf": "spectralformer.pdf"
+    }
+  ],
+  "ss_mamba": [
+    {
+      "title": "Spectral–Spatial Mamba for Hyperspectral Image Classification",
+      "authors": "Lingbo Huang, Yushi Chen, Xin He",
+      "venue": "Remote Sensing",
+      "year": 2024,
+      "doi": "10.3390/rs16132449",
+      "url": "https://doi.org/10.3390/rs16132449",
+      "pdf": "ss_mamba.pdf"
+    }
+  ],
+  "mamba_in_mamba": [
+    {
+      "title": "Mamba-in-Mamba: Centralized Mamba-Cross-Scan in Tokenized Mamba Model for Hyperspectral Image Classification",
+      "authors": "Weilian Zhou et al.",
+      "venue": "Neurocomputing",
+      "year": 2025,
+      "doi": "10.1016/j.neucom.2024.128751",
+      "url": "https://doi.org/10.1016/j.neucom.2024.128751",
+      "pdf": "mamba_in_mamba.pdf"
+    }
+  ],
+  "ieee_tgrs_gcn": [
+    {
+      "title": "Graph Convolutional Networks for Hyperspectral Image Classification",
+      "authors": "Danfeng Hong, Lianru Gao, Jing Yao, Bing Zhang, Antonio Plaza, Jocelyn Chanussot",
+      "venue": "IEEE Transactions on Geoscience and Remote Sensing",
+      "year": 2021,
+      "doi": "10.1109/TGRS.2020.3015157",
+      "url": "https://doi.org/10.1109/TGRS.2020.3015157",
+      "pdf": "ieee_tgrs_gcn.pdf"
+    }
+  ]
+}

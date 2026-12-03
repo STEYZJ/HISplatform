@@ -37,7 +37,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO 保存数据集、split、checkpoint、分类图、日志等大文件；MinIO 不可用时自动回退本地对象目录。
-- **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式。
+- **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；模型资产按基础模型分组，展开后查看不同数据集、种子和参数变体，新训练不会覆盖旧资产。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
@@ -116,6 +116,7 @@ HISplatform/
 ├── var/                        # 本地运行时目录（gitignore）
 ├── data/
 │   ├── dataset/                # 项目内数据集副本（gitignore）
+│   ├── literature/             # 模型论文 PDF 本地副本（gitignore）
 │   └── tmp/、cache/            # 上传临时目录/缓存
 ├── pyproject.toml
 ├── environment.txt
@@ -311,7 +312,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 数据集 | `/datasets` | 搜索、从源目录入库、上传文件、预览缩略图 |
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、RGB/GT 预览、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组、搜索、同步注册表、环境自检（doctor） |
-| 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run |
+| 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
 | 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、参数、阶段、状态筛选；分页浏览全部实验记录与实验组 |
 | 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
@@ -634,6 +635,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 - **代码许可**：仓库当前没有声明开源许可证。对外发布前应补充 `LICENSE` 并确认所有依赖/外部仓库的许可兼容性。
 - **第三方组件**：MinIO 二进制为 AGPLv3（见其上游许可）；PyTorch、scikit-learn、FastAPI、React、Vite 等遵循各自上游许可。不要把 MinIO 二进制或大数据文件提交到 Git。
 - **外部仓库**：19 个对比模型的源码快照保存在 `vendor/models/compare/`，不包含数据集、权重和训练输出；适配器和容器运行时使用这些副本，原仓库保持只读且不被修改。源码和许可仍由各自上游项目负责，更新快照用 `python scripts/vendor_model_code.py --clean`。
+- **论文 PDF**：模型文献的引用元数据在 `backend/hsi_platform/data/model_literature.json`；PDF 只复制到本地 `data/literature/`（已 gitignore），不随仓库分发，使用时请遵守论文版权。
 - **隐私**：平台默认只监听 `127.0.0.1`，没有认证层；不要直接暴露到公网。实验日志可能包含本地路径，分享日志前先检查。
 
 ## 相关文档

@@ -191,6 +191,7 @@ License:        GNU AGPLv3
   var/bin/minio                  MinIO 二进制
   var/objects/                   本地对象存储回退目录
   data/dataset/                  项目内数据集副本（6.1 GB，gitignore）
+  data/literature/               模型论文 PDF 本地副本（约 160 MB，gitignore）
   data/tmp/                      上传临时目录
   vendor/models/compare/         19 个对比模型源码副本（项目内）
   var/minio-data/                MinIO 数据目录（项目内，gitignore）
@@ -273,6 +274,12 @@ License:        GNU AGPLv3
    var/objects（16.5 GB），并将 .env 设置为 HISPLATFORM_STORAGE_BACKEND=local。
    平台仍通过 ObjectStore 抽象读写大文件，SQLite 不保存二进制；如需恢复 MinIO，
    应先将数据目录放到有足够空闲空间的较小文件系统，并改回 storage_backend=minio。
+
+12) 模型文献
+   引用元数据：backend/hsi_platform/data/model_literature.json，覆盖全部 25 个模型。
+   本地 PDF：data/literature/，18 篇、约 160 MB，已 gitignore；通过 /literature/
+   静态路径提供，模型详情页显示标题/作者/期刊/DOI/PDF 链接。
+   PDF 来源为本地论文目录，未上传 GitHub，使用时遵守论文版权。
 
 --------------------------------------------------------------------
 8. 容器化运行时（可选）

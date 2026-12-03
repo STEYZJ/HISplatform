@@ -74,6 +74,17 @@ export interface Dataset {
   updated_at: string | null;
 }
 
+export interface ModelLiterature {
+  title: string;
+  authors?: string;
+  venue?: string;
+  year?: number;
+  doi?: string;
+  url?: string;
+  pdf_url?: string;
+  note?: string;
+}
+
 export interface ModelInfo {
   id: number;
   slug: string;
@@ -94,6 +105,7 @@ export interface ModelInfo {
   meta: Record<string, unknown>;
   run_count?: number;
   last_run?: RunSummary | null;
+  literature?: ModelLiterature[];
   updated_at: string | null;
 }
 
