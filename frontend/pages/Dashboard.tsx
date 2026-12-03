@@ -61,9 +61,9 @@ export default function DashboardPage() {
   }
 
   const stats: Stat[] = [
-    { icon: RiDatabase2Line, label: "数据集", value: String(data.counts.datasets), delta: `${data.counts.dataset_versions} 版本`, deltaColor: "neutral", href: "/datasets", onClick: () => navigate("/datasets") },
-    { icon: RiStackLine, label: "模型", value: String(data.counts.models), delta: `${data.counts.model_assets} 资产`, deltaColor: "neutral", href: "/models", onClick: () => navigate("/models") },
-    { icon: RiFlaskLine, label: "实验", value: String(data.counts.runs), delta: `${data.counts.completed} 完成`, deltaColor: data.counts.completed > 0 ? "lime" : "neutral", href: "/runs", onClick: () => navigate("/runs") },
+    { icon: RiDatabase2Line, label: "数据集", value: String(data.counts.datasets), delta: "", deltaColor: "neutral", href: "/datasets", onClick: () => navigate("/datasets") },
+    { icon: RiStackLine, label: "模型", value: String(data.counts.models), delta: "", deltaColor: "neutral", href: "/models", onClick: () => navigate("/models") },
+    { icon: RiFlaskLine, label: "实验", value: String(data.counts.runs), delta: "", deltaColor: "neutral", href: "/runs", onClick: () => navigate("/runs") },
     { icon: RiContrastLine, label: "运行中 / 排队", value: `${data.counts.running} / ${data.counts.queued}`, delta: "实时", deltaColor: "neutral", href: "/runs?status=running", onClick: () => navigate("/runs?status=running") },
   ];
 
