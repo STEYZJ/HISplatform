@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     cache_dir: Path = PROJECT_ROOT / "var" / "cache"
     work_dir: Path = PROJECT_ROOT / "var" / "work"
     log_dir: Path = PROJECT_ROOT / "var" / "logs"
-    dataset_source_root: Path = Path("../lab/Mamba_test/dataset")
-    external_repos_root: Path = Path("../lab/对比模型")
+    dataset_source_root: Path = Path("data/dataset")
+    external_repos_root: Path = Path("vendor/models/compare")
     adapters_dir: Path = PROJECT_ROOT / "adapters"
 
     max_concurrent_runs: int = 1

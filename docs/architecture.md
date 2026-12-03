@@ -8,7 +8,7 @@ HISplatform 是一个面向高光谱图像（HSI）分类实验的本地实验�
 
 当前版本（0.1.0）的范围：
 
-- 数据集管理：扫描本地数据目录或通过页面上传，自动识别 cube 与 ground truth（GT），保存元数据、类别统计和预览图。
+- 数据集管理：扫描项目内 `data/dataset/` 或通过页面上传，自动识别 cube 与 ground truth（GT），保存元数据、类别统计和预览图；外部原始数据集只在复制时读取。
 - 数据划分：逐类固定数量、逐类比例、论文 reference protocol、预定义 Train/Test 掩膜四种方式；split 以 `.npz` 保存到对象存储，并以指纹复用。
 - 原生模型训练：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；训练、指标、checkpoint、分类图由平台内置实现；PyTorch 模型另支持 checkpoint 推理，SVM 推理尚未接入。
 - 外部模型适配框架：通过 `adapters/*.yml` 描述外部仓库的入口、参数、输出和结果解析方式，以子进程方式运行外部模型的 Python 环境。**`adapters/` 已有一批 YAML（CSPT/CSPT2、NoCode 系列等），external 模型已出现在注册表中；但截至本文档整理时，外部模型仍在逐个接入和调试：已有 external run 完成记录，也仍有失败记录，不能视为全部已完成能力。**

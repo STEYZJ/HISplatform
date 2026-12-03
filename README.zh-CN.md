@@ -114,7 +114,9 @@ HISplatform/
 │   └── architecture.md         # 架构、数据流、3NF、对象存储布局
 ├── 日志/                       # 编号工作日志
 ├── var/                        # 本地运行时目录（gitignore）
-├── data/                       # 上传临时目录/缓存（部分 gitignore）
+├── data/
+│   ├── dataset/                # 项目内数据集副本（gitignore）
+│   └── tmp/、cache/            # 上传临时目录/缓存
 ├── pyproject.toml
 ├── environment.txt
 └── README.md / README.zh-CN.md
@@ -143,8 +145,8 @@ cp .env.example .env
 编辑 `.env`，至少确认：
 
 - `HISPLATFORM_MINIO_*`：MinIO 地址、bucket、访问凭据；不要沿用示例凭据做非本地部署。
-- `HISPLATFORM_DATASET_SOURCE_ROOT`：本地数据集根目录。
-- `HISPLATFORM_EXTERNAL_REPOS_ROOT`：外部对比模型仓库根目录。
+- `HISPLATFORM_DATASET_SOURCE_ROOT`：项目内数据集根目录，默认 `data/dataset`。
+- `HISPLATFORM_EXTERNAL_REPOS_ROOT`：项目内对比模型源码目录，默认 `vendor/models/compare`。
 - `HISPLATFORM_API_PORT`：默认 8010。
 - `HISPLATFORM_DATABASE_URL`：默认 `sqlite:///var/hsi.db`。
 
@@ -195,6 +197,15 @@ HISPLATFORM_STORAGE_BACKEND=local
 对象会写入 `var/objects/`。
 
 ### 4. 导入数据集
+
+数据集默认从项目内 `data/dataset/` 读取（已 gitignore，不随仓库分发）。首次部署时把原始数据集复制进来，例如：
+
+```bash
+mkdir -p data
+rsync -a --exclude='.git' ../lab/Mamba_test/dataset/ data/dataset/
+```
+
+也可以把 `HISPLATFORM_DATASET_SOURCE_ROOT` 指向别的目录，但平台不会写回该目录。
 
 推荐先激活环境，再从项目根目录执行：
 
@@ -280,8 +291,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | `HISPLATFORM_MINIO_BUCKET` | `hsi-platform` | 对象存储 bucket |
 | `HISPLATFORM_MINIO_SECURE` | `false` | 是否使用 HTTPS |
 | `HISPLATFORM_MINIO_DATA_DIR` | `var/minio-data` | MinIO 数据目录（项目内，gitignore） |
-| `HISPLATFORM_DATASET_SOURCE_ROOT` | 相对路径 | 本地数据集根目录，按环境修改 |
-| `HISPLATFORM_EXTERNAL_REPOS_ROOT` | 相对路径 | 外部对比模型仓库根目录，按环境修改 |
+| `HISPLATFORM_DATASET_SOURCE_ROOT` | `data/dataset` | 项目内数据集根目录（gitignore） |
+| `HISPLATFORM_EXTERNAL_REPOS_ROOT` | `vendor/models/compare` | 项目内对比模型源码目录 |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | 同时运行的 run 数；SQLite 单机建议 1 |
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | 默认设备 |
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API 监听地址 |
@@ -313,7 +324,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 - 小数据量或零散文件：页面“数据集 → 上传数据集”，选择 `name`、可选 `slug` 和文件。
 - 批量本地数据：把数据集目录放在 `HISPLATFORM_DATASET_SOURCE_ROOT` 下，执行 `python scripts/ingest_all_datasets.py`，或页面“从源目录入库”。
 - 每个目录会成为一个数据集；目录内自动识别 cube/GT；支持的文件后缀见架构文档。
-- 原始数据目录通常在仓库外（由 `.env` 的 `HISPLATFORM_DATASET_SOURCE_ROOT` 指定）；入库时文件被上传到对象存储，仓库内只保留可重建的 `var/cache` 物化缓存。
+- 原始数据已复制到项目内 `data/dataset/`（由 `HISPLATFORM_DATASET_SOURCE_ROOT` 指定，已 gitignore）；入库时文件被上传到对象存储，训练缓存放在 `var/cache`。外部原始数据集不会再被写入。
 - 入库后检查数据集详情中的形状、类别数、标注像素、预览和 warning。GT 形状不匹配时会保留 warning，但可能影响训练，需要人工确认。
 
 ### 2. Split
@@ -448,7 +459,7 @@ python scripts/import_history.py --apply
 
 ## 项目边界与只读原则
 
-- **原始数据只读**：数据集源目录、`../lab/对比模型` 下的模型仓库和历史结果目录只读取，不写回、不修改原文件。
+- **原始数据只读**：外部数据集、模型仓库和历史结果目录只在复制/导入时读取；平台运行默认使用 `data/dataset` 和 `vendor/models/compare`，不写回、不修改原文件。
 - **模型代码副本**：19 个外部模型源码复制到 `vendor/models/compare/`，适配器和容器只使用副本；后续适配修改只改副本。
 - **结果落在项目内**：SQLite 在 `var/hsi.db`，MinIO 对象在 `var/minio-data/`，运行工作目录在 `var/work/`，缓存和日志在 `var/cache/`、`var/logs/`；这些目录都在项目内且已 gitignore。
 - **历史结果复制而非引用**：历史实验的指标写入本项目数据库，结果文件、日志、分类图和 checkpoint 复制进本项目 MinIO；原结果目录保持不变。

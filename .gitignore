@@ -10,6 +10,7 @@ frontend/.vite/
 var/
 data/cache/
 data/tmp/
+data/dataset/
 .env
 *.db
 *.db-wal

@@ -189,7 +189,9 @@ License:        GNU AGPLv3
   var/logs/                      API/MinIO/调度日志
   var/bin/minio                  MinIO 二进制
   var/objects/                   本地对象存储回退目录
+  data/dataset/                  项目内数据集副本（6.1 GB，gitignore）
   data/tmp/                      上传临时目录
+  vendor/models/compare/         19 个对比模型源码副本（项目内）
   var/minio-data/                MinIO 数据目录（项目内，gitignore）
   .env                           本地配置（gitignored，含环境相关外部路径/凭据）
 

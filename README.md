@@ -91,7 +91,9 @@ HISplatform/
 ├── docs/architecture.md
 ├── 日志/                       # numbered work logs (Chinese)
 ├── var/                        # runtime data (gitignored)
-├── data/                       # upload staging/cache (partly gitignored)
+├── data/
+│   ├── dataset/                # project-local dataset copies (gitignored)
+│   └── tmp/, cache/            # upload staging/cache
 ├── pyproject.toml
 ├── environment.txt
 └── README.md / README.zh-CN.md
@@ -120,7 +122,7 @@ cp .env.example .env
 Edit `.env` and confirm:
 
 - `HISPLATFORM_MINIO_*`: MinIO endpoint, bucket, and credentials. Replace example credentials outside local use.
-- `HISPLATFORM_DATASET_SOURCE_ROOT`: local dataset root.
+- `HISPLATFORM_DATASET_SOURCE_ROOT`: project-local dataset root, default `data/dataset`.
 - `HISPLATFORM_EXTERNAL_REPOS_ROOT`: external model repository root.
 - `HISPLATFORM_API_PORT`: 8010 in the example.
 - `HISPLATFORM_DATABASE_URL`: defaults to `sqlite:///var/hsi.db`.
@@ -172,6 +174,15 @@ HISPLATFORM_STORAGE_BACKEND=local
 Objects are then stored under `var/objects/`.
 
 ### 4. Ingest datasets
+
+Datasets are read from the project-local `data/dataset/` (gitignored, not distributed with the repository). Copy the original dataset tree once:
+
+```bash
+mkdir -p data
+rsync -a --exclude='.git' ../lab/Mamba_test/dataset/ data/dataset/
+```
+
+You can point `HISPLATFORM_DATASET_SOURCE_ROOT` elsewhere, but the platform never writes back to that directory.
 
 ```bash
 source ~/miniconda3/etc/profile.d/conda.sh
@@ -245,7 +256,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | `HISPLATFORM_MINIO_BUCKET` | `hsi-platform` | Object bucket |
 | `HISPLATFORM_MINIO_SECURE` | `false` | Use HTTPS |
 | `HISPLATFORM_MINIO_DATA_DIR` | `var/minio-data` | MinIO data directory inside the project (gitignored) |
-| `HISPLATFORM_DATASET_SOURCE_ROOT` | relative path | Local dataset root |
+| `HISPLATFORM_DATASET_SOURCE_ROOT` | `data/dataset` | Project-local dataset root (gitignored) |
 | `HISPLATFORM_EXTERNAL_REPOS_ROOT` | relative path | External model repository root |
 | `HISPLATFORM_MAX_CONCURRENT_RUNS` | `1` | Concurrent runs; keep 1 for SQLite |
 | `HISPLATFORM_DEFAULT_DEVICE` | `auto` | Default device |
@@ -272,7 +283,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 
 ## Workflow (dataset → split → run → compare)
 
-1. **Dataset**: upload files or ingest a local dataset directory. The source directory is usually outside the repository (configured by `HISPLATFORM_DATASET_SOURCE_ROOT`); files are copied into object storage, and only rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
+1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
 2. **Split**: create a fixed-count, ratio, reference-protocol, or predefined-mask split. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
 3. **Run**: choose the dataset version, split, model, parameters, seed/repeats, and device. If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler. Multi-seed runs are grouped automatically.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
@@ -348,7 +359,7 @@ python scripts/import_history.py --apply
 
 ## Project boundaries and read-only sources
 
-- **Original data is read-only**: dataset roots, model repositories under `../lab/对比模型`, and historical result directories are only read, never written back or modified.
+- **Original data is read-only**: external datasets, model repositories, and historical result directories are only read during copy/import; the running platform uses `data/dataset` and `vendor/models/compare`, and never writes back to the originals.
 - **Model source copies**: the 19 external model repositories are copied to `vendor/models/compare/`; adapters and containers use the copies. Future model changes go into the copies only.
 - **Results stay in the project**: SQLite at `var/hsi.db`, MinIO objects at `var/minio-data/`, run work directories at `var/work/`, caches and logs at `var/cache/` and `var/logs/`. All are project-local and gitignored.
 - **Historical results are copied, not referenced**: metrics go into the project database, while result files, logs, maps and checkpoints are copied into the project MinIO; source result directories stay untouched.
