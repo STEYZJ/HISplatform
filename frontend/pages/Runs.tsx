@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { RiAddLine, RiFlaskLine, RiSearchLine } from "@remixicon/react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { RiAddLine, RiFlaskLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
-import { Select, SelectItem } from "@/components/base/select/select";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { RunsTable } from "@/src/components/RunsTable";
+import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
 
@@ -16,13 +15,19 @@ const PAGE_SIZE = 50;
 
 export default function RunsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<"runs" | "groups">("runs");
-  const [status, setStatus] = useState("");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<RunFilterState>(() => ({
+    ...EMPTY_RUN_FILTERS,
+    modelId: searchParams.get("model_id") || "",
+    datasetId: searchParams.get("dataset_id") || "",
+    stage: searchParams.get("stage") || "",
+    q: searchParams.get("q") || "",
+  }));
   const [page, setPage] = useState(0);
   const { data, isLoading } = useQuery({
-    queryKey: ["runs", status, query, page],
-    queryFn: () => api.runs({ status: status || undefined, q: query || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+    queryKey: ["runs", filters, page],
+    queryFn: () => api.runs(runFilterParams(filters, PAGE_SIZE, page * PAGE_SIZE)),
     refetchInterval: (q) => (q.state.data?.items?.some((item) => ["running", "queued"].includes(item.status)) ? 5000 : false),
   });
   const total = data?.total ?? 0;
@@ -41,15 +46,8 @@ export default function RunsPage() {
           <Tab id="groups">实验组 ({groups?.length ?? 0})</Tab>
         </TabList>
         <TabPanel id="runs" className="flex flex-col gap-4">
-          <Surface className="flex flex-wrap items-end gap-3">
-            <Input aria-label="搜索实验" placeholder="搜索实验名称" className="min-w-[240px] flex-1" value={query} onChange={(value) => { setQuery(value); setPage(0); }} leadingIcon={RiSearchLine} />
-            <Select label="状态" className="w-40" selectedKey={status || "all"} onSelectionChange={(key) => { setStatus(String(key) === "all" ? "" : String(key)); setPage(0); }}>
-              <SelectItem id="all">全部状态</SelectItem>
-              <SelectItem id="running">训练中</SelectItem>
-              <SelectItem id="queued">排队中</SelectItem>
-              <SelectItem id="completed">已完成</SelectItem>
-              <SelectItem id="failed">失败</SelectItem>
-            </Select>
+          <Surface>
+            <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
           </Surface>
           <Surface>
             {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} /> : (

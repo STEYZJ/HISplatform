@@ -77,7 +77,10 @@ export default function ModelDetailPage() {
         </Surface>
       </div>
       <Surface>
-        <SectionHeader title="最近实验" />
+        <SectionHeader
+          title="实验记录"
+          actions={<Button size="small" variant="secondary" onClick={() => navigate(`/runs?model_id=${model.id}`)}>查看全部实验</Button>}
+        />
         {model.last_run ? (
           <Button variant="secondary" className="mt-3" onClick={() => navigate(`/runs/${model.last_run!.id}`)}>{model.last_run.name}</Button>
         ) : <div className="mt-3 text-body-regular text-text-tertiary">还没有实验。</div>}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,6 +21,7 @@ from ..models import (
     Run,
     RunGroup,
     RunMetric,
+    RunParam,
     Split,
     utcnow,
 )
@@ -91,6 +93,11 @@ def list_runs(
     stage: str | None = None,
     kind: str | None = None,
     q: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    seed: int | None = None,
+    param_key: str | None = None,
+    param_value: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_db),
@@ -117,6 +124,26 @@ def list_runs(
             select(DatasetVersion.id).where(DatasetVersion.dataset_id == dataset_id)
         ).all()
         conditions.append(Run.dataset_version_id.in_(version_ids or [-1]))
+    if date_from:
+        conditions.append(Run.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc))
+    if date_to:
+        conditions.append(Run.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
+    if seed is not None:
+        conditions.append(Run.seed == seed)
+    if param_key and param_value:
+        values = {param_value}
+        try:
+            number = float(param_value)
+            values.add(str(int(number)) if number.is_integer() else repr(number))
+            values.add(str(number))
+        except ValueError:
+            pass
+        param_runs = select(RunParam.run_id).where(
+            RunParam.section == "model",
+            RunParam.key == param_key,
+            RunParam.value_text.in_(values),
+        )
+        conditions.append(Run.id.in_(param_runs))
     for condition in conditions:
         stmt = stmt.where(condition)
         count_stmt = count_stmt.where(condition)

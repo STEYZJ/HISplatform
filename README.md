@@ -36,7 +36,7 @@ In progress / not finished:
 - **Per-epoch metrics**: OA, AA, Kappa, per-class accuracy/F1/support, and confusion matrices; metrics are committed every epoch and streamed to the UI.
 - **Checkpoints and maps**: best/last checkpoints, full-scene classification maps, and native checkpoint inference.
 - **Run management**: single runs or multi-seed groups; stage, tags, notes; queueing, GPU selection, cancellation, retry, deletion.
-- **Comparison**: compare runs or groups by final metrics, training curves, per-class accuracy, confusion matrices, classification maps, and configuration differences; warns when splits/datasets differ; exports JSON/CSV/Markdown.
+- **Comparison**: choose a model, then filter its experiment records by dataset, date, stage and parameters before selecting 2–8 runs; compare final metrics, curves, per-class accuracy, confusion matrices, maps and configuration differences, with split/dataset warnings.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters.
 - **Model assets**: every completed training run creates an immutable model asset bound to its best checkpoint. Assets are grouped by base model, with datasets, seeds and parameter variants under each group; renaming never overwrites older models.

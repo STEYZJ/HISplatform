@@ -310,11 +310,11 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型库 | `/models` | 按 family 分组、搜索、同步注册表、环境自检（doctor） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run |
 | 模型资产 | `/model-assets` | 按基础模型分组；展开查看不同数据集/种子/参数变体，重命名、下载 checkpoint、回到实验 |
-| 实验列表 | `/runs` | 状态/模型/数据集/stage/名称筛选；run 列表与实验组列表 |
+| 实验列表 | `/runs` | 先选模型，再按数据集、日期、参数、阶段、状态筛选；分页浏览全部实验记录与实验组 |
 | 新建实验 | `/runs/new` | 选择数据集版本、已有或新建 split、模型、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
-| 对比中心 | `/compare`、`/compare/:id` | 选择 run/实验组，比较指标、曲线、逐类精度、混淆矩阵、分类图、配置差异；保存/导出 |
+| 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |
 | 系统设置 | `/settings` | 平台信息、API/路径、存储用量、GPU、同步模型库、已保存对比管理 |
 
 ## 典型工作流

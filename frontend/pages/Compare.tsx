@@ -1,32 +1,38 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { RiGitMergeLine, RiPlayListLine, RiSearchLine } from "@remixicon/react";
+import { RiGitMergeLine, RiPlayListLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Chip } from "@/components/base/badges/chip";
 import { Heatmap, MetricChart } from "@/src/components/charts";
+import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
+
+const PAGE_SIZE = 50;
 
 export default function ComparePage() {
   const [params, setParams] = useSearchParams();
   const initialRuns = useMemo(() => (params.get("runs") || "").split(",").map(Number).filter(Boolean), [params]);
+  const started = Boolean(params.get("runs"));
   const [selected, setSelected] = useState<number[]>(initialRuns);
   const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<RunFilterState>({ ...EMPTY_RUN_FILTERS, status: "completed" });
+  const [page, setPage] = useState(0);
   const { data: available } = useQuery({
-    queryKey: ["runs", "compare", query],
-    queryFn: () => api.runs({ status: "completed", q: query || undefined, limit: 200 }),
+    queryKey: ["runs", "compare", filters, page],
+    queryFn: () => api.runs(runFilterParams({ ...filters, status: "completed" }, PAGE_SIZE, page * PAGE_SIZE)),
   });
-  const { data: payload, isLoading } = useQuery({
-    queryKey: ["comparison-preview", selected],
-    queryFn: () => api.previewComparison({ name: "preview", run_ids: selected, group_ids: [], options: {} }),
-    enabled: selected.length >= 2,
+  const preview = useQuery({
+    queryKey: ["comparison-preview", params.get("runs")],
+    queryFn: () => api.previewComparison({ name: "preview", run_ids: initialRuns, group_ids: [], options: {} }),
+    enabled: started && initialRuns.length >= 2,
   });
+  const payload = started ? preview.data : undefined;
+  const isLoading = started ? preview.isLoading : false;
 
   const series = useMemo(() => {
     if (!payload) return [];
@@ -43,40 +49,63 @@ export default function ComparePage() {
     <AppFrame
       title="对比中心"
       eyebrow="对比中心"
-      actions={<Button leadingIcon={RiGitMergeLine} disabled={selected.length < 2} onClick={() => setParams({ runs: selected.join(",") })}>开始对比 ({selected.length})</Button>}
+      actions={
+        started ? (
+          <Button variant="secondary" onClick={() => setParams({})}>重新选择</Button>
+        ) : (
+          <Button leadingIcon={RiGitMergeLine} disabled={selected.length < 2 || selected.length > 8} onClick={() => setParams({ runs: selected.join(",") })}>开始对比 ({selected.length})</Button>
+        )
+      }
     >
       {!payload ? (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Surface>
-            <SectionHeader title="选择实验" subtitle="勾选 2–8 个已完成实验" actions={<span className="text-caption-1-medium text-text-tertiary">{available ? `${available.total} 个匹配 · 显示 ${available.items.length}` : ""}</span>} />
-            <Input
-              aria-label="搜索可对比实验"
-              placeholder="搜索实验名称、模型或数据集"
-              className="mt-3"
-              value={query}
-              onChange={setQuery}
-              leadingIcon={RiSearchLine}
-            />
-            <div className="mt-3 flex max-h-[480px] flex-col divide-y divide-border-secondary overflow-auto">
-              {(available?.items || []).map((run) => (
-                <label key={run.id} className="flex cursor-pointer items-center gap-3 py-3">
-                  <Checkbox isSelected={selected.includes(run.id)} onChange={(checked) => setSelected((prev) => checked ? [...prev, run.id] : prev.filter((id) => id !== run.id))} aria-label={run.name} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body-medium text-text-primary">#{run.id} {run.name}</span>
-                    <span className="block text-caption-2-regular text-text-tertiary">{run.model?.name} · {run.dataset?.slug} · 种子 {run.seed}</span>
-                  </span>
-                  <span className="font-mono text-body-medium text-text-primary">{formatMetric(run.metrics?.oa)}</span>
-                </label>
-              ))}
-              {!available?.items.length && <EmptyState icon={<RiPlayListLine className="size-6" />} title="没有可对比的已完成实验" description="先完成至少两个实验。" action={<Link to="/runs/new"><Button variant="secondary">新建实验</Button></Link>} />}
+            <SectionHeader title="选择实验" subtitle="先选模型，再按数据集、日期、参数筛选；勾选 2–8 个" actions={<span className="text-caption-1-medium text-text-tertiary">{available ? `${available.total} 个匹配 · 显示 ${available.items.length}` : ""}</span>} />
+            <div className="mt-3">
+              <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} showStatus={false} />
             </div>
+            <div className="mt-3 flex max-h-[480px] flex-col divide-y divide-border-secondary overflow-auto">
+              {(available?.items || []).map((run) => {
+                const checked = selected.includes(run.id);
+                return (
+                  <label key={run.id} className={`flex items-center gap-3 py-3 ${!checked && selected.length >= 8 ? "opacity-45" : "cursor-pointer"}`}>
+                    <Checkbox isSelected={checked} isDisabled={!checked && selected.length >= 8} onChange={(value) => setSelected((prev) => value ? [...prev, run.id] : prev.filter((id) => id !== run.id))} aria-label={run.name} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body-medium text-text-primary">#{run.id} {run.name}</span>
+                      <span className="block text-caption-2-regular text-text-tertiary">{run.model?.name} · {run.dataset?.name} · 种子 {run.seed}</span>
+                    </span>
+                    <span className="font-mono text-body-medium text-text-primary">{formatMetric(run.metrics?.oa)}</span>
+                  </label>
+                );
+              })}
+              {!available?.items.length && <EmptyState icon={<RiPlayListLine className="size-6" />} title="没有可对比的已完成实验" description="调整模型或筛选条件，或先完成实验。" action={<Link to="/runs/new"><Button variant="secondary">新建实验</Button></Link>} />}
+            </div>
+            {available?.items.length ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-secondary pt-3">
+                <span className="text-caption-1-medium text-text-tertiary">
+                  第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, available.total)} 条，共 {available.total} 条
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button size="small" variant="secondary" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>上一页</Button>
+                  <span className="font-mono text-caption-1-medium text-text-tertiary">{page + 1} / {Math.max(1, Math.ceil(available.total / PAGE_SIZE))}</span>
+                  <Button size="small" variant="secondary" disabled={page + 1 >= Math.ceil(available.total / PAGE_SIZE)} onClick={() => setPage((value) => value + 1)}>下一页</Button>
+                </div>
+              </div>
+            ) : null}
           </Surface>
           <Surface>
             <SectionHeader title="已选实验" subtitle="2–8 个" />
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {selected.map((id) => <Chip key={id} color="blue">#{id}</Chip>)}
+              {selected.map((id) => (
+                <button key={id} type="button" onClick={() => setSelected((prev) => prev.filter((item) => item !== id))} aria-label={`移除实验 #${id}`}>
+                  <Chip color="blue">#{id} ×</Chip>
+                </button>
+              ))}
               {!selected.length && <span className="text-body-regular text-text-tertiary">尚未选择</span>}
             </div>
+            {selected.length > 0 && (
+              <Button size="small" variant="secondary" className="mt-3" onClick={() => setSelected([])}>清空选择</Button>
+            )}
           </Surface>
         </div>
       ) : (
