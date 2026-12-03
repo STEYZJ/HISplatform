@@ -181,9 +181,9 @@ export default function ModelDetailPage() {
 
       <Surface>
         <SectionHeader title="文献" subtitle="模型对应的论文与出处" />
-        <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+        <div className="mt-3 flex flex-col gap-2">
           {(model.literature || []).length ? model.literature!.map((item) => (
-            <article key={`${item.title}-${item.year || ""}`} className="py-4 first:pt-0 last:pb-0">
+            <article key={`${item.title}-${item.year || ""}`} className="rounded-xl bg-background-primary-default p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   {item.url ? (

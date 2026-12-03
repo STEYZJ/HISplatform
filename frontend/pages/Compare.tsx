@@ -64,7 +64,7 @@ export default function ComparePage() {
             <div className="mt-3">
               <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} showStatus={false} />
             </div>
-            <div className="mt-3 flex max-h-[480px] flex-col divide-y divide-border-secondary overflow-auto">
+            <div className="mt-3 flex max-h-[480px] flex-col gap-1 overflow-auto">
               {(available?.items || []).map((run) => {
                 const checked = selected.includes(run.id);
                 return (

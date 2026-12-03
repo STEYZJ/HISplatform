@@ -182,7 +182,7 @@ export default function DashboardPage() {
       <div className="grid gap-4 xl:grid-cols-2">
         <Surface>
           <SectionHeader title="最佳结果" subtitle="按最终 / 最佳 OA 排序" />
-          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+          <div className="mt-3 flex flex-col gap-1">
             {data.best_runs.length ? data.best_runs.map((run, index) => (
               <button
                 key={run.id}
@@ -203,7 +203,7 @@ export default function DashboardPage() {
 
         <Surface>
           <SectionHeader title="当前队列" subtitle="调度器按顺序执行" actions={<Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => queryClient.invalidateQueries({ queryKey: ["dashboard"] })}>刷新</Button>} />
-          <div className="mt-3 flex flex-col divide-y divide-border-secondary">
+          <div className="mt-3 flex flex-col gap-1">
             {data.running_runs.length ? data.running_runs.map((run) => (
               <button key={run.id} className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-background-secondary-hover" onClick={() => navigate(`/runs/${run.id}`)}>
                 <RiServerLine className="size-4 text-accent-400" />
