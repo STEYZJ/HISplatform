@@ -5,14 +5,28 @@ import { Button } from "@/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { ProgressCircle } from "@/components/base/progress/progress";
 
-function Gauge({ value, label, detail, className }: { value: number; label: string; detail: string; className: string }) {
-  const safe = Math.max(0, Math.min(100, value));
+function Gauge({
+  value,
+  maxValue = 100,
+  center,
+  label,
+  detail,
+  className,
+}: {
+  value: number;
+  maxValue?: number;
+  center?: string;
+  label: string;
+  detail: string;
+  className: string;
+}) {
+  const percentage = Math.max(0, Math.min(100, (value / Math.max(1, maxValue)) * 100));
   return (
     <div className="flex min-w-[130px] flex-col items-center gap-2">
       <div className="relative inline-flex">
-        <ProgressCircle size="xl" value={safe} aria-label={label} className={className} />
+        <ProgressCircle size="xl" value={value} maxValue={maxValue} aria-label={label} className={className} />
         <span className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-mono text-title-3-semibold tabular-nums text-text-primary">{Math.round(safe)}%</span>
+          <span className="font-mono text-title-3-semibold tabular-nums text-text-primary">{center ?? `${Math.round(percentage)}%`}</span>
           <span className="text-caption-2-medium text-text-tertiary">{label}</span>
         </span>
       </div>
@@ -59,10 +73,14 @@ export function GpuDetailModal({
                 detail={`${Math.round(data.memory_used_mb / 1024)} / ${Math.round(data.memory_total_mb / 1024)} GB`}
                 className="text-chart-2"
               />
-              <div className="flex min-w-[100px] flex-col items-center gap-2">
-                <div className="font-mono text-title-2-medium tabular-nums text-text-primary">{data.process_count}</div>
-                <div className="text-caption-2-medium text-text-tertiary">进程数</div>
-              </div>
+              <Gauge
+                value={data.process_count}
+                maxValue={Math.max(8, data.process_count)}
+                center={String(data.process_count)}
+                label="进程数"
+                detail={`${data.process_count} 个进程`}
+                className="text-chart-3"
+              />
             </div>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left">
