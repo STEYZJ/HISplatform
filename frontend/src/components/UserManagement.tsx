@@ -5,26 +5,15 @@ import { RiAddLine, RiEditLine, RiGroupLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { Button } from "@/components/base/buttons/button";
-import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { SectionHeader, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
+import { tagLabel } from "@/lib/tags";
 import { formatDate } from "@/lib/format";
 import type { AuthUser, UserRole } from "@/types";
-
-const ROLE_LABELS: Record<UserRole, string> = {
-  admin: "管理员",
-  researcher: "研究员",
-  viewer: "只读",
-};
-
-const ROLE_COLORS: Record<UserRole, "lime" | "blue" | "neutral"> = {
-  admin: "blue",
-  researcher: "lime",
-  viewer: "neutral",
-};
 
 export function UserManagement() {
   const { isAdmin, user: current } = useAuth();
@@ -133,8 +122,8 @@ export function UserManagement() {
                   <div className="text-body-medium text-text-primary">{item.display_name || item.username}</div>
                   <div className="font-mono text-caption-2-regular text-text-tertiary">@{item.username}{item.id === current?.id ? " · 当前用户" : ""}</div>
                 </TableCell>
-                <TableCell><Chip variant="caption" color={ROLE_COLORS[item.role]}>{ROLE_LABELS[item.role]}</Chip></TableCell>
-                <TableCell><Chip variant="caption" color={item.is_active ? "lime" : "rose"}>{item.is_active ? "启用" : "停用"}</Chip></TableCell>
+                <TableCell><Tag domain="user_role" value={item.role} /></TableCell>
+                <TableCell><Tag domain="account_status" value={item.is_active ? "active" : "inactive"} /></TableCell>
                 <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.run_count ?? 0}</TableCell>
                 <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.dataset_count ?? 0}</TableCell>
                 <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDate(item.last_login_at)}</TableCell>
@@ -153,9 +142,9 @@ export function UserManagement() {
             <Input label="显示名称" value={displayName} onChange={setDisplayName} placeholder="例如 张三" />
             <Input label="初始密码" type="password" value={password} onChange={setPassword} placeholder="至少 8 位" />
             <Select label="角色" selectedKey={role} onSelectionChange={(key) => setRole(String(key) as UserRole)}>
-              <SelectItem id="admin">管理员</SelectItem>
-              <SelectItem id="researcher">研究员</SelectItem>
-              <SelectItem id="viewer">只读</SelectItem>
+              <SelectItem id="admin">{tagLabel("user_role", "admin")}</SelectItem>
+              <SelectItem id="researcher">{tagLabel("user_role", "researcher")}</SelectItem>
+              <SelectItem id="viewer">{tagLabel("user_role", "viewer")}</SelectItem>
             </Select>
           </div>
         </ModalBody>
@@ -171,9 +160,9 @@ export function UserManagement() {
           <div className="flex flex-col gap-3">
             <Input label="显示名称" value={displayName} onChange={setDisplayName} />
             <Select label="角色" selectedKey={role} onSelectionChange={(key) => setRole(String(key) as UserRole)}>
-              <SelectItem id="admin">管理员</SelectItem>
-              <SelectItem id="researcher">研究员</SelectItem>
-              <SelectItem id="viewer">只读</SelectItem>
+              <SelectItem id="admin">{tagLabel("user_role", "admin")}</SelectItem>
+              <SelectItem id="researcher">{tagLabel("user_role", "researcher")}</SelectItem>
+              <SelectItem id="viewer">{tagLabel("user_role", "viewer")}</SelectItem>
             </Select>
             <Select label="状态" selectedKey={active} onSelectionChange={(key) => setActive(String(key))}>
               <SelectItem id="active">启用</SelectItem>

@@ -9,13 +9,12 @@ import {
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { Avatar } from "@/components/base/avatar/avatar";
-import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SectionHeader, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
+import { tagLabel } from "@/lib/tags";
 import { formatDate } from "@/lib/format";
-
-const ROLE_LABELS = { admin: "管理员", researcher: "研究员", viewer: "只读" } as const;
 
 export function AccountSettings() {
   const { user, refresh } = useAuth();
@@ -28,7 +27,7 @@ export function AccountSettings() {
   const name = user.display_name || user.username;
   const rows = [
     { icon: RiAtLine, label: "用户名", value: `@${user.username}` },
-    { icon: RiShieldUserLine, label: "角色", value: ROLE_LABELS[user.role] },
+    { icon: RiShieldUserLine, label: "角色", value: tagLabel("user_role", user.role) },
     { icon: RiCalendarLine, label: "注册时间", value: formatDate(user.created_at) },
     { icon: RiTimeLine, label: "最近登录", value: formatDate(user.last_login_at) },
   ];
@@ -72,9 +71,7 @@ export function AccountSettings() {
           <div className="text-title-2-medium text-text-primary">{name}</div>
           <div className="flex flex-wrap items-center justify-center gap-2 text-body-regular text-text-tertiary">
             <span>@{user.username}</span>
-            <Chip variant="caption" color={user.role === "admin" ? "blue" : user.role === "researcher" ? "lime" : "neutral"}>
-              {ROLE_LABELS[user.role]}
-            </Chip>
+            <Tag domain="user_role" value={user.role} />
           </div>
         </div>
 

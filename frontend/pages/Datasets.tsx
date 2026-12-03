@@ -10,6 +10,7 @@ import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatDate } from "@/lib/format";
 import type { Dataset } from "@/types";
 
@@ -82,7 +83,7 @@ export default function DatasetsPage() {
                   </div>
                   <div className="absolute right-3 top-3 flex gap-1">
                     <Chip variant="caption" color="neutral">v{dataset.latest_version?.version ?? 1}</Chip>
-                    {dataset.builtin && <Chip variant="caption" color="blue">内置</Chip>}
+                    {dataset.builtin && <Tag domain="dataset_flag" value="builtin" />}
                   </div>
                 </div>
                 <div className="flex flex-col gap-3 p-4">

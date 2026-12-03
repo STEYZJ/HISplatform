@@ -11,6 +11,8 @@ import { Input } from "@/components/base/input/input";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
+import { tagLabel } from "@/lib/tags";
 import type { ModelInfo } from "@/types";
 
 type ModelBaseGroup = { base: string; family: string; variants: ModelInfo[] };
@@ -35,11 +37,11 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
       </div>
       <p className="line-clamp-2 min-h-10 text-body-regular text-text-tertiary">{first.description || "暂无描述"}</p>
       <div className="flex flex-wrap gap-1.5">
-        <Chip color={first.source_type === "native" ? "lime" : "purple"} variant="caption">{first.source_type === "native" ? "原生训练" : "外部适配"}</Chip>
+        <Tag domain="model_source" value={first.source_type} />
         <Chip color="neutral" variant="caption">{allDatasets ? "全部数据集" : `${supported.size} 数据集`}</Chip>
         {multiple && <Chip color="purple" variant="caption">{group.variants.length} 个代码变体</Chip>}
-        {Boolean(first.capabilities?.per_epoch_metrics) && <Chip color="cyan" variant="caption">逐 epoch</Chip>}
-        {Boolean(first.capabilities?.classification_map) && <Chip color="lime" variant="caption">分类图</Chip>}
+        {Boolean(first.capabilities?.per_epoch_metrics) && <Tag domain="capability" value="per_epoch_metrics" />}
+        {Boolean(first.capabilities?.classification_map) && <Tag domain="capability" value="classification_map" />}
       </div>
       {multiple && (
         <div className="flex flex-col gap-1.5">
@@ -131,7 +133,7 @@ export default function ModelsPage() {
       {isLoading ? <Surface><div className="py-16 text-center text-text-tertiary">加载模型库…</div></Surface> : groups.length ? groups.map(([family, items]) => (
         <section key={family} className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-title-3-semibold text-text-primary">{family}</h2>
+            <h2 className="text-title-3-semibold text-text-primary">{tagLabel("model_family", family)}</h2>
             <div className="h-px flex-1 bg-border-secondary" />
             <span className="text-caption-1-medium text-text-tertiary">{items.length}</span>
           </div>

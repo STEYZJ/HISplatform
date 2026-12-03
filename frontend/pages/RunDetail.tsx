@@ -6,10 +6,10 @@ import { api, subscribeRunEvents, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
 import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatDateTime, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
 
 const PHASES = ["train", "val", "test"];
@@ -151,7 +151,7 @@ export default function RunDetailPage() {
                 { label: "阶段", value: run.stage || "—" },
                 { label: "标签", value: run.tags.length ? (
                   <span className="flex flex-wrap justify-end gap-1">
-                    {run.tags.map((tag) => <Chip key={tag} variant="caption" color="neutral">{tag}</Chip>)}
+                    {run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}
                   </span>
                 ) : "—" },
                 { label: "种子", value: run.seed },
@@ -197,7 +197,7 @@ export default function RunDetailPage() {
                   <TableRow key={checkpoint.id} id={String(checkpoint.id)}>
                     <TableCell>
                       <span className="font-mono text-body-medium text-text-primary">epoch {checkpoint.epoch}</span>
-                      {checkpoint.is_best && <Chip color="lime" variant="caption" className="ms-2">best</Chip>}
+                      {checkpoint.is_best && <Tag domain="asset_flag" value="best" className="ms-2" />}
                     </TableCell>
                     <TableCell className="text-right font-mono text-caption-1-medium text-text-tertiary">{formatMetric(checkpoint.metrics?.oa)}</TableCell>
                     <TableCell className="text-right">

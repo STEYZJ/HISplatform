@@ -12,6 +12,7 @@ import { Button as AriaButton } from "react-aria-components";
 import { RiArrowRightSLine } from "@remixicon/react";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { cx } from "@/utils/cx";
+import { tagLabel } from "@/lib/tags";
 
 /**
  * Figma source: Board UI → sidebar account menu (node 3828:3895).
@@ -27,12 +28,6 @@ import { cx } from "@/utils/cx";
  */
 
 type AvatarColor = "neutral" | "lime" | "pink";
-
-const ROLE_LABELS: Record<UserRole, string> = {
-  admin: "管理员",
-  researcher: "研究员",
-  viewer: "只读",
-};
 
 function roleColor(role: UserRole): AvatarColor {
   if (role === "admin") return "neutral";
@@ -81,7 +76,7 @@ function UserMenuItem({
     >
       <Avatar size="xs" color={roleColor(role)} initials={name.slice(0, 1).toUpperCase()} />
       <span className="truncate text-body-medium text-text-primary">{name}</span>
-      <span className="ms-auto shrink-0 text-caption-2-regular text-text-tertiary">{ROLE_LABELS[role]}</span>
+      <span className="ms-auto shrink-0 text-caption-2-regular text-text-tertiary">{tagLabel("user_role", role)}</span>
     </AriaButton>
   ));
 }

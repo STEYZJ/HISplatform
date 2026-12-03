@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { Chip, type ChipColor } from "@/components/base/badges/chip";
+import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { cx } from "@/utils/cx";
+import { statusMeta } from "@/lib/tags";
 
 export function Surface({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return <section id={id} className={cx("rounded-2xl bg-background-secondary-default p-5", className)}>{children}</section>;
@@ -29,23 +30,8 @@ export function SectionHeader({
   );
 }
 
-const STATUS: Record<string, { label: string; color: ChipColor }> = {
-  queued: { label: "排队中", color: "neutral" },
-  starting: { label: "启动中", color: "blue" },
-  running: { label: "训练中", color: "cyan" },
-  cancelling: { label: "取消中", color: "yellow" },
-  completed: { label: "已完成", color: "lime" },
-  failed: { label: "失败", color: "rose" },
-  cancelled: { label: "已取消", color: "gray" },
-  ready: { label: "就绪", color: "lime" },
-  needs_gt: { label: "缺少真值", color: "yellow" },
-  ingesting: { label: "入库中", color: "blue" },
-  unavailable: { label: "环境未就绪", color: "rose" },
-  unknown: { label: "未检测", color: "neutral" },
-};
-
 export function StatusChip({ status, className }: { status: string; className?: string }) {
-  const meta = STATUS[status] || { label: status || "未知", color: "neutral" as ChipColor };
+  const meta = statusMeta(status);
   return <Chip color={meta.color} variant="bold" className={className}>{meta.label}</Chip>;
 }
 

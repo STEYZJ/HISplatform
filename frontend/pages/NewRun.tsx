@@ -14,6 +14,7 @@ import { ParamField } from "@/src/components/ParamField";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
 import type { ParamSpec } from "@/types";
+import { tagLabel } from "@/lib/tags";
 
 const EXPERIMENT_PARAM_KEYS = new Set([
   "epochs", "epochs_requested", "epochs_ran",
@@ -68,12 +69,11 @@ export default function NewRunPage() {
   const familyOptions = useMemo(() => {
     const counts = new Map<string, number>();
     (models || []).forEach((item) => counts.set(item.family, (counts.get(item.family) || 0) + 1));
-    const labels: Record<string, string> = { Classical: "经典机器学习" };
     return [
       { key: "all", label: "全部", count: models?.length || 0 },
       ...Array.from(counts.entries())
         .sort((a, b) => b[1] - a[1])
-        .map(([key, count]) => ({ key, label: labels[key] || key, count })),
+        .map(([key, count]) => ({ key, label: tagLabel("model_family", key), count })),
     ];
   }, [models]);
   const visibleModels = useMemo(
@@ -315,7 +315,7 @@ export default function NewRunPage() {
             >
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-body-medium text-text-primary">{item.name}</span>
-                <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{item.family}</span>
+                <span className="mt-0.5 text-caption-2-medium uppercase text-text-tertiary">{tagLabel("model_family", item.family)}</span>
               </span>
             </Radio>
           ))}

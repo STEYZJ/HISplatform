@@ -9,9 +9,9 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
-import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
 export default function DatasetDetailPage() {
@@ -188,7 +188,7 @@ export default function DatasetDetailPage() {
               <TableBody>
                 {(files || []).map((file: any) => (
                   <TableRow key={file.id} id={String(file.id)}>
-                    <TableCell><Chip variant="caption" color="neutral">{file.role}</Chip></TableCell>
+                    <TableCell><Tag domain="file_role" value={file.role} /></TableCell>
                     <TableCell>
                       <div className="max-w-[240px] truncate text-caption-1-medium text-text-primary" title={file.relative_path}>{file.relative_path}</div>
                     </TableCell>

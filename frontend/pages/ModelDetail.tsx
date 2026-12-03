@@ -6,34 +6,11 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate } from "@/lib/format";
 import type { ParamSpec } from "@/types";
-
-const CAPABILITY_VALUES: Record<string, Record<string, string>> = {
-  input_type: { spectra: "光谱向量", patch: "切片", patch3d: "三维切片" },
-  backend: { torch: "PyTorch", sklearn: "scikit-learn", tensorflow: "TensorFlow" },
-};
-
-const CAPABILITY_LABELS: Record<string, string> = {
-  per_epoch_metrics: "逐 epoch 指标",
-  classification_map: "分类图",
-  checkpoints: "权重文件",
-  inference: "推理",
-  sklearn: "sklearn",
-  input_type: "输入",
-  requires_patch: "需要切片",
-  backend: "后端",
-};
-
-const PARAM_TYPE_COLORS: Record<string, ChipColor> = {
-  int: "blue",
-  float: "purple",
-  bool: "lime",
-  select: "cyan",
-  str: "neutral",
-};
+import { Tag } from "@/src/components/Tag";
+import { tagLabel } from "@/lib/tags";
 
 function paramDefault(value: unknown) {
   if (value === undefined || value === null) return "—";
@@ -58,7 +35,7 @@ function ParamCard({ param }: { param: ParamSpec }) {
             {param.cli && <code className="rounded-md bg-background-tertiary-default px-1.5 py-0.5 font-mono text-caption-2-regular text-text-tertiary">{param.cli}</code>}
           </div>
         </div>
-        <Chip variant="caption" color={PARAM_TYPE_COLORS[param.type] || "neutral"}>{param.type}</Chip>
+        <Tag domain="param_type" value={param.type} />
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         <span className="shrink-0 text-caption-1-medium text-text-tertiary">默认值</span>
@@ -120,8 +97,9 @@ export default function ModelDetailPage() {
             <KeyValueTable
               ariaLabel="模型信息"
               items={[
-                { label: "来源", value: model.source_type === "native" ? "平台原生" : "外部适配器" },
+                { label: "来源", value: tagLabel("model_source", model.source_type) },
                 { label: "基模型", value: baseModel },
+                { label: "模型家族", value: tagLabel("model_family", model.family) },
                 ...(siblings.length > 1 && model.variant_label ? [{ label: "代码变体", value: model.variant_label }] : []),
                 { label: "支持数据集", value: model.supported_datasets.includes("*") ? "全部" : model.supported_datasets.join(", "), wrap: true },
                 { label: "实验次数", value: model.run_count ?? 0 },
@@ -133,12 +111,15 @@ export default function ModelDetailPage() {
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {Object.entries(model.capabilities || {}).flatMap(([key, value]) => {
-              const label = CAPABILITY_LABELS[key] || key;
               if (typeof value === "boolean") {
-                return value ? [<Chip key={key} variant="caption" color="lime">{label}</Chip>] : [];
+                return value ? [<Tag key={key} domain="capability" value={key} />] : [];
               }
-              const text = CAPABILITY_VALUES[key]?.[String(value)] || String(value);
-              return [<Chip key={key} variant="caption" color="neutral">{label} {text}</Chip>];
+              const text = key === "input_type"
+                ? tagLabel("input_type", String(value))
+                : key === "backend"
+                  ? tagLabel("backend", String(value))
+                  : String(value);
+              return [<Tag key={key} domain="capability" value={key} label={`${tagLabel("capability", key)} ${text}`} />];
             })}
           </div>
         </Surface>

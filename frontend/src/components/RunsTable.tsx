@@ -4,6 +4,7 @@ import { RiArrowDownLine, RiArrowUpDownLine, RiArrowUpLine } from "@remixicon/re
 import type { RunSummary } from "@/types";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { StatusChip } from "./ui";
+import { Tag } from "./Tag";
 import { formatDateTime, formatDuration, formatMetric } from "@/lib/format";
 
 export type RunsSortKey =
@@ -107,7 +108,7 @@ export function RunsTable({
             {!compact && (
               <TableCell className="max-w-[200px]">
                 <div className="truncate text-caption-1-medium text-text-secondary" title={run.stage || "—"}>{run.stage || "—"}</div>
-                {run.tags.length > 0 && <div className="truncate text-caption-2-regular text-text-tertiary" title={run.tags.join("、")}>{run.tags.join(" · ")}</div>}
+                {run.tags.length > 0 && <div className="flex flex-wrap gap-1">{run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}</div>}
                 {run.notes && <div className="truncate text-caption-2-regular text-text-tertiary" title={run.notes}>{run.notes}</div>}
               </TableCell>
             )}

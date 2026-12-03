@@ -3,6 +3,7 @@ import { RiDownload2Line, RiEditLine, RiStackLine } from "@remixicon/react";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { Button } from "@/components/base/buttons/button";
 import { formatDateTime, formatMetric, metricTone } from "@/lib/format";
+import { Tag } from "@/src/components/Tag";
 import type { ModelAsset } from "@/types";
 
 const PARAM_PRIORITY = [
@@ -52,7 +53,7 @@ export function AssetTable({
                 <span className="font-mono text-caption-1-medium text-text-tertiary">#{asset.id}</span>
                 <span className="max-w-[240px] truncate text-body-medium text-text-primary">{asset.name}</span>
               </div>
-              {!asset.checkpoint && <span className="text-caption-2-regular text-status-yellow-text">无权重</span>}
+              {!asset.checkpoint && <Tag domain="asset_flag" value="no_weight" className="mt-0.5" />}
             </TableCell>
             <TableCell>
               {grouped ? (

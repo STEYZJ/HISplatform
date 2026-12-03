@@ -14,6 +14,7 @@ import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { AssetTable } from "@/src/components/AssetTable";
 import { EMPTY_MODEL_ASSET_FILTERS, ModelAssetFilterBar, modelAssetFilterParams, type ModelAssetFilterState } from "@/src/components/ModelAssetFilterBar";
 import { EmptyState, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatMetric } from "@/lib/format";
 import type { ModelAsset, ModelAssetGroup } from "@/types";
 
@@ -62,7 +63,7 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
           <span className="flex flex-wrap items-center gap-2">
             <span>{group.model.name}</span>
             <span className="font-mono text-caption-1-medium text-text-tertiary">{group.model.slug}</span>
-            <Chip variant="caption" color="neutral">{group.model.family}</Chip>
+            <Tag domain="model_family" value={group.model.family} />
           </span>
         )}
         description={(

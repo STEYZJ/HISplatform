@@ -10,6 +10,7 @@ import { ProgressBar } from "@/components/base/progress/progress";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatBytes } from "@/lib/format";
 
 const PATH_LABELS: Record<string, string> = {
@@ -117,7 +118,7 @@ export default function SettingsPage() {
               {(tmux?.sessions || []).map((item: any) => (
                 <TableRow key={item.name} id={item.name}>
                   <TableCell className="font-mono text-body-medium text-text-primary">{item.name}</TableCell>
-                  <TableCell className="text-caption-1-medium text-text-tertiary">{item.attached ? "已附加" : "后台运行"}</TableCell>
+                  <TableCell><Tag domain="tmux_status" value={item.attached ? "attached" : "detached"} /></TableCell>
                   <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.windows}</TableCell>
                   <TableCell className="text-caption-1-medium">
                     {item.run_id ? (
