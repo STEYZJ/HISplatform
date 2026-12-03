@@ -7,6 +7,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
+import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Input } from "@/components/base/input/input";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
@@ -131,23 +132,29 @@ export default function ModelsPage() {
       </Surface>
 
       {isLoading ? <Surface><div className="py-16 text-center text-text-tertiary">加载模型库…</div></Surface> : groups.length ? groups.map(([family, items]) => (
-        <section key={family} className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <h2 className="text-title-3-semibold text-text-primary">{tagLabel("model_family", family)}</h2>
-            <div className="h-px flex-1 bg-border-secondary" />
-            <span className="text-caption-1-medium text-text-tertiary">{items.length}</span>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {items.map((group) => (
-              <BaseModelCard
-                key={`${group.family}-${group.base}`}
-                group={group}
-                canEdit={canEdit}
-                onTrain={(id) => navigate(`/runs/new?model_id=${id}`)}
-              />
-            ))}
-          </div>
-        </section>
+        <Accordion key={family} variant="divided" defaultExpandedKeys={[family]}>
+          <AccordionItem
+            id={family}
+            headingLevel={2}
+            title={(
+              <span className="flex w-full items-center justify-between gap-3">
+                <span>{tagLabel("model_family", family)}</span>
+                <span className="text-caption-1-medium text-text-tertiary">{items.length} 个基模型</span>
+              </span>
+            )}
+          >
+            <div className="grid gap-4 pt-1 md:grid-cols-2 xl:grid-cols-3">
+              {items.map((group) => (
+                <BaseModelCard
+                  key={`${group.family}-${group.base}`}
+                  group={group}
+                  canEdit={canEdit}
+                  onTrain={(id) => navigate(`/runs/new?model_id=${id}`)}
+                />
+              ))}
+            </div>
+          </AccordionItem>
+        </Accordion>
       )) : (
         <EmptyState icon={<RiBox3Line className="size-6" />} title="模型库为空" description="同步模型库以加载原生模型和 adapters。" action={canEdit ? <Button onClick={sync}>同步模型库</Button> : undefined} />
       )}
