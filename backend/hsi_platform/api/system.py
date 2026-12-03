@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import get_db
+from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelRegistry, Run, RunGroup
+from ..services.model_registry import native_training_schema
+from ..services.object_store import get_object_store
+from .serializers import run_summary
+
+router = APIRouter(prefix="/api", tags=["system"])
+
+
+def gpu_info() -> list[dict]:
+    try:
+        output = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=index,name,memory.total,memory.used,utilization.gpu,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return []
+    rows = []
+    for line in output.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) < 6:
+            continue
+        try:
+            rows.append(
+                {
+                    "index": int(parts[0]),
+                    "name": parts[1],
+                    "memory_total_mb": int(float(parts[2])),
+                    "memory_used_mb": int(float(parts[3])),
+                    "utilization": int(float(parts[4])),
+                    "temperature_c": int(float(parts[5])),
+                }
+            )
+        except ValueError:
+            continue
+    return rows
+
+
+def _counts(session: Session) -> dict:
+    return {
+        "datasets": int(session.scalar(select(func.count(Dataset.id))) or 0),
+        "dataset_versions": int(session.scalar(select(func.count(DatasetVersion.id))) or 0),
+        "models": int(session.scalar(select(func.count(ModelRegistry.id))) or 0),
+        "runs": int(session.scalar(select(func.count(Run.id))) or 0),
+        "running": int(
+            session.scalar(select(func.count(Run.id)).where(Run.status.in_(["starting", "running", "cancelling"])))
+            or 0
+        ),
+        "queued": int(session.scalar(select(func.count(Run.id)).where(Run.status == "queued")) or 0),
+        "completed": int(session.scalar(select(func.count(Run.id)).where(Run.status == "completed")) or 0),
+        "failed": int(session.scalar(select(func.count(Run.id)).where(Run.status == "failed")) or 0),
+        "groups": int(session.scalar(select(func.count(RunGroup.id))) or 0),
+        "comparisons": int(session.scalar(select(func.count(Comparison.id))) or 0),
+    }
+
+
+def _storage(session: Session) -> dict:
+    settings = get_settings()
+    store = get_object_store()
+    db_size = 0
+    if settings.database_url.startswith("sqlite:///"):
+        db_path = Path(settings.database_url.replace("sqlite:///", "", 1))
+        if db_path.is_file():
+            db_size = db_path.stat().st_size
+    stored = session.execute(
+        select(func.count(FileRecord.id), func.coalesce(func.sum(FileRecord.size), 0))
+    ).one()
+    try:
+        usage = shutil.disk_usage(settings.root_dir)
+        disk = {"total": usage.total, "used": usage.used, "free": usage.free}
+    except Exception:
+        disk = {}
+    return {
+        "backend": store.health(),
+        "database_bytes": db_size,
+        "object_count": int(stored[0] or 0),
+        "object_bytes": int(stored[1] or 0),
+        "disk": disk,
+        "paths": {
+            "root": str(settings.root_dir),
+            "var": str(settings.var_dir),
+            "cache": str(settings.cache_dir),
+            "work": str(settings.work_dir),
+        },
+    }
+
+
+@router.get("/health")
+def health():
+    return {"ok": True, "app": get_settings().app_name, "version": get_settings().app_version}
+
+
+@router.get("/system")
+def system_info(session: Session = Depends(get_db)):
+    settings = get_settings()
+    return {
+        "app": settings.app_name,
+        "version": settings.app_version,
+        "counts": _counts(session),
+        "storage": _storage(session),
+        "gpus": gpu_info(),
+        "settings": {
+            "max_concurrent_runs": settings.max_concurrent_runs,
+            "default_device": settings.default_device,
+            "dataset_source_root": str(settings.dataset_source_root),
+            "external_repos_root": str(settings.external_repos_root),
+            "api_host": settings.api_host,
+            "api_port": settings.api_port,
+        },
+    }
+
+
+@router.get("/gpus")
+def gpus():
+    return gpu_info()
+
+
+@router.get("/storage")
+def storage(session: Session = Depends(get_db)):
+    return _storage(session)
+
+
+@router.get("/meta/training-schema")
+def training_schema():
+    return {
+        "native": native_training_schema(),
+        "metrics": ["oa", "aa", "kappa"],
+        "statuses": ["queued", "starting", "running", "cancelling", "completed", "failed", "cancelled"],
+    }
+
+
+@router.get("/dashboard")
+def dashboard(session: Session = Depends(get_db)):
+    recent = session.scalars(select(Run).order_by(Run.id.desc()).limit(8)).all()
+    running = session.scalars(
+        select(Run).where(Run.status.in_(["starting", "running", "cancelling"])).order_by(Run.id)
+    ).all()
+    completed = session.scalars(
+        select(Run).where(Run.status == "completed").order_by(Run.id.desc()).limit(200)
+    ).all()
+    best = sorted(
+        [run for run in completed if (run.summary or {}).get("metrics", {}).get("oa") is not None],
+        key=lambda run: (run.summary or {}).get("metrics", {}).get("oa", -1),
+        reverse=True,
+    )[:8]
+    return {
+        "counts": _counts(session),
+        "storage": _storage(session),
+        "gpus": gpu_info(),
+        "recent_runs": [run_summary(session, run) for run in recent],
+        "running_runs": [run_summary(session, run) for run in running],
+        "best_runs": [run_summary(session, run) for run in best],
+    }

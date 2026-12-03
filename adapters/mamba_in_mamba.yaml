@@ -1,0 +1,152 @@
+slug: mamba_in_mamba
+name: Mamba-in-Mamba
+family: Mamba
+description: Mamba-in-Mamba and classic CNN baselines (model selectable).
+source_path: ../lab/对比模型/Mamba-in-Mamba
+entry: main.py
+python_env: Mamba_test
+supported_datasets:
+- Indian_pines
+- Pavia
+- Salinas
+- PaviaU
+- KSC
+- Botswana
+dataset_aliases:
+  Indian_pines: IndianPines
+  Pavia: PaviaC
+  Salinas: Salinas
+  PaviaU: PaviaU
+  KSC: KSC
+  Botswana: Botswana
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output_root
+data_root_flag: --folder
+fixed_args:
+- --runs
+- '1'
+- --save-prediction-map
+- --cuda
+- '0'
+param_schema:
+- key: model
+  label: 模型变体
+  type: str
+  default: MiM-v3
+  cli: --model
+- key: epoch
+  label: 训练轮数
+  type: int
+  default: 100
+  cli: --epoch
+  min: 1
+  max: 5000
+  step: 1
+- key: patch_size
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patch_size
+  min: 1
+  max: 63
+  step: 2
+- key: lr
+  label: 学习率
+  type: float
+  default: 0.001
+  cli: --lr
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: batch_size
+  label: Batch size
+  type: int
+  default: 64
+  cli: --batch_size
+  min: 1
+  max: 4096
+  step: 1
+- key: training_sample
+  label: 训练比例
+  type: float
+  default: 0.1
+  cli: --training_sample
+  min: 0.01
+  max: 0.9
+  step: 0.01
+- key: split_mode
+  label: Split mode
+  type: select
+  default: auto
+  cli: --split_mode
+  choices:
+  - auto
+  - predefined
+  - stratified_fixed_count
+  - reference_protocol
+- key: train_count_per_class
+  label: 每类训练数
+  type: int
+  default: 20
+  cli: --train_count_per_class
+  min: 1
+  max: 500
+  step: 1
+- key: val_ratio
+  label: 验证比例
+  type: float
+  default: 0.0
+  cli: --val_ratio
+  min: 0
+  max: 0.5
+  step: 0.01
+- key: test_stride
+  label: 推理步长
+  type: int
+  default: 1
+  cli: --test_stride
+  min: 1
+  max: 32
+  step: 1
+defaults:
+  model: MiM-v3
+  epoch: 100
+  patch_size: 13
+  lr: 0.001
+  batch_size: 64
+  training_sample: 0.1
+  split_mode: auto
+  train_count_per_class: 20
+  val_ratio: 0.0
+  test_stride: 1
+result:
+  log_metrics:
+    oa: Overall Accuracy\s*:\s*([0-9.]+)
+    aa: Average Accuracy:\s*([0-9.]+)
+    kappa: Kappa:\s*([0-9.]+)
+  scale: 100
+  metric_scales:
+    oa: 100
+    aa: 100
+    kappa: 1
+artifacts:
+- glob: '**/*.pt'
+  kind: checkpoint
+- glob: '**/prediction_color.png'
+  kind: classification_map
+- glob: '**/prediction_labels.npy'
+  kind: classification_labels
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+capabilities:
+  per_epoch_metrics: false
+  classification_map: true
+  checkpoints: true
+  inference: false
+meta:
+  paper: Mamba-in-Mamba
+  entry_notes: log-parsed metrics; model selectable

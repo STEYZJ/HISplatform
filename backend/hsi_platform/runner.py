@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_session_factory, init_db
+from .models import Artifact, Run, utcnow
+from .services.files import put_path_as_file
+from .services.object_store import get_object_store
+from .services.runner_external import run_external_training
+from .training.trainer import run_training
+
+
+class Tee:
+    def __init__(self, *streams) -> None:
+        self.streams = streams
+
+    def write(self, data: str) -> int:
+        for stream in self.streams:
+            try:
+                stream.write(data)
+                stream.flush()
+            except Exception:
+                pass
+        return len(data)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            try:
+                stream.flush()
+            except Exception:
+                pass
+
+
+def _upload_log(session: Session, run: Run, store, log_path: Path) -> None:
+    if not log_path.is_file():
+        return
+    try:
+        key = f"runs/{run.id}/logs/train.log"
+        record = put_path_as_file(session, key, log_path, filename="train.log", store=store)
+        session.add(
+            Artifact(
+                run_id=run.id,
+                file_id=record.id,
+                kind="log",
+                name="train.log",
+            )
+        )
+        session.flush()
+    except Exception:
+        pass
+
+
+def execute_run(run_id: int) -> int:
+    settings = get_settings()
+    init_db()
+    session = get_session_factory()()
+    work_dir = settings.work_dir / f"run_{run_id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    log_path = work_dir / "train.log"
+    log_handle = open(log_path, "a", encoding="utf-8", buffering=1)
+    old_stdout, old_stderr = sys.stdout, sys.stderr
+    sys.stdout = Tee(old_stdout, log_handle)
+    sys.stderr = Tee(old_stderr, log_handle)
+    started = time.time()
+    try:
+        run = session.get(Run, run_id)
+        if run is None:
+            print(f"run {run_id} not found", flush=True)
+            return 2
+        if run.cancel_requested:
+            run.status = "cancelled"
+            run.finished_at = utcnow()
+            run.error = "cancelled before start"
+            session.commit()
+            return 0
+        run.status = "running"
+        run.started_at = utcnow()
+        run.updated_at = utcnow()
+        run.pid = os.getpid()
+        session.commit()
+        print(f"=== HISplatform run {run.id} ===", flush=True)
+        print(f"model_id={run.model_id} dataset_version_id={run.dataset_version_id} split_id={run.split_id}", flush=True)
+        model_record = run.model_id
+        from .models import ModelRegistry
+
+        model = session.get(ModelRegistry, model_record) if model_record else None
+        if model is None:
+            raise ValueError("Run has no model")
+        store = get_object_store()
+        if run.kind == "inference":
+            from .training.inference import run_inference
+
+            summary = run_inference(session, run, store, work_dir)
+        elif model.source_type == "native":
+            summary = run_training(session, run, store, work_dir)
+        else:
+            summary = run_external_training(session, run, store, work_dir)
+        run = session.get(Run, run_id)
+        assert run is not None
+        run.status = "completed"
+        run.finished_at = utcnow()
+        run.duration_sec = time.time() - started
+        run.pid = None
+        run.error = ""
+        run.updated_at = utcnow()
+        _upload_log(session, run, store, log_path)
+        session.commit()
+        print(f"=== run {run_id} completed in {run.duration_sec:.1f}s ===", flush=True)
+        return 0
+    except Exception as exc:
+        session.rollback()
+        run = session.get(Run, run_id)
+        if run is not None:
+            run.status = "cancelled" if run.cancel_requested else "failed"
+            run.finished_at = utcnow()
+            run.duration_sec = time.time() - started
+            run.pid = None
+            run.error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"[-20000:]
+            run.updated_at = utcnow()
+            try:
+                _upload_log(session, run, get_object_store(), log_path)
+            except Exception:
+                pass
+            session.commit()
+        print(traceback.format_exc(), file=old_stderr, flush=True)
+        return 1
+    finally:
+        sys.stdout, sys.stderr = old_stdout, old_stderr
+        log_handle.close()
+        session.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Execute one HISplatform run")
+    parser.add_argument("--run-id", type=int, required=True)
+    args = parser.parse_args(argv)
+    return execute_run(args.run_id)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

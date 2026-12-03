@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Runtime configuration, overridable through HISPLATFORM_* env vars."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="HISPLATFORM_",
+        env_file=(PROJECT_ROOT / ".env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "HIS Platform"
+    app_version: str = "0.1.0"
+    root_dir: Path = PROJECT_ROOT
+
+    database_url: str = f"sqlite:///{PROJECT_ROOT / 'var' / 'hsi.db'}"
+
+    storage_backend: str = "minio"  # minio | local
+    minio_endpoint: str = "127.0.0.1:9000"
+    minio_access_key: str = "hsiadmin"
+    minio_secret_key: str = "change-me"
+    minio_bucket: str = "hsi-platform"
+    minio_secure: bool = False
+    local_objects_dir: Path = PROJECT_ROOT / "var" / "objects"
+
+    cache_dir: Path = PROJECT_ROOT / "var" / "cache"
+    work_dir: Path = PROJECT_ROOT / "var" / "work"
+    log_dir: Path = PROJECT_ROOT / "var" / "logs"
+    dataset_source_root: Path = Path("../lab/Mamba_test/dataset")
+    external_repos_root: Path = Path("../lab/对比模型")
+    adapters_dir: Path = PROJECT_ROOT / "adapters"
+
+    max_concurrent_runs: int = 1
+    default_device: str = "auto"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        ]
+    )
+
+    @property
+    def var_dir(self) -> Path:
+        return self.root_dir / "var"
+
+    @property
+    def frontend_dist(self) -> Path:
+        return self.root_dir / "frontend" / "dist"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.root_dir / "data"
+
+    def ensure_dirs(self) -> None:
+        for path in (
+            self.var_dir,
+            self.cache_dir,
+            self.work_dir,
+            self.log_dir,
+            self.local_objects_dir,
+            self.data_dir,
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_dirs()
+    return settings
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()

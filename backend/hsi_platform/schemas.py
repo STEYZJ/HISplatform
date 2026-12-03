@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class DatasetIngestRequest(BaseModel):
+    source_root: str | None = None
+    skip_existing: bool = True
+
+
+class DatasetPatch(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    class_names: list[str] | None = None
+    notes: str | None = None
+    default_patch_size: int | None = Field(default=None, ge=1, le=127)
+
+
+class SplitCreate(BaseModel):
+    method: Literal[
+        "reference", "reference_protocol", "paper_protocol", "predefined", "official",
+        "ratio", "stratified_ratio", "fixed_count", "stratified_fixed_count",
+    ] = "stratified_fixed_count"
+    seed: int = 42
+    train_count_per_class: int | None = Field(default=None, ge=1)
+    train_ratio: float | None = Field(default=0.1, gt=0, lt=1)
+    val_ratio: float = Field(default=0.0, ge=0, le=0.9)
+    use_train_as_val: bool = True
+    sample_size: int | None = Field(default=None, ge=1)
+    name: str | None = None
+
+
+class RunCreate(BaseModel):
+    dataset_version_id: int
+    split_id: int | None = None
+    split_config: SplitCreate | None = None
+    model_id: int
+    params: dict[str, Any] = Field(default_factory=dict)
+    seed: int = 42
+    device: str = "auto"
+    stage: str = ""
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    name: str | None = None
+    repeats: int = Field(default=1, ge=1, le=32)
+    seeds: list[int] | None = None
+
+    @field_validator("device")
+    @classmethod
+    def check_device(cls, value: str) -> str:
+        value = (value or "auto").strip()
+        allowed = {"auto", "cpu"}
+        if value in allowed or value.startswith("cuda:") or value.isdigit():
+            return value
+        raise ValueError("device must be auto, cpu, an integer GPU index or cuda:N")
+
+
+class RunBatchCreate(BaseModel):
+    runs: list[RunCreate]
+
+
+class InferenceRequest(BaseModel):
+    dataset_version_id: int | None = None
+    checkpoint_id: int | None = None
+    device: str = "auto"
+    notes: str = ""
+
+
+class ComparisonCreate(BaseModel):
+    name: str
+    run_ids: list[int] = Field(default_factory=list)
+    group_ids: list[int] = Field(default_factory=list)
+    options: dict[str, Any] = Field(default_factory=dict)
+    notes: str = ""
+
+
+class ModelSyncResponse(BaseModel):
+    models: list[dict]
+
+
+class RunCancelResponse(BaseModel):
+    ok: bool
+    status: str

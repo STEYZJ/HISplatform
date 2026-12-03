@@ -1,0 +1,112 @@
+slug: ieee_tgrs_gcn
+name: miniGCN (IEEE TGRS)
+family: GCN
+description: Legacy TensorFlow 1.x miniGCN baseline; environment not prepared by default.
+source_path: ../lab/对比模型/IEEE_TGRS_GCN
+entry: train_unified_gcn.py
+python_env: ''
+supported_datasets:
+- Botswana
+- PaviaU
+- KSC
+- WHU-Hi-LongKou
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output-root
+data_root_flag: --data-root
+fixed_args:
+- --runs
+- '1'
+param_schema:
+- key: epochs
+  label: 训练轮数
+  type: int
+  default: 200
+  cli: --epochs
+  min: 1
+  max: 5000
+  step: 1
+- key: batch-size
+  label: Batch size
+  type: int
+  default: 32
+  cli: --batch-size
+  min: 1
+  max: 4096
+  step: 1
+- key: learning-rate
+  label: 学习率
+  type: float
+  default: 0.001
+  cli: --learning-rate
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: hidden-dim
+  label: Hidden dim
+  type: int
+  default: 128
+  cli: --hidden-dim
+  min: 4
+  max: 1024
+  step: 4
+- key: dropout
+  label: Dropout
+  type: float
+  default: 0.0
+  cli: --dropout
+  min: 0
+  max: 0.9
+  step: 0.05
+- key: knn-k
+  label: KNN k
+  type: int
+  default: 10
+  cli: --knn-k
+  min: 1
+  max: 50
+  step: 1
+- key: patch-size
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patch-size
+  min: 1
+  max: 63
+  step: 2
+defaults:
+  epochs: 200
+  batch-size: 32
+  learning-rate: 0.001
+  hidden-dim: 128
+  dropout: 0.0
+  knn-k: 10
+  patch-size: 13
+result:
+  glob: '**/metrics.json'
+  metrics:
+    oa: oa
+    aa: aa
+    kappa: kappa
+  scale: 100
+  per_class: per_class_accuracy
+  confusion: confusion_matrix
+artifacts:
+- glob: '**/model.ckpt*'
+  kind: checkpoint
+- glob: '**/prediction_color.png'
+  kind: classification_map
+- glob: '**/metrics.json'
+  kind: result_json
+doctor:
+  imports:
+  - tensorflow
+capabilities:
+  per_epoch_metrics: false
+  classification_map: false
+  checkpoints: false
+  inference: false
+meta:
+  paper: IEEE TGRS GCN
+  entry_notes: TensorFlow 1.x; likely unavailable
+python: $HOME/lab/.venvs/compare_tf/bin/python

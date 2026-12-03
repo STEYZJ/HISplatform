@@ -1,0 +1,138 @@
+slug: cscanet
+name: CSCANet
+family: Transformer
+description: CSCANet spectral-spatial cross-attention baseline.
+source_path: ../lab/对比模型/CSCANet-main
+entry: model/train.py
+python_env: Mamba_test
+supported_datasets:
+- Botswana
+- KSC
+- WHU-Hi-HanChuan
+- WHU-Hi-HongHu
+- WHU-Hi-LongKou
+- PaviaU
+- Houston
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output-root
+fixed_args:
+- --iterations
+- '1'
+param_schema:
+- key: epochs
+  label: 训练轮数
+  type: int
+  default: 200
+  cli: --epochs
+  min: 1
+  max: 5000
+  step: 1
+- key: batch_size
+  label: Batch size
+  type: int
+  default: 64
+  cli: --batch-size
+  min: 1
+  max: 4096
+  step: 1
+- key: patch_size
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patch-size
+  min: 1
+  max: 63
+  step: 2
+- key: pca_components
+  label: PCA 波段数
+  type: int
+  default: 30
+  cli: --pca-components
+  min: 0
+  max: 512
+  step: 1
+- key: split_mode
+  label: Split mode
+  type: select
+  default: auto
+  cli: --split-mode
+  choices:
+  - auto
+  - paper_protocol
+  - predefined
+  - fixed_count
+  - stratified_fixed_count
+  - reference_protocol
+- key: train_count_per_class
+  label: 每类训练数
+  type: int
+  default: 20
+  cli: --train-count-per-class
+  min: 1
+  max: 500
+  step: 1
+- key: val_count_per_class
+  label: 每类验证数
+  type: int
+  default: 0
+  cli: --val-count-per-class
+  min: 0
+  max: 500
+  step: 1
+- key: sample_size
+  label: 预定义样本档位
+  type: int
+  default: 25
+  cli: --sample-size
+  min: 1
+  max: 500
+  step: 1
+- key: val_ratio
+  label: 验证比例
+  type: float
+  default: 0.0
+  cli: --val-ratio
+  min: 0
+  max: 0.5
+  step: 0.01
+defaults:
+  epochs: 200
+  batch_size: 64
+  patch_size: 13
+  pca_components: 30
+  split_mode: auto
+  train_count_per_class: 20
+  val_count_per_class: 0
+  sample_size: 25
+  val_ratio: 0.0
+result:
+  format: text
+  glob: '**/CSCANet_*.txt'
+  metrics_regex:
+    oa: mean_OA\s*±.*?:\s*([0-9.]+)
+    aa: mean_AA\s*±.*?:\s*([0-9.]+)
+    kappa: mean_KAPPA\s*±.*?:\s*([0-9.]+)
+  scale: 100
+  best_epoch_regex: Best Epoch:\s*(\d+)
+artifacts:
+- glob: '**/*.pth'
+  kind: checkpoint
+- glob: '**/*_predictions_*.png'
+  kind: classification_map
+- glob: '**/CSCANet_*.txt'
+  kind: result_text
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+  - common_hsi
+capabilities:
+  per_epoch_metrics: false
+  classification_map: true
+  checkpoints: true
+  inference: false
+meta:
+  paper: CSCANet
+  entry_notes: text report with mean OA; checkpoint .pth

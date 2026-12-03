@@ -1,0 +1,151 @@
+slug: spectralformer
+name: SpectralFormer
+family: Transformer
+description: SpectralFormer ViT/CAF baseline.
+source_path: ../lab/对比模型/IEEE_TGRS_SpectralFormer
+entry: demo.py
+python_env: Mamba_test
+supported_datasets:
+- Botswana
+- PaviaU
+- KSC
+- WHU-Hi-LongKou
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output-root
+data_root_flag: --data-root
+fixed_args:
+- --save-prediction-map
+param_schema:
+- key: epoches
+  label: 训练轮数
+  type: int
+  default: 300
+  cli: --epoches
+  min: 1
+  max: 5000
+  step: 1
+- key: batch_size
+  label: Batch size
+  type: int
+  default: 64
+  cli: --batch_size
+  min: 1
+  max: 4096
+  step: 1
+- key: learning_rate
+  label: 学习率
+  type: float
+  default: 0.0005
+  cli: --learning_rate
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: patches
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patches
+  min: 1
+  max: 63
+  step: 2
+- key: gamma
+  label: LR gamma
+  type: float
+  default: 0.9
+  cli: --gamma
+  min: 0
+  max: 1
+  step: 0.01
+- key: weight_decay
+  label: Weight decay
+  type: float
+  default: 0.0
+  cli: --weight_decay
+  min: 0
+  max: 1
+  step: 1.0e-05
+- key: mode
+  label: 模型模式
+  type: select
+  default: ViT
+  cli: --mode
+  choices:
+  - ViT
+  - CAF
+- key: test_freq
+  label: 评估间隔
+  type: int
+  default: 5
+  cli: --test_freq
+  min: 1
+  max: 100
+  step: 1
+- key: split-mode
+  label: Split mode
+  type: select
+  default: auto
+  cli: --split-mode
+  choices:
+  - auto
+  - predefined
+  - stratified_fixed_count
+  - reference_protocol
+  - fixed_count
+- key: train-count-per-class
+  label: 每类训练数
+  type: int
+  default: 20
+  cli: --train-count-per-class
+  min: 1
+  max: 500
+  step: 1
+- key: val-ratio
+  label: 验证比例
+  type: float
+  default: 0.0
+  cli: --val-ratio
+  min: 0
+  max: 0.5
+  step: 0.01
+defaults:
+  epoches: 300
+  batch_size: 64
+  learning_rate: 0.0005
+  patches: 13
+  gamma: 0.9
+  weight_decay: 0.0
+  mode: ViT
+  test_freq: 5
+  split-mode: auto
+  train-count-per-class: 20
+  val-ratio: 0.0
+result:
+  format: text
+  glob: '**/summary.txt'
+  metrics_regex:
+    oa: OA:\s*([0-9.]+)
+    aa: AA:\s*([0-9.]+)
+    kappa: Kappa:\s*([0-9.]+)
+  scale: 1
+artifacts:
+- glob: '**/prediction_color.png'
+  kind: classification_map
+- glob: '**/prediction_labels.npy'
+  kind: classification_labels
+- glob: '**/summary.txt'
+  kind: result_text
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+  - common_hsi
+capabilities:
+  per_epoch_metrics: false
+  classification_map: true
+  checkpoints: false
+  inference: false
+meta:
+  paper: SpectralFormer
+  entry_notes: summary.txt 0-1 metrics; no checkpoint

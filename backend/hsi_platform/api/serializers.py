@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..models import (
+    Artifact,
+    Checkpoint,
+    Comparison,
+    Dataset,
+    DatasetVersion,
+    FileRecord,
+    ModelRegistry,
+    Run,
+    RunGroup,
+    RunMetric,
+    Split,
+)
+
+
+def file_url(file_id: int | None, download: bool = False) -> str | None:
+    if not file_id:
+        return None
+    suffix = "/download" if download else ""
+    return f"/api/files/{file_id}{suffix}"
+
+
+def split_summary(split: Split) -> dict:
+    return {
+        "id": split.id,
+        "name": split.name,
+        "method": split.method,
+        "seed": split.seed,
+        "config": split.config,
+        "train_count": split.train_count,
+        "val_count": split.val_count,
+        "test_count": split.test_count,
+        "fingerprint": split.fingerprint,
+        "file_id": split.file_id,
+        "file_url": file_url(split.file_id),
+        "meta": split.meta,
+        "created_at": split.created_at.isoformat() if split.created_at else None,
+    }
+
+
+def dataset_version_summary(session: Session, version: DatasetVersion) -> dict:
+    preview_ids = {
+        item.role: item.file_id
+        for item in version.files
+        if item.role in {"preview_rgb", "preview_gt"}
+    }
+    splits = session.scalars(
+        select(Split).where(Split.dataset_version_id == version.id).order_by(Split.id.desc())
+    ).all()
+    return {
+        "id": version.id,
+        "dataset_id": version.dataset_id,
+        "version": version.version,
+        "shape": version.shape,
+        "bands": version.bands,
+        "classes": version.classes,
+        "class_names": version.class_names,
+        "class_counts": version.class_counts,
+        "labeled_pixels": version.labeled_pixels,
+        "dtype": version.dtype,
+        "status": version.status,
+        "meta": version.meta,
+        "preview_rgb_url": file_url(preview_ids.get("preview_rgb")),
+        "preview_gt_url": file_url(preview_ids.get("preview_gt")),
+        "file_count": len([f for f in version.files if not f.role.startswith("preview_")]),
+        "splits": [split_summary(s) for s in splits],
+        "created_at": version.created_at.isoformat() if version.created_at else None,
+    }
+
+
+def dataset_summary(session: Session, dataset: Dataset, include_versions: bool = False) -> dict:
+    versions = session.scalars(
+        select(DatasetVersion)
+        .where(DatasetVersion.dataset_id == dataset.id)
+        .order_by(DatasetVersion.version.desc())
+    ).all()
+    latest = versions[0] if versions else None
+    payload = {
+        "id": dataset.id,
+        "slug": dataset.slug,
+        "name": dataset.name,
+        "description": dataset.description,
+        "source": dataset.source,
+        "builtin": dataset.builtin,
+        "default_patch_size": dataset.default_patch_size,
+        "class_names": dataset.class_names,
+        "notes": dataset.notes,
+        "version_count": len(versions),
+        "latest_version": dataset_version_summary(session, latest) if latest else None,
+        "created_at": dataset.created_at.isoformat() if dataset.created_at else None,
+        "updated_at": dataset.updated_at.isoformat() if dataset.updated_at else None,
+    }
+    if include_versions:
+        payload["versions"] = [dataset_version_summary(session, v) for v in versions]
+    return payload
+
+
+def model_summary(session: Session, model: ModelRegistry, include_counts: bool = True) -> dict:
+    payload = {
+        "id": model.id,
+        "slug": model.slug,
+        "name": model.name,
+        "family": model.family,
+        "description": model.description,
+        "source_type": model.source_type,
+        "source_path": model.source_path,
+        "entry": model.entry,
+        "python_path": model.python_path,
+        "adapter_file": model.adapter_file,
+        "supported_datasets": model.supported_datasets,
+        "param_schema": model.param_schema,
+        "defaults": model.defaults,
+        "capabilities": model.capabilities,
+        "status": model.status,
+        "status_detail": model.status_detail,
+        "meta": model.meta,
+        "updated_at": model.updated_at.isoformat() if model.updated_at else None,
+    }
+    if include_counts:
+        payload["run_count"] = int(
+            session.scalar(select(func.count(Run.id)).where(Run.model_id == model.id)) or 0
+        )
+        last = session.scalar(
+            select(Run).where(Run.model_id == model.id).order_by(Run.id.desc()).limit(1)
+        )
+        payload["last_run"] = run_summary(session, last) if last else None
+    return payload
+
+
+def run_metrics_payload(session: Session, run: Run) -> dict:
+    rows = session.scalars(
+        select(RunMetric).where(RunMetric.run_id == run.id).order_by(RunMetric.epoch, RunMetric.phase)
+    ).all()
+    series: dict[str, list[dict]] = {}
+    for row in rows:
+        series.setdefault(row.phase, []).append(
+            {
+                "epoch": row.epoch,
+                "loss": row.loss,
+                "oa": row.oa,
+                "aa": row.aa,
+                "kappa": row.kappa,
+                "lr": row.lr,
+            }
+        )
+    return series
+
+
+def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
+    model = session.get(ModelRegistry, run.model_id) if run.model_id else None
+    version = (
+        session.get(DatasetVersion, run.dataset_version_id) if run.dataset_version_id else None
+    )
+    dataset = session.get(Dataset, version.dataset_id) if version else None
+    split = session.get(Split, run.split_id) if run.split_id else None
+    summary = run.summary or {}
+    metrics = summary.get("metrics") or {}
+    payload = {
+        "id": run.id,
+        "name": run.name,
+        "kind": run.kind,
+        "status": run.status,
+        "group_id": run.group_id,
+        "parent_run_id": run.parent_run_id,
+        "seed": run.seed,
+        "device": run.device,
+        "stage": run.stage,
+        "tags": run.tags or [],
+        "notes": run.notes,
+        "params": run.params or {},
+        "summary": summary if detail else {
+            "metrics": metrics,
+            "best_epoch": summary.get("best_epoch"),
+            "selection_mode": summary.get("selection_mode"),
+            "duration_sec": summary.get("duration_sec"),
+        },
+        "metrics": metrics,
+        "best_epoch": run.best_epoch,
+        "split_fingerprint": run.split_fingerprint,
+        "error": run.error if detail else (run.error[:500] if run.error else ""),
+        "duration_sec": run.duration_sec,
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "dataset": {
+            "id": dataset.id,
+            "slug": dataset.slug,
+            "name": dataset.name,
+            "version_id": version.id,
+            "version": version.version,
+            "classes": version.classes,
+            "class_names": version.class_names,
+            "shape": version.shape,
+        }
+        if dataset and version
+        else None,
+        "model": {
+            "id": model.id,
+            "slug": model.slug,
+            "name": model.name,
+            "family": model.family,
+            "source_type": model.source_type,
+        }
+        if model
+        else None,
+        "split": split_summary(split) if split else None,
+    }
+    if detail:
+        artifacts = session.scalars(
+            select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.id)
+        ).all()
+        checkpoints = session.scalars(
+            select(Checkpoint).where(Checkpoint.run_id == run.id).order_by(Checkpoint.epoch)
+        ).all()
+        payload["metrics_series"] = run_metrics_payload(session, run)
+        payload["artifacts"] = [
+            {
+                "id": item.id,
+                "kind": item.kind,
+                "name": item.name,
+                "file_id": item.file_id,
+                "url": file_url(item.file_id),
+                "download_url": file_url(item.file_id, download=True),
+                "meta": item.meta,
+            }
+            for item in artifacts
+        ]
+        payload["checkpoints"] = [
+            {
+                "id": cp.id,
+                "epoch": cp.epoch,
+                "is_best": cp.is_best,
+                "metrics": cp.metrics,
+                "file_id": cp.file_id,
+                "url": file_url(cp.file_id),
+                "download_url": file_url(cp.file_id, download=True),
+            }
+            for cp in checkpoints
+        ]
+        payload["log_url"] = next(
+            (item["url"] for item in payload["artifacts"] if item["kind"] == "log"), None
+        )
+        payload["has_map"] = any(item["kind"] == "classification_map" for item in payload["artifacts"])
+    return payload
+
+
+def group_summary(session: Session, group: RunGroup, detail: bool = False) -> dict:
+    runs = session.scalars(
+        select(Run).where(Run.group_id == group.id).order_by(Run.seed, Run.id)
+    ).all()
+    completed = [r for r in runs if r.status == "completed" and (r.summary or {}).get("metrics")]
+    values = {"oa": [], "aa": [], "kappa": []}
+    for run in completed:
+        metrics = (run.summary or {}).get("metrics") or {}
+        for key in values:
+            if metrics.get(key) is not None:
+                values[key].append(float(metrics[key]))
+    import numpy as np
+
+    aggregate = {
+        key: {
+            "mean": float(np.mean(vals)) if vals else None,
+            "std": float(np.std(vals, ddof=0)) if vals else None,
+            "min": float(np.min(vals)) if vals else None,
+            "max": float(np.max(vals)) if vals else None,
+            "count": len(vals),
+        }
+        for key, vals in values.items()
+    }
+    model = session.get(ModelRegistry, group.model_id) if group.model_id else None
+    version = (
+        session.get(DatasetVersion, group.dataset_version_id)
+        if group.dataset_version_id
+        else None
+    )
+    payload = {
+        "id": group.id,
+        "name": group.name,
+        "stage": group.stage,
+        "notes": group.notes,
+        "seeds": group.seeds,
+        "base_params": group.base_params,
+        "created_at": group.created_at.isoformat() if group.created_at else None,
+        "aggregate": aggregate,
+        "model": {"id": model.id, "slug": model.slug, "name": model.name} if model else None,
+        "dataset": {
+            "version_id": version.id,
+            "version": version.version,
+            "dataset_id": version.dataset_id,
+        }
+        if version
+        else None,
+        "run_count": len(runs),
+        "runs": [run_summary(session, run) for run in (runs if detail else runs)],
+    }
+    return payload
+
+
+def comparison_summary(session: Session, comparison: Comparison, detail: bool = False) -> dict:
+    payload = {
+        "id": comparison.id,
+        "name": comparison.name,
+        "run_ids": comparison.run_ids,
+        "group_ids": comparison.group_ids,
+        "options": comparison.options,
+        "notes": comparison.notes,
+        "created_at": comparison.created_at.isoformat() if comparison.created_at else None,
+    }
+    if detail:
+        payload["runs"] = [
+            run_summary(session, run, detail=True)
+            for run in (
+                session.get(Run, rid) for rid in (comparison.run_ids or [])
+            )
+            if run is not None
+        ]
+    return payload

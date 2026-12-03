@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.io import savemat
+
+
+@pytest.fixture()
+def isolated_platform(tmp_path, monkeypatch):
+    from hsi_platform.config import reset_settings_cache
+    from hsi_platform.db import init_db, reset_database_state
+    from hsi_platform.services.object_store import reset_object_store
+
+    root = tmp_path / "platform"
+    root.mkdir()
+    adapters = root / "adapters"
+    adapters.mkdir()
+    var = root / "var"
+    var.mkdir()
+    monkeypatch.setenv("HISPLATFORM_ROOT", str(root))
+    monkeypatch.setenv("HISPLATFORM_DATABASE_URL", f"sqlite:///{var / 'test.db'}")
+    monkeypatch.setenv("HISPLATFORM_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("HISPLATFORM_LOCAL_OBJECTS_DIR", str(var / "objects"))
+    monkeypatch.setenv("HISPLATFORM_CACHE_DIR", str(var / "cache"))
+    monkeypatch.setenv("HISPLATFORM_WORK_DIR", str(var / "work"))
+    monkeypatch.setenv("HISPLATFORM_LOG_DIR", str(var / "logs"))
+    monkeypatch.setenv("HISPLATFORM_DATA_DIR", str(root / "data"))
+    monkeypatch.setenv("HISPLATFORM_ADAPTERS_DIR", str(adapters))
+    monkeypatch.setenv("HISPLATFORM_DATASET_SOURCE_ROOT", str(root / "source"))
+    monkeypatch.setenv("HISPLATFORM_EXTERNAL_REPOS_ROOT", str(root / "repos"))
+    reset_settings_cache()
+    reset_database_state()
+    reset_object_store()
+    init_db()
+    yield root
+    reset_settings_cache()
+    reset_database_state()
+    reset_object_store()
+
+
+@pytest.fixture()
+def synthetic_dataset(tmp_path) -> Path:
+    root = tmp_path / "Toy"
+    root.mkdir()
+    rng = np.random.default_rng(0)
+    cube = rng.normal(size=(24, 24, 20)).astype(np.float32)
+    gt = np.zeros((24, 24), dtype=np.uint8)
+    for index in range(4):
+        row = 2 + index * 5
+        col = 3 + (index % 2) * 2
+        gt[row : row + 4, col : col + 8] = index + 1
+    savemat(root / "toy_cube.mat", {"toy": cube})
+    savemat(root / "toy_gt.mat", {"toy_gt": gt})
+    return root

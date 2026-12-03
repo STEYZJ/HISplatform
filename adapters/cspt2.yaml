@@ -1,0 +1,137 @@
+slug: cspt2
+name: CSPT2
+family: Transformer
+description: Independent CSPT2 reproduction with reference-protocol splits.
+source_path: ../lab/对比模型/CSPT2
+entry: train.py
+python_env: Mamba_test
+supported_datasets:
+- Botswana
+- PaviaU
+- KSC
+- WHU-Hi-LongKou
+dataset_flag: --datasets
+seed_flag: --model-seed
+split_seed_flag: --split-seed
+device_flag: --device
+device_mode: name
+output_flag: --result-root
+fixed_args:
+- --runs
+- '1'
+- --split-seed-mode
+- fixed
+- --save-split
+param_schema:
+- key: epochs
+  label: 训练轮数
+  type: int
+  default: 500
+  cli: --epochs
+  min: 1
+  max: 5000
+  step: 1
+- key: batch_size
+  label: Batch size
+  type: int
+  default: 200
+  cli: --batch-size
+  min: 1
+  max: 4096
+  step: 1
+- key: lr
+  label: 学习率
+  type: float
+  default: 0.0001
+  cli: --lr
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: patch_size
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patch-size
+  min: 1
+  max: 63
+  step: 2
+- key: weight_decay
+  label: Weight decay
+  type: float
+  default: 1.0e-06
+  cli: --weight-decay
+  min: 0
+  max: 1
+  step: 1.0e-06
+- key: dropout
+  label: Dropout
+  type: float
+  default: 0.3
+  cli: --dropout
+  min: 0
+  max: 0.9
+  step: 0.05
+- key: augment
+  label: 数据增强
+  type: bool
+  default: true
+  cli: --augment
+  cli_false: --no-augment
+- key: num_stages
+  label: Stage 数
+  type: int
+  default: 4
+  cli: --num-stages
+  min: 1
+  max: 16
+  step: 1
+- key: num_hibs
+  label: HIB 数
+  type: int
+  default: 3
+  cli: --num-hibs
+  min: 1
+  max: 16
+  step: 1
+defaults:
+  epochs: 500
+  batch_size: 200
+  lr: 0.0001
+  weight_decay: 1.0e-06
+  dropout: 0.3
+  patch_size: 13
+  augment: true
+  num_stages: 4
+  num_hibs: 3
+result:
+  glob: '**/summary.json'
+  metrics:
+    oa: OA
+    aa: AA
+    kappa: Kappa
+  scale: 100
+  best_epoch: selected_epoch
+  details_npz: '**/confusion_matrix.npz'
+  details_per_class_key: per_class_accuracy
+  details_confusion_key: confusion_matrix
+artifacts:
+- glob: '**/confusion_matrix.npz'
+  kind: confusion_matrix_npz
+- glob: '**/split.npz'
+  kind: split
+- glob: '**/summary.json'
+  kind: result_json
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+capabilities:
+  per_epoch_metrics: false
+  classification_map: false
+  checkpoints: false
+  inference: false
+meta:
+  paper: CSPT2 reproduction
+  entry_notes: summary.json + confusion_matrix.npz; no checkpoint/map
+data_root_flag: --data-root

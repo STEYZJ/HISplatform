@@ -1,0 +1,223 @@
+HISplatform environment snapshot
+================================
+
+采集日期: 2026-12-03
+采集方式:
+  - ~/miniconda3/envs/hsi-platform/bin/python -m pip freeze
+  - conda list -n hsi-platform
+  - 运行时 import 校验（python / torch / torch.version.cuda）
+  - node -v / npm -v
+  - var/bin/minio --version
+
+说明:
+  - 这是当前可运行环境 hsi-platform 的快照，不是从零安装的最小依赖清单。
+  - 项目 Python 依赖声明以 pyproject.toml 为准；本文档记录当前实际解析到的版本。
+  - 机器相关的外部数据路径只放在本地 .env，不写入本文档。
+
+--------------------------------------------------------------------
+1. 操作系统与硬件
+--------------------------------------------------------------------
+
+OS:             Linux 6.8.0-138-generic x86_64
+GPU:            2 × NVIDIA GeForce RTX 3090
+GPU driver:     580.178.04
+CUDA runtime:   11.8（由 torch 2.3.1+cu118 的 CUDA 11.8 运行时提供）
+PyTorch CUDA:   torch.version.cuda = 11.8
+                torch.cuda.is_available() = True
+                torch.cuda.device_count() = 2
+
+--------------------------------------------------------------------
+2. Conda 环境
+--------------------------------------------------------------------
+
+环境名:         hsi-platform
+环境路径:       ~/miniconda3/envs/hsi-platform
+创建方式:       scripts/setup_env.sh 从本机 HIS_test 克隆（当前机器）
+Python:         3.10.20（conda build: h17756b0_1）
+pip:            26.3
+
+注意:
+  - setup_env.sh 依赖本机已存在名为 HIS_test 的 conda 环境；没有该环境时需手动创建。
+  - pip freeze 可能包含从克隆环境继承、但本项目不直接使用的包（如 openai、fabric、
+    python-pptx、his_test 的 editable 记录等）。这些不是 HISplatform 的运行依赖。
+
+--------------------------------------------------------------------
+3. Python 关键包版本
+--------------------------------------------------------------------
+
+深度学习 / 科学计算:
+  torch                         2.3.1+cu118
+  torchvision                   0.18.1+cu118
+  numpy                         2.2.6（运行时 import 结果；见下方“已知不一致”）
+  scipy                         1.14.1
+  scikit-learn                  1.5.2
+  scikit-image                  0.24.0
+  joblib                        1.5.3
+  h5py                          3.12.1
+  pillow                        12.2.0
+  tifffile                      2025.5.10
+  matplotlib                    3.8.4
+
+CUDA 11.8 运行时组件（pip 包）:
+  nvidia-cublas-cu11            11.11.3.6
+  nvidia-cuda-cupti-cu11        11.8.87
+  nvidia-cuda-nvrtc-cu11        11.8.89
+  nvidia-cuda-runtime-cu11      11.8.89
+  nvidia-cudnn-cu11             8.7.0.84
+  nvidia-cufft-cu11             10.9.0.58
+  nvidia-curand-cu11            10.3.0.86
+  nvidia-cusolver-cu11          11.4.1.48
+  nvidia-cusparse-cu11          11.7.5.86
+  nvidia-nccl-cu11              2.20.5
+  nvidia-nvtx-cu11              11.8.86
+  triton                        2.3.1
+
+Web / 数据库 / 存储:
+  fastapi                       0.162.5
+  starlette                     1.7.0
+  uvicorn                       0.54.0
+  pydantic                      2.14.1
+  pydantic-settings             2.15.0
+  pydantic_core                 2.50.1
+  SQLAlchemy                    2.0.58
+  python-multipart              0.0.32
+  boto3                          1.44.18
+  botocore                       1.44.18
+  s3transfer                     0.19.3
+  aiofiles                      25.1.0
+  PyYAML                        6.0.4
+  psutil                        7.2.2
+
+开发 / 测试:
+  pytest                        8.3.5
+  httpx                         0.28.1
+
+其他在环境中出现、但非平台核心依赖的包（节选）:
+  contourpy                     1.3.2
+  cycler                        0.12.1
+  einops                        0.8.0
+  filelock                      3.29.0
+  fonttools                     4.63.0
+  fsspec                        2026.4.0
+  greenlet                      3.5.6
+  Jinja2                        3.1.6
+  kiwisolver                    1.5.0
+  lazy-loader                   0.5
+  MarkupSafe                    3.0.3
+  mpmath                        1.3.0
+  networkx                      3.4.2
+  packaging                     26.2
+  pyparsing                     3.3.2
+  python-dateutil               2.9.0.post0
+  python-dotenv                 1.2.4
+  six                           1.17.0
+  sympy                         1.14.0
+  threadpoolctl                 3.6.0
+  tqdm                          4.68.2
+  typing_extensions             4.16.0
+  urllib3                       2.8.0
+
+--------------------------------------------------------------------
+4. 前端环境
+--------------------------------------------------------------------
+
+Node.js:         v22.20.0
+npm:             10.9.3
+
+前端直接依赖（package-lock.json 实际解析版本）:
+  react                         18.3.1
+  react-dom                     18.3.1
+  react-router-dom              6.30.6
+  @tanstack/react-query         5.108.4
+  recharts                      2.15.4
+  lucide-react                  0.468.0
+  sonner                        1.7.4
+  clsx                          2.1.1
+
+前端开发依赖（实际解析版本）:
+  vite                          5.4.21
+  typescript                    5.9.3
+  tailwindcss                   3.4.19
+  postcss                       8.5.34
+  autoprefixer                  10.7.1
+  @vitejs/plugin-react          4.7.0
+  @types/react                  18.3.32
+  @types/react-dom              18.3.7
+
+说明:
+  - package.json 使用 ^ 版本范围；上表是当前 package-lock.json 解析出的版本。
+  - 重新安装时如 lockfile 变化，版本可能不同；以 package-lock.json 为准。
+
+--------------------------------------------------------------------
+5. MinIO
+--------------------------------------------------------------------
+
+二进制路径:     var/bin/minio
+版本:           RELEASE.2025-07-23T15-54-02Z
+commit-id:      7ced9663e6a791fef9dc6be798ff24cda9c730ac
+Runtime:        go1.24.5 linux/amd64
+License:        GNU AGPLv3
+
+默认本地端点:
+  S3 API:      127.0.0.1:9000
+  Console:     127.0.0.1:9001
+  Bucket:      hsi-platform
+  数据目录:    由 HISPLATFORM_MINIO_DATA_DIR 指定，示例为 ~/.hsi-platform/minio-data
+
+注意:
+  - MinIO 二进制不提交到 Git；由 scripts/setup_minio.sh 下载到 var/bin/。
+  - 不可用时平台可回退到本地对象存储 var/objects/（HISPLATFORM_STORAGE_BACKEND=local）。
+
+--------------------------------------------------------------------
+6. 数据与运行时路径（均相对仓库根目录或用户目录）
+--------------------------------------------------------------------
+
+  var/hsi.db                     SQLite 主库
+  var/cache/datasets/            数据集物化缓存
+  var/cache/hsi_data/            外部模型数据副本
+  var/work/run_<id>/             单次 run 工作目录
+  var/logs/                      API/MinIO/调度日志
+  var/bin/minio                  MinIO 二进制
+  var/objects/                   本地对象存储回退目录
+  data/tmp/                      上传临时目录
+  ~/.hsi-platform/minio-data/    MinIO 数据目录示例（仓库外）
+  .env                           本地配置（gitignored，含环境相关外部路径/凭据）
+
+--------------------------------------------------------------------
+7. 已知不一致 / 注意事项
+--------------------------------------------------------------------
+
+1) numpy 版本元数据不一致
+   当前 site-packages 同时存在：
+     numpy-1.26.4.dist-info
+     numpy-2.2.6.dist-info
+   运行时 `import numpy` 报告 2.2.6；`pip list` / `pip freeze` 报告 1.26.4。
+   这是克隆环境的 dist-info 残留，不是本项目声明的依赖冲突。若要得到干净的
+   依赖报告，建议新建环境后重新安装，或清理重复的 dist-info（需谨慎）。
+
+2) pip freeze 的 editable/VCS 警告
+   仓库当前还没有初始 commit 时，`pip freeze` 会对 editable 安装的项目执行
+   git rev-parse HEAD 并告警；不影响运行。提交初始 commit 后可消除。
+
+3) pip freeze 中包含克隆环境继承的包
+   `his_test`（editable，指向外部仓库）、openai、fabric、python-pptx 等不是
+   HISplatform 的直接依赖，不应据此推断平台需要这些包。
+
+4) 端口
+   config.py 代码默认 API 端口为 8000；scripts/start.sh 加载 .env 后使用 8010。
+   scripts/dev.sh 将 API 启动在 8000，而 frontend/vite.config.ts 代理到 8010；
+   开发模式需先统一端口。
+
+5) 外部模型适配器
+   adapters/ 已有一批 YAML（CSPT/CSPT2、NoCode 系列等），models 注册表中已出现
+   external 模型；但截至本次快照，外部模型仍在逐个接入和调试，已有 external run
+   完成记录，也仍有失败记录。services/adapters.py 和 services/runner_external.py 的框架已存在，
+   不能把“已注册/可启动”当作端到端完成。
+
+6) 自动化测试
+   tests/ 当前为空；pytest 已安装并配置，但不会收集到测试用例。
+
+7) 外部模型环境
+   当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），
+   该环境不属于 hsi-platform；GCN 适配器可能需要单独的 TensorFlow 环境。
+   外部模型仍在逐个验证，不能把 hsi-platform 的包版本当作外部仓库的依赖清单。

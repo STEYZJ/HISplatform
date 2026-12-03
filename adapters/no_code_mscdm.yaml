@@ -1,0 +1,142 @@
+slug: no_code_mscdm
+name: MSCDM
+family: Mamba
+description: MSCDM hand reproduction from NoCode_Reproductions.
+source_path: ../lab/对比模型/NoCode_Reproductions
+entry: train.py
+python_env: Mamba_test
+supported_datasets:
+- Botswana
+- PaviaU
+- KSC
+- WHU-Hi-LongKou
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output-root
+data_root_flag: --data-root
+fixed_args:
+- --model
+- mscdm
+param_schema:
+- key: epochs
+  label: 训练轮数
+  type: int
+  default: 50
+  cli: --epochs
+  min: 1
+  max: 5000
+  step: 1
+- key: batch-size
+  label: Batch size
+  type: int
+  default: 64
+  cli: --batch-size
+  min: 1
+  max: 4096
+  step: 1
+- key: lr
+  label: 学习率
+  type: float
+  default: 0.001
+  cli: --lr
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: patch-size
+  label: Patch size
+  type: int
+  default: 13
+  cli: --patch-size
+  min: 1
+  max: 63
+  step: 2
+- key: pca-components
+  label: PCA 波段数
+  type: int
+  default: -1
+  cli: --pca-components
+  min: -1
+  max: 512
+  step: 1
+- key: weight-decay
+  label: Weight decay
+  type: float
+  default: 0.0001
+  cli: --weight-decay
+  min: 0
+  max: 1
+  step: 1.0e-05
+- key: dropout
+  label: Dropout
+  type: float
+  default: 0.2
+  cli: --dropout
+  min: 0
+  max: 0.9
+  step: 0.05
+- key: split-mode
+  label: Split mode
+  type: select
+  default: auto
+  cli: --split-mode
+  choices:
+  - auto
+  - predefined
+  - stratified_fixed_count
+  - reference_protocol
+- key: train-count-per-class
+  label: 每类训练数
+  type: int
+  default: 20
+  cli: --train-count-per-class
+  min: 1
+  max: 500
+  step: 1
+- key: val-ratio
+  label: 验证比例
+  type: float
+  default: 0.0
+  cli: --val-ratio
+  min: 0
+  max: 0.5
+  step: 0.01
+defaults:
+  epochs: 50
+  batch-size: 64
+  lr: 0.001
+  patch-size: 13
+  pca-components: -1
+  weight-decay: 0.0001
+  dropout: 0.2
+  split-mode: auto
+  train-count-per-class: 20
+  val-ratio: 0.0
+result:
+  glob: '**/metrics.json'
+  metrics:
+    oa: oa
+    aa: aa
+    kappa: kappa
+  scale: 100
+  best_epoch: best_epoch
+  per_class: per_class_accuracy
+  confusion: confusion_matrix
+artifacts:
+- glob: '**/model.pt'
+  kind: checkpoint
+- glob: '**/metrics.json'
+  kind: result_json
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+  - common_hsi
+capabilities:
+  per_epoch_metrics: false
+  classification_map: false
+  checkpoints: true
+  inference: false
+meta:
+  paper: MSCDM
+  entry_notes: metrics.json; model.pt; no map

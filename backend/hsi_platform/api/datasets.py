@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import get_db
+from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Split
+from ..schemas import DatasetIngestRequest, DatasetPatch, SplitCreate
+from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
+from ..services.object_store import get_object_store
+from ..services.splits import create_split_record
+from ..services.records import fill_dataset_classes
+from .serializers import dataset_summary, dataset_version_summary, file_url, split_summary
+
+router = APIRouter(prefix="/api", tags=["datasets"])
+
+
+def _get_dataset(session: Session, dataset_id: int) -> Dataset:
+    dataset = session.get(Dataset, dataset_id)
+    if dataset is None:
+        raise HTTPException(404, "Dataset not found")
+    return dataset
+
+
+def _get_version(session: Session, version_id: int) -> DatasetVersion:
+    version = session.get(DatasetVersion, version_id)
+    if version is None:
+        raise HTTPException(404, "Dataset version not found")
+    return version
+
+
+@router.get("/datasets")
+def list_datasets(session: Session = Depends(get_db)):
+    datasets = session.scalars(select(Dataset).order_by(Dataset.name)).all()
+    return [dataset_summary(session, item) for item in datasets]
+
+
+@router.post("/datasets/ingest")
+def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(get_db)):
+    settings = get_settings()
+    root = Path(payload.source_root or settings.dataset_source_root)
+    if not root.is_dir():
+        raise HTTPException(400, f"Source root does not exist: {root}")
+    results = ingest_all(session, root, skip_existing=payload.skip_existing)
+    session.commit()
+    return {"results": results}
+
+
+@router.post("/datasets/upload")
+def upload_dataset(
+    name: str = Form(...),
+    slug: str | None = Form(None),
+    files: list[UploadFile] = File(...),
+    session: Session = Depends(get_db),
+):
+    if not files:
+        raise HTTPException(400, "No files uploaded")
+    settings = get_settings()
+    temp_root = settings.data_dir / "tmp"
+    temp_root.mkdir(parents=True, exist_ok=True)
+    temp_dir = temp_root / f"upload_{uuid.uuid4().hex}"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        for upload in files:
+            filename = Path(upload.filename or "file.bin").name
+            if not filename:
+                continue
+            target = temp_dir / filename
+            with open(target, "wb") as handle:
+                shutil.copyfileobj(upload.file, handle, length=1024 * 1024)
+        version = ingest_dataset_dir(session, temp_dir, slug=slug or name, name=name)
+        session.commit()
+        dataset = _get_dataset(session, version.dataset_id)
+        return dataset_summary(session, dataset, include_versions=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        session.rollback()
+        raise HTTPException(400, f"Ingestion failed: {exc}") from exc
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@router.get("/datasets/{dataset_id}")
+def get_dataset(dataset_id: int, session: Session = Depends(get_db)):
+    dataset = _get_dataset(session, dataset_id)
+    return dataset_summary(session, dataset, include_versions=True)
+
+
+@router.patch("/datasets/{dataset_id}")
+def patch_dataset(dataset_id: int, payload: DatasetPatch, session: Session = Depends(get_db)):
+    dataset = _get_dataset(session, dataset_id)
+    if payload.name is not None:
+        dataset.name = payload.name
+    if payload.description is not None:
+        dataset.description = payload.description
+    if payload.notes is not None:
+        dataset.notes = payload.notes
+    if payload.default_patch_size is not None:
+        dataset.default_patch_size = payload.default_patch_size
+    if payload.class_names is not None:
+        latest = session.scalar(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version.desc())
+        )
+        if latest and latest.classes and len(payload.class_names) != latest.classes:
+            raise HTTPException(400, f"Expected {latest.classes} class names")
+        if latest:
+            fill_dataset_classes(session, latest, payload.class_names, latest.class_counts)
+    session.commit()
+    return dataset_summary(session, dataset, include_versions=True)
+
+
+@router.delete("/datasets/{dataset_id}")
+def delete_dataset(dataset_id: int, session: Session = Depends(get_db)):
+    dataset = _get_dataset(session, dataset_id)
+    store = get_object_store()
+    versions = session.scalars(
+        select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
+    ).all()
+    for version in versions:
+        for item in version.files:
+            try:
+                store.delete(item.file.object_key)
+            except Exception:
+                pass
+        for split in version.splits:
+            if split.file_id:
+                record = session.get(FileRecord, split.file_id)
+                if record:
+                    try:
+                        store.delete(record.object_key)
+                    except Exception:
+                        pass
+    session.delete(dataset)
+    session.commit()
+    return {"ok": True}
+
+
+@router.get("/datasets/{dataset_id}/versions")
+def list_versions(dataset_id: int, session: Session = Depends(get_db)):
+    dataset = _get_dataset(session, dataset_id)
+    versions = session.scalars(
+        select(DatasetVersion)
+        .where(DatasetVersion.dataset_id == dataset.id)
+        .order_by(DatasetVersion.version.desc())
+    ).all()
+    return [dataset_version_summary(session, version) for version in versions]
+
+
+@router.get("/dataset-versions/{version_id}")
+def get_version(version_id: int, session: Session = Depends(get_db)):
+    version = _get_version(session, version_id)
+    return dataset_version_summary(session, version)
+
+
+@router.get("/dataset-versions/{version_id}/files")
+def list_version_files(version_id: int, session: Session = Depends(get_db)):
+    version = _get_version(session, version_id)
+    return [
+        {
+            "id": item.id,
+            "role": item.role,
+            "relative_path": item.relative_path,
+            "array_key": item.array_key,
+            "size": item.file.size,
+            "sha256": item.file.sha256,
+            "file_id": item.file_id,
+            "url": file_url(item.file_id),
+            "download_url": file_url(item.file_id, download=True),
+        }
+        for item in version.files
+    ]
+
+
+@router.get("/dataset-versions/{version_id}/splits")
+def list_version_splits(version_id: int, session: Session = Depends(get_db)):
+    version = _get_version(session, version_id)
+    splits = session.scalars(
+        select(Split).where(Split.dataset_version_id == version.id).order_by(Split.id.desc())
+    ).all()
+    return [split_summary(split) for split in splits]
+
+
+@router.post("/dataset-versions/{version_id}/splits")
+def create_split(version_id: int, payload: SplitCreate, session: Session = Depends(get_db)):
+    version = _get_version(session, version_id)
+    method = payload.method
+    if method in {"fixed_count", "stratified_fixed_count"} and payload.train_count_per_class is None:
+        raise HTTPException(400, "train_count_per_class is required for fixed-count splits")
+    config = payload.model_dump()
+    try:
+        split = create_split_record(session, version, config, name=payload.name)
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        raise HTTPException(400, f"Split creation failed: {exc}") from exc
+    return split_summary(split)
+
+
+@router.delete("/splits/{split_id}")
+def delete_split(split_id: int, session: Session = Depends(get_db)):
+    split = session.get(Split, split_id)
+    if split is None:
+        raise HTTPException(404, "Split not found")
+    if split.file_id:
+        record = session.get(FileRecord, split.file_id)
+        if record:
+            try:
+                get_object_store().delete(record.object_key)
+            except Exception:
+                pass
+    session.delete(split)
+    session.commit()
+    return {"ok": True}

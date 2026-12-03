@@ -1,0 +1,539 @@
+from __future__ import annotations
+
+import glob
+import json
+import logging
+import os
+import re
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..utils import read_json
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class AdapterSpec:
+    slug: str
+    name: str
+    family: str = "Other"
+    description: str = ""
+    source_path: Path = Path(".")
+    entry: str = ""
+    python: str = "python"
+    python_env: str = ""
+    supported_datasets: list[str] = field(default_factory=lambda: ["*"])
+    dataset_aliases: dict[str, str] = field(default_factory=dict)
+    dataset_flag: str | None = None
+    data_root_flag: str | None = None
+    seed_flag: str | None = None
+    split_seed_flag: str | None = None
+    split_seed_value: int = 42
+    extra_seed_args: list[str] = field(default_factory=list)
+    sandbox_links: list[str] = field(default_factory=list)
+    device_flag: str | None = None
+    device_mode: str = "name"
+    output_flag: str | None = None
+    output_subdir: str = "outputs"
+    run_id_flag: str | None = None
+    fixed_args: list[str] = field(default_factory=list)
+    param_schema: list[dict] = field(default_factory=list)
+    defaults: dict = field(default_factory=dict)
+    result: dict = field(default_factory=dict)
+    history: dict = field(default_factory=dict)
+    artifacts: list[dict] = field(default_factory=list)
+    doctor: dict = field(default_factory=dict)
+    capabilities: dict = field(default_factory=dict)
+    meta: dict = field(default_factory=dict)
+    cwd_mode: str = "sandbox"
+    adapter_file: Path = Path("")
+
+    @property
+    def resolved_source_path(self) -> Path:
+        from ..config import get_settings
+
+        path = self.source_path
+        if path.is_absolute():
+            return path
+        return (get_settings().root_dir / path).resolve()
+
+    @property
+    def effective_python(self) -> str:
+        if self.python_env:
+            candidate = Path.home() / "miniconda3" / "envs" / self.python_env / "bin" / "python"
+            if candidate.is_file():
+                return str(candidate)
+        if self.python and self.python != "python":
+            import os as _os
+
+            path = Path(_os.path.expandvars(_os.path.expanduser(self.python)))
+            if not path.is_absolute():
+                from ..config import get_settings
+
+                path = (get_settings().root_dir / path).resolve()
+            return str(path)
+        return str(shutil_which("python") or "python")
+
+    @property
+    def expected_datasets(self) -> list[str]:
+        if not self.supported_datasets or "*" in self.supported_datasets:
+            return ["*"]
+        return list(self.supported_datasets)
+
+    def accepts_dataset(self, slug: str) -> bool:
+        if not self.supported_datasets or "*" in self.supported_datasets:
+            return True
+        normalized = {x.lower().replace("_", "-") for x in self.supported_datasets}
+        return slug.lower().replace("_", "-") in normalized or slug in self.supported_datasets
+
+    def dataset_arg_value(self, slug: str) -> str:
+        return self.dataset_aliases.get(slug, self.dataset_aliases.get(slug.lower(), slug))
+
+    def defaults_with_schema(self) -> dict:
+        out = dict(self.defaults)
+        for item in self.param_schema:
+            if item.get("key") not in out and "default" in item:
+                out[item["key"]] = item["default"]
+        return out
+
+    def validate_params(self, params: dict) -> dict:
+        merged = {**self.defaults_with_schema(), **(params or {})}
+        errors = []
+        for item in self.param_schema:
+            key = item.get("key")
+            if key is None:
+                continue
+            value = merged.get(key)
+            if value is None:
+                continue
+            type_ = item.get("type")
+            try:
+                if type_ == "int":
+                    merged[key] = int(value)
+                elif type_ == "float":
+                    merged[key] = float(value)
+                elif type_ == "bool":
+                    merged[key] = bool(value)
+            except (TypeError, ValueError):
+                errors.append(f"{key} expects {type_}")
+                continue
+            if type_ in {"int", "float"}:
+                if item.get("min") is not None and merged[key] < item["min"]:
+                    errors.append(f"{key} must be >= {item['min']}")
+                if item.get("max") is not None and merged[key] > item["max"]:
+                    errors.append(f"{key} must be <= {item['max']}")
+            if item.get("choices") and merged[key] not in item["choices"]:
+                errors.append(f"{key} must be one of {item['choices']}")
+        if errors:
+            raise ValueError("; ".join(errors))
+        return merged
+
+
+def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
+    return AdapterSpec(
+        slug=str(data["slug"]).strip(),
+        name=str(data.get("name", data["slug"])),
+        family=str(data.get("family", "Other")),
+        description=str(data.get("description", "")),
+        source_path=Path(data.get("source_path", ".")).expanduser(),
+        entry=str(data.get("entry", "")),
+        python=str(data.get("python", "python")),
+        python_env=str(data.get("python_env", "")),
+        supported_datasets=list(data.get("supported_datasets") or ["*"]),
+        dataset_aliases=dict(data.get("dataset_aliases") or {}),
+        dataset_flag=data.get("dataset_flag"),
+        data_root_flag=data.get("data_root_flag"),
+        seed_flag=data.get("seed_flag"),
+        split_seed_flag=data.get("split_seed_flag"),
+        split_seed_value=int(data.get("split_seed_value", 42)),
+        extra_seed_args=[str(x) for x in (data.get("extra_seed_args") or [])],
+        sandbox_links=[str(x) for x in (data.get("sandbox_links") or [])],
+        device_flag=data.get("device_flag"),
+        device_mode=str(data.get("device_mode", "name")),
+        output_flag=data.get("output_flag"),
+        output_subdir=str(data.get("output_subdir", "outputs")),
+        run_id_flag=data.get("run_id_flag"),
+        fixed_args=[str(x) for x in (data.get("fixed_args") or [])],
+        param_schema=list(data.get("param_schema") or []),
+        defaults=dict(data.get("defaults") or {}),
+        result=dict(data.get("result") or {}),
+        history=dict(data.get("history") or {}),
+        artifacts=list(data.get("artifacts") or []),
+        doctor=dict(data.get("doctor") or {}),
+        capabilities=dict(data.get("capabilities") or {}),
+        meta=dict(data.get("meta") or {}),
+        cwd_mode=str(data.get("cwd_mode", "sandbox")),
+        adapter_file=path,
+    )
+
+
+def load_adapter_files(directory: Path | str) -> list[AdapterSpec]:
+    directory = Path(directory)
+    specs: list[AdapterSpec] = []
+    if not directory.is_dir():
+        return specs
+    for path in sorted(directory.glob("*.y*ml")):
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if not isinstance(data, dict) or "slug" not in data:
+                logger.warning("Skipping adapter without slug: %s", path)
+                continue
+            specs.append(_spec_from_dict(data, path))
+        except Exception:
+            logger.exception("Failed to load adapter %s", path)
+    return specs
+
+
+def load_adapter(slug: str) -> AdapterSpec | None:
+    from ..config import get_settings
+
+    for spec in load_adapter_files(get_settings().adapters_dir):
+        if spec.slug == slug:
+            return spec
+    return None
+
+
+def _device_value(spec: AdapterSpec, device: str) -> str:
+    device = (device or "auto").lower()
+    if spec.device_mode == "cuda_index":
+        if device.startswith("cuda:"):
+            return device.split(":", 1)[1]
+        if device == "cuda":
+            return "0"
+        return "cpu"
+    if device.startswith("cuda"):
+        return "cuda"
+    return device or "cpu"
+
+
+def build_command(
+    spec: AdapterSpec,
+    *,
+    params: dict,
+    dataset_slug: str,
+    seed: int,
+    device: str,
+    output_dir: Path,
+    run_id: int,
+    data_root: str | None = None,
+) -> list[str]:
+    merged = spec.validate_params(params)
+    command: list[str] = [spec.effective_python, str(spec.resolved_source_path / spec.entry)]
+    if spec.dataset_flag:
+        command.extend([spec.dataset_flag, spec.dataset_arg_value(dataset_slug)])
+    if spec.data_root_flag and data_root:
+        command.extend([spec.data_root_flag, data_root])
+    if spec.seed_flag:
+        command.extend([spec.seed_flag, str(int(seed))])
+    if spec.split_seed_flag:
+        command.extend([spec.split_seed_flag, str(int(spec.split_seed_value))])
+    for item in spec.extra_seed_args:
+        command.append(item.replace("{seed}", str(int(seed))).replace("{split_seed}", str(int(spec.split_seed_value))))
+    if spec.device_flag:
+        command.extend([spec.device_flag, _device_value(spec, device)])
+    if spec.output_flag:
+        command.extend([spec.output_flag, str(output_dir)])
+    if spec.run_id_flag:
+        command.extend([spec.run_id_flag, f"platform_run_{run_id}"])
+    for item in spec.param_schema:
+        key = item.get("key")
+        cli = item.get("cli")
+        if not key or not cli or key not in merged:
+            continue
+        value = merged[key]
+        if item.get("type") == "bool":
+            if value:
+                command.append(str(cli))
+            elif item.get("cli_false"):
+                command.append(str(item["cli_false"]))
+            continue
+        if value is None:
+            continue
+        if isinstance(value, (list, tuple)):
+            value = ",".join(str(v) for v in value)
+        command.extend([str(cli), str(value)])
+    command.extend(spec.fixed_args)
+    return command
+
+
+def _get_path(data: Any, path: str | None, default=None):
+    if not path:
+        return default
+    current = data
+    for part in str(path).split("."):
+        if isinstance(current, list):
+            try:
+                current = current[int(part)]
+                continue
+            except (ValueError, IndexError):
+                return default
+        if not isinstance(current, dict) or part not in current:
+            return default
+        current = current[part]
+    return current
+
+
+def _first_path(data: Any, paths: list[str] | str | None, default=None):
+    if not paths:
+        return default
+    if isinstance(paths, str):
+        paths = [paths]
+    for path in paths:
+        value = _get_path(data, path, None)
+        if value is not None:
+            return value
+    return default
+
+
+def _scale(value, scale) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if scale in (None, "auto"):
+        return number * 100.0 if abs(number) <= 1.5 else number
+    try:
+        factor = float(scale)
+    except (TypeError, ValueError):
+        factor = 100.0
+    return number * 100.0 / factor if factor else number
+
+
+def _scaled_map(data, scale) -> dict:
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for key, value in data.items():
+        number = _scale(value, scale)
+        if number is not None:
+            out[str(key)] = number
+    return out
+
+
+def find_result_file(spec: AdapterSpec, search_dir: Path) -> Path | None:
+    pattern = spec.result.get("glob")
+    if not pattern:
+        return None
+    candidates = [Path(p) for p in glob.glob(str(search_dir / pattern), recursive=True) if Path(p).is_file()]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: (p.stat().st_mtime, len(p.parts)), reverse=True)
+    return candidates[0]
+
+
+def parse_result(spec: AdapterSpec, search_dir: Path) -> dict:
+    result_file = find_result_file(spec, search_dir)
+    if result_file is None:
+        return {"metrics": {}, "result_file": None, "raw": {}}
+    scale = spec.result.get("scale", 100)
+    metric_scales = spec.result.get("metric_scales") or {}
+    metric_paths = spec.result.get("metrics", {})
+    text = ""
+    try:
+        text = result_file.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        text = ""
+    if spec.result.get("format") == "text" or result_file.suffix.lower() in {".txt", ".log"}:
+        data = {"text": text}
+        regexes = spec.result.get("metrics_regex", {})
+        metrics = {
+            key: _scale(_first_regex(text, pattern), metric_scales.get(key, scale))
+            for key, pattern in regexes.items()
+            if key in {"oa", "aa", "kappa"}
+        }
+        metrics = {k: v for k, v in metrics.items() if v is not None}
+        best_epoch = _first_regex(text, spec.result.get("best_epoch_regex"))
+        raw = {"text": text[:20000]}
+    else:
+        try:
+            data = read_json(result_file, {}) or {}
+        except Exception:
+            data = {}
+        metrics = {
+            "oa": _scale(_first_path(data, metric_paths.get("oa")), metric_scales.get("oa", scale)),
+            "aa": _scale(_first_path(data, metric_paths.get("aa")), metric_scales.get("aa", scale)),
+            "kappa": _scale(_first_path(data, metric_paths.get("kappa")), metric_scales.get("kappa", scale)),
+        }
+        metrics = {k: v for k, v in metrics.items() if v is not None}
+        per_class = _first_path(data, spec.result.get("per_class") or metric_paths.get("per_class"), None)
+        per_class_scale = spec.result.get("per_class_scale", metric_scales.get("per_class", scale))
+        if isinstance(per_class, dict):
+            metrics["per_class_accuracy"] = _scaled_map(per_class, per_class_scale)
+        elif isinstance(per_class, list):
+            metrics["per_class_accuracy"] = {
+                str(index): _scale(value, per_class_scale) for index, value in enumerate(per_class)
+            }
+        support = _first_path(data, spec.result.get("support") or metric_paths.get("support"), None)
+        if isinstance(support, dict):
+            metrics["support"] = support
+        confusion = _first_path(data, spec.result.get("confusion") or metric_paths.get("confusion"), None)
+        if isinstance(confusion, list):
+            metrics["confusion_matrix"] = confusion
+            if "support" not in metrics:
+                metrics["support"] = {
+                    str(index): int(sum(row or [])) for index, row in enumerate(confusion)
+                }
+        best_epoch = _first_path(data, spec.result.get("best_epoch"), None)
+        raw = data
+
+    details = spec.result.get("details_npz")
+    if details:
+        detail_path = _find_glob(search_dir, details)
+        if detail_path:
+            try:
+                import numpy as np
+
+                with np.load(detail_path, allow_pickle=False) as payload:
+                    per_key = spec.result.get("details_per_class_key", "per_class_accuracy")
+                    cm_key = spec.result.get("details_confusion_key", "confusion_matrix")
+                    support_key = spec.result.get("details_support_key", "support")
+                    if per_key in payload:
+                        arr = np.asarray(payload[per_key]).ravel()
+                        detail_scale = spec.result.get("details_per_class_scale", scale)
+                        metrics["per_class_accuracy"] = {
+                            str(index): _scale(value, detail_scale) for index, value in enumerate(arr.tolist())
+                        }
+                    if cm_key in payload:
+                        metrics["confusion_matrix"] = np.asarray(payload[cm_key]).astype(int).tolist()
+                    if support_key in payload:
+                        support = np.asarray(payload[support_key]).ravel()
+                        metrics["support"] = {
+                            str(index): int(value) for index, value in enumerate(support.tolist())
+                        }
+            except Exception:
+                pass
+    return {
+        "metrics": metrics,
+        "result_file": str(result_file),
+        "best_epoch": best_epoch,
+        "raw": raw,
+    }
+
+
+def _find_glob(search_dir: Path, pattern: str) -> Path | None:
+    candidates = [Path(p) for p in glob.glob(str(search_dir / pattern), recursive=True) if Path(p).is_file()]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
+def _first_regex(text: str, pattern: str | None):
+    if not pattern or not text:
+        return None
+    matches = list(re.finditer(pattern, text, re.IGNORECASE | re.MULTILINE))
+    if not matches:
+        return None
+    match = matches[-1]
+    value = match.group(1) if match.groups() else match.group(0)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_log_result(spec: AdapterSpec, log_text: str) -> dict:
+    scale = spec.result.get("scale", "auto")
+    metric_scales = spec.result.get("metric_scales") or {}
+    regexes = spec.result.get("log_metrics", {})
+    metrics = {}
+    for key, pattern in regexes.items():
+        if key not in {"oa", "aa", "kappa"}:
+            continue
+        value = _first_regex(log_text, pattern)
+        if value is not None:
+            metrics[key] = _scale(value, metric_scales.get(key, scale))
+    best_epoch = _first_regex(log_text, spec.result.get("log_best_epoch_regex"))
+    return {"metrics": metrics, "best_epoch": best_epoch}
+
+
+def collect_artifacts(spec: AdapterSpec, search_dir: Path) -> list[tuple[Path, str]]:
+    found: list[tuple[Path, str]] = []
+    seen: set[Path] = set()
+    for item in spec.artifacts:
+        pattern = item.get("glob")
+        if not pattern:
+            continue
+        kind = item.get("kind", "other")
+        for raw in glob.glob(str(search_dir / pattern), recursive=True):
+            path = Path(raw)
+            if not path.is_file() or path in seen:
+                continue
+            seen.add(path)
+            found.append((path, kind))
+    return found
+
+
+HISTORY_PATTERNS = {
+    "epoch": re.compile(r"\bepoch\s*[=: ]\s*(\d+)", re.IGNORECASE),
+    "loss": re.compile(r"\bloss\s*[=: ]\s*([0-9.]+)", re.IGNORECASE),
+    "oa": re.compile(r"\b(?:oa|overall[_ ]accuracy)\s*[=: ]\s*([0-9.]+)", re.IGNORECASE),
+    "aa": re.compile(r"\baa\s*[=: ]\s*([0-9.]+)", re.IGNORECASE),
+    "kappa": re.compile(r"\bkappa\s*[=: ]\s*([0-9.]+)", re.IGNORECASE),
+}
+
+
+def parse_history_line(line: str) -> dict | None:
+    if "epoch" not in line.lower():
+        return None
+    row: dict[str, Any] = {}
+    for key, pattern in HISTORY_PATTERNS.items():
+        match = pattern.search(line)
+        if match:
+            row[key] = int(match.group(1)) if key == "epoch" else float(match.group(1))
+    if "epoch" in row and any(k in row for k in ("loss", "oa", "aa", "kappa")):
+        return row
+    return None
+
+
+def doctor(spec: AdapterSpec, timeout: int = 20) -> dict:
+    checks = []
+    ok = True
+    source_path = spec.resolved_source_path
+    entry_path = source_path / spec.entry
+    checks.append({"name": "entry", "ok": entry_path.is_file(), "detail": str(entry_path)})
+    ok &= entry_path.is_file()
+    effective_python = spec.effective_python
+    python_path = Path(effective_python)
+    python_ok = python_path.is_file() if python_path.is_absolute() else bool(shutil_which(effective_python))
+    checks.append({"name": "python", "ok": python_ok, "detail": effective_python})
+    ok &= python_ok
+    imports = list(spec.doctor.get("imports") or [])
+    if imports and python_ok:
+        code = "import " + ", ".join(imports)
+        try:
+            import os as _os
+
+            env = dict(_os.environ)
+            env["PYTHONPATH"] = _os.pathsep.join(
+                [str(source_path), str(source_path.parent), env.get("PYTHONPATH", "")]
+            ).strip(_os.pathsep)
+            result = subprocess.run(
+                [spec.effective_python, "-c", code],
+                cwd=str(source_path),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            import_ok = result.returncode == 0
+            detail = (result.stderr or result.stdout).strip()[-800:]
+        except Exception as exc:
+            import_ok = False
+            detail = str(exc)
+        checks.append({"name": "imports", "ok": import_ok, "detail": detail})
+        ok &= import_ok
+    return {"ok": ok, "checks": checks, "status": "ready" if ok else "unavailable"}
+
+
+def shutil_which(command: str) -> str | None:
+    import shutil
+
+    return shutil.which(command)

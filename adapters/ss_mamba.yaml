@@ -1,0 +1,196 @@
+slug: ss_mamba
+name: SS-Mamba
+family: Mamba
+description: SS-Mamba spectral-spatial Mamba baseline (1D/2D/SS variants).
+source_path: ../lab/对比模型/SS_Mamba
+entry: main.py
+python_env: Mamba_test
+supported_datasets:
+- Botswana
+- PaviaU
+- Pavia
+- Houston
+- HoustonU
+- KSC
+- WHU-Hi-LongKou
+- Indian_pines
+dataset_aliases:
+  Indian_pines: IndianPines
+  Pavia: Pavia
+  PaviaU: PaviaU
+  WHU-Hi-LongKou: WHU-Hi-LongKou
+dataset_flag: --dataset
+seed_flag: --seed
+output_flag: --output-root
+data_root_flag: --data_dir
+fixed_args:
+- --runs
+- '1'
+param_schema:
+- key: epoch
+  label: 训练轮数
+  type: int
+  default: 190
+  cli: --epoch
+  min: 1
+  max: 5000
+  step: 1
+- key: batch_size
+  label: Batch size
+  type: int
+  default: 512
+  cli: --batch_size
+  min: 1
+  max: 4096
+  step: 1
+- key: lr
+  label: 学习率
+  type: float
+  default: 0.0005
+  cli: --lr
+  min: 1.0e-06
+  max: 1.0
+  step: 1.0e-05
+- key: windowsize
+  label: 空间窗口
+  type: int
+  default: 13
+  cli: --windowsize
+  min: 1
+  max: 63
+  step: 2
+- key: train_num
+  label: 每类训练数
+  type: int
+  default: 20
+  cli: --train_num
+  min: 1
+  max: 500
+  step: 1
+- key: model_id
+  label: 模型变体
+  type: select
+  default: '2'
+  cli: --model_id
+  choices:
+  - '0'
+  - '1'
+  - '2'
+- key: drop_rate
+  label: Dropout
+  type: float
+  default: 0.0
+  cli: --drop_rate
+  min: 0
+  max: 0.9
+  step: 0.05
+- key: spe_windowsize
+  label: 光谱窗口
+  type: int
+  default: 3
+  cli: --spe_windowsize
+  min: 1
+  max: 15
+  step: 2
+- key: spa_patch_size
+  label: 空间 patch
+  type: int
+  default: 3
+  cli: --spa_patch_size
+  min: 1
+  max: 15
+  step: 2
+- key: spe_patch_size
+  label: 光谱 patch
+  type: int
+  default: 2
+  cli: --spe_patch_size
+  min: 1
+  max: 15
+  step: 1
+- key: hid_chans
+  label: Hidden channels
+  type: int
+  default: 64
+  cli: --hid_chans
+  min: 4
+  max: 512
+  step: 4
+- key: embed_dim
+  label: Embed dim
+  type: int
+  default: 64
+  cli: --embed_dim
+  min: 4
+  max: 512
+  step: 4
+- key: depth
+  label: Depth
+  type: int
+  default: 4
+  cli: --depth
+  min: 1
+  max: 24
+  step: 1
+- key: split-mode
+  label: Split mode
+  type: select
+  default: auto
+  cli: --split-mode
+  choices:
+  - auto
+  - predefined
+  - stratified_fixed_count
+  - reference_protocol
+  - legacy
+- key: val_ratio
+  label: 验证比例
+  type: float
+  default: 0.0
+  cli: --val-ratio
+  min: 0
+  max: 0.5
+  step: 0.01
+defaults:
+  epoch: 190
+  batch_size: 512
+  lr: 0.0005
+  windowsize: 13
+  train_num: 20
+  model_id: '2'
+  drop_rate: 0.0
+  spe_windowsize: 3
+  spa_patch_size: 3
+  spe_patch_size: 2
+  hid_chans: 64
+  embed_dim: 64
+  depth: 4
+  split-mode: auto
+  val_ratio: 0.0
+result:
+  format: text
+  glob: '**/*_end.txt'
+  metrics_regex:
+    oa: mean_OA\s*±.*?:\s*([0-9.]+)
+    aa: mean_AA\s*±.*?:\s*([0-9.]+)
+    kappa: mean_KAPPA\s*±.*?:\s*([0-9.]+)
+  scale: 1
+artifacts:
+- glob: '**/*OA_*.png'
+  kind: classification_map
+- glob: '**/*_end.txt'
+  kind: result_text
+doctor:
+  imports:
+  - torch
+  - numpy
+  - sklearn
+  - mamba_ssm
+capabilities:
+  per_epoch_metrics: false
+  classification_map: true
+  checkpoints: false
+  inference: false
+meta:
+  paper: SS-Mamba
+  entry_notes: text result; map png; no checkpoint

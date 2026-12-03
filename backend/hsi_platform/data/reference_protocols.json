@@ -1,0 +1,217 @@
+{
+  "protocols": {
+    "Botswana": {
+      "reference": "paper Table 2",
+      "counts_source": "paper_tables_2_to_5",
+      "train_counts": {
+        "1": 20,
+        "2": 20,
+        "3": 20,
+        "4": 20,
+        "5": 20,
+        "6": 20,
+        "7": 20,
+        "8": 20,
+        "9": 20,
+        "10": 20,
+        "11": 20,
+        "12": 20,
+        "13": 20,
+        "14": 20
+      },
+      "val_counts": {
+        "1": 14,
+        "2": 5,
+        "3": 13,
+        "4": 11,
+        "5": 13,
+        "6": 13,
+        "7": 13,
+        "8": 10,
+        "9": 16,
+        "10": 12,
+        "11": 15,
+        "12": 9,
+        "13": 13,
+        "14": 5
+      },
+      "test_counts": {
+        "1": 236,
+        "2": 76,
+        "3": 218,
+        "4": 184,
+        "5": 236,
+        "6": 236,
+        "7": 226,
+        "8": 173,
+        "9": 278,
+        "10": 216,
+        "11": 270,
+        "12": 152,
+        "13": 235,
+        "14": 70
+      }
+    },
+    "KSC": {
+      "reference": "paper Table 3",
+      "counts_source": "paper_tables_2_to_5",
+      "train_counts": {
+        "1": 20,
+        "2": 20,
+        "3": 20,
+        "4": 20,
+        "5": 20,
+        "6": 20,
+        "7": 20,
+        "8": 20,
+        "9": 20,
+        "10": 20,
+        "11": 20,
+        "12": 20,
+        "13": 20
+      },
+      "val_counts": {
+        "1": 38,
+        "2": 12,
+        "3": 13,
+        "4": 13,
+        "5": 8,
+        "6": 11,
+        "7": 5,
+        "8": 22,
+        "9": 26,
+        "10": 20,
+        "11": 21,
+        "12": 25,
+        "13": 46
+      },
+      "test_counts": {
+        "1": 703,
+        "2": 211,
+        "3": 223,
+        "4": 219,
+        "5": 133,
+        "6": 198,
+        "7": 80,
+        "8": 389,
+        "9": 474,
+        "10": 364,
+        "11": 378,
+        "12": 458,
+        "13": 861
+      }
+    },
+    "PaviaU": {
+      "reference": "paper Table 4",
+      "counts_source": "paper_tables_2_to_5",
+      "train_counts": {
+        "1": 20,
+        "2": 20,
+        "3": 20,
+        "4": 20,
+        "5": 20,
+        "6": 20,
+        "7": 20,
+        "8": 20,
+        "9": 20
+      },
+      "val_counts": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "7": 0,
+        "8": 0,
+        "9": 0
+      },
+      "test_counts": {
+        "1": 6611,
+        "2": 18629,
+        "3": 2079,
+        "4": 3044,
+        "5": 1325,
+        "6": 5009,
+        "7": 1310,
+        "8": 3662,
+        "9": 927
+      }
+    },
+    "WHU-Hi-LongKou": {
+      "reference": "paper Table 5 / WD-SSMamba",
+      "counts_source": "paper_tables_2_to_5",
+      "train_counts": {
+        "1": 20,
+        "2": 20,
+        "3": 20,
+        "4": 20,
+        "5": 20,
+        "6": 20,
+        "7": 20,
+        "8": 20,
+        "9": 20
+      },
+      "val_counts": {
+        "1": 172,
+        "2": 41,
+        "3": 15,
+        "4": 315,
+        "5": 20,
+        "6": 59,
+        "7": 335,
+        "8": 35,
+        "9": 36
+      },
+      "test_counts": {
+        "1": 34239,
+        "2": 8233,
+        "3": 2916,
+        "4": 62797,
+        "5": 4031,
+        "6": 11695,
+        "7": 66621,
+        "8": 6989,
+        "9": 5103
+      }
+    }
+  },
+  "profiles": {
+    "Botswana": {
+      "core": [
+        20,
+        50,
+        100
+      ],
+      "max_train_count_per_class": 200,
+      "split_note": "matches Mamba_test mainline: stratified_fixed_count when no Train/Test files exist"
+    },
+    "PaviaU": {
+      "core": [
+        20,
+        50,
+        100
+      ],
+      "max_train_count_per_class": 200,
+      "split_note": "matches Mamba_test mainline: stratified_fixed_count when no Train/Test files exist"
+    },
+    "KSC": {
+      "core": [
+        10,
+        20,
+        50
+      ],
+      "max_train_count_per_class": 70,
+      "split_note": "matches Mamba_test mainline: stratified_fixed_count when no Train/Test files exist"
+    },
+    "WHU-Hi-LongKou": {
+      "core": [
+        25,
+        50,
+        100
+      ],
+      "max_train_count_per_class": 100,
+      "split_note": "matches Mamba_test mainline: predefined Train/Test files are preferred"
+    }
+  }
+}

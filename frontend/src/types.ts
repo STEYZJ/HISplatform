@@ -1,0 +1,280 @@
+export type Status =
+  | "queued"
+  | "starting"
+  | "running"
+  | "cancelling"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ParamSpec {
+  key: string;
+  label: string;
+  type: "int" | "float" | "bool" | "str" | "select" | string;
+  default?: unknown;
+  min?: number;
+  max?: number;
+  step?: number;
+  help?: string;
+  choices?: string[];
+  applies_to?: string;
+  cli?: string;
+}
+
+export interface Split {
+  id: number;
+  name: string;
+  method: string;
+  seed: number;
+  config: Record<string, unknown>;
+  train_count: number;
+  val_count: number;
+  test_count: number;
+  fingerprint: string;
+  file_id: number | null;
+  file_url: string | null;
+  meta: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface DatasetVersion {
+  id: number;
+  dataset_id: number;
+  version: number;
+  shape: number[];
+  bands: number;
+  classes: number;
+  class_names: string[];
+  class_counts: Record<string, number>;
+  labeled_pixels: number;
+  dtype: string;
+  status: string;
+  meta: Record<string, unknown>;
+  preview_rgb_url: string | null;
+  preview_gt_url: string | null;
+  file_count: number;
+  splits: Split[];
+  created_at: string | null;
+}
+
+export interface Dataset {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  source: string;
+  builtin: boolean;
+  default_patch_size: number;
+  class_names: string[];
+  notes: string;
+  version_count: number;
+  latest_version: DatasetVersion | null;
+  versions?: DatasetVersion[];
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ModelInfo {
+  id: number;
+  slug: string;
+  name: string;
+  family: string;
+  description: string;
+  source_type: "native" | "external";
+  source_path: string;
+  entry: string;
+  python_path: string;
+  adapter_file: string;
+  supported_datasets: string[];
+  param_schema: ParamSpec[];
+  defaults: Record<string, unknown>;
+  capabilities: Record<string, unknown>;
+  status: string;
+  status_detail: string;
+  meta: Record<string, unknown>;
+  run_count?: number;
+  last_run?: RunSummary | null;
+  updated_at: string | null;
+}
+
+export interface RunSummary {
+  id: number;
+  name: string;
+  kind: "train" | "inference";
+  status: Status;
+  group_id: number | null;
+  parent_run_id: number | null;
+  seed: number;
+  device: string;
+  stage: string;
+  tags: string[];
+  notes: string;
+  params: Record<string, unknown>;
+  summary: Record<string, any>;
+  metrics: Record<string, any>;
+  best_epoch: number | null;
+  split_fingerprint: string;
+  error: string;
+  duration_sec: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  dataset: {
+    id: number;
+    slug: string;
+    name: string;
+    version_id: number;
+    version: number;
+    classes: number;
+    class_names: string[];
+    shape: number[];
+  } | null;
+  model: {
+    id: number;
+    slug: string;
+    name: string;
+    family: string;
+    source_type: string;
+  } | null;
+  split: Split | null;
+}
+
+export interface MetricPoint {
+  epoch: number;
+  loss: number | null;
+  oa: number | null;
+  aa: number | null;
+  kappa: number | null;
+  lr: number | null;
+  extra?: Record<string, unknown>;
+}
+
+export interface Artifact {
+  id: number;
+  kind: string;
+  name: string;
+  file_id: number;
+  url: string;
+  download_url: string;
+  meta: Record<string, unknown>;
+}
+
+export interface Checkpoint {
+  id: number;
+  epoch: number;
+  is_best: boolean;
+  metrics: Record<string, any>;
+  file_id: number;
+  url: string;
+  download_url: string;
+}
+
+export interface RunDetail extends RunSummary {
+  metrics_series: Record<string, MetricPoint[]>;
+  artifacts: Artifact[];
+  checkpoints: Checkpoint[];
+  log_url: string | null;
+  has_map: boolean;
+}
+
+export interface GroupAggregate {
+  mean: number | null;
+  std: number | null;
+  min: number | null;
+  max: number | null;
+  count: number;
+}
+
+export interface GroupInfo {
+  id: number;
+  name: string;
+  stage: string;
+  notes: string;
+  seeds: number[];
+  base_params: Record<string, unknown>;
+  created_at: string | null;
+  aggregate: Record<string, GroupAggregate>;
+  model: { id: number; slug: string; name: string } | null;
+  dataset: { version_id: number; version: number; dataset_id: number } | null;
+  run_count: number;
+  runs: RunSummary[];
+}
+
+export interface ComparisonPayload {
+  runs: RunDetail[];
+  series: Record<string, Record<string, MetricPoint[]>>;
+  per_class: {
+    classes: { id: number; name: string }[];
+    rows: {
+      run_id: number;
+      label: string;
+      status: string;
+      values: Record<string, number | null>;
+      oa: number | null;
+      aa: number | null;
+      kappa: number | null;
+    }[];
+  };
+  config_diff: {
+    key: string;
+    values: Record<string, unknown>;
+    different: boolean;
+  }[];
+  split_fingerprints: string[];
+  warnings: string[];
+  groups: GroupInfo[];
+  summary_table: Record<string, any>[];
+  comparison?: {
+    id: number;
+    name: string;
+    notes: string;
+    created_at: string;
+  };
+}
+
+export interface GpuInfo {
+  index: number;
+  name: string;
+  memory_total_mb: number;
+  memory_used_mb: number;
+  utilization: number;
+  temperature_c: number;
+}
+
+export interface StorageInfo {
+  backend: { backend: string; ready: boolean; detail: string };
+  database_bytes: number;
+  object_count: number;
+  object_bytes: number;
+  disk: { total: number; used: number; free: number };
+  paths: Record<string, string>;
+}
+
+export interface Dashboard {
+  counts: {
+    datasets: number;
+    dataset_versions: number;
+    models: number;
+    runs: number;
+    running: number;
+    queued: number;
+    completed: number;
+    failed: number;
+    groups: number;
+    comparisons: number;
+  };
+  storage: StorageInfo;
+  gpus: GpuInfo[];
+  recent_runs: RunSummary[];
+  running_runs: RunSummary[];
+  best_runs: RunSummary[];
+}
+
+export interface SystemInfo {
+  app: string;
+  version: string;
+  counts: Dashboard["counts"];
+  storage: StorageInfo;
+  gpus: GpuInfo[];
+  settings: Record<string, unknown>;
+}

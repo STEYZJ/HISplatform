@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api import comparisons, datasets, files, groups, models, runs, system
+from .config import get_settings
+from .db import get_session_factory, init_db
+from .services.model_registry import sync_all_models
+from .services.object_store import get_object_store
+from .services.run_queue import get_scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def create_app(start_scheduler: bool = True) -> FastAPI:
+    settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        init_db()
+        try:
+            store = get_object_store()
+            logger.info("Object storage: %s", store.health())
+        except Exception:
+            logger.exception("Object storage initialization failed")
+        session = get_session_factory()()
+        try:
+            sync_all_models(session)
+            logger.info("Model registry synchronized")
+        except Exception:
+            logger.exception("Model registry sync failed")
+            session.rollback()
+        finally:
+            session.close()
+        scheduler = get_scheduler()
+        if start_scheduler:
+            scheduler.start()
+        try:
+            yield
+        finally:
+            if start_scheduler:
+                scheduler.stop()
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        redoc_url=None,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    for router in (
+        system.router,
+        datasets.router,
+        models.router,
+        runs.router,
+        groups.router,
+        comparisons.router,
+        files.router,
+    ):
+        app.include_router(router)
+
+    dist = settings.frontend_dist
+    assets = dist / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        index_path = dist / "index.html"
+        if index_path.is_file():
+            return FileResponse(index_path)
+        return JSONResponse(
+            {
+                "name": settings.app_name,
+                "version": settings.app_version,
+                "message": "Frontend not built. Run: cd frontend && npm run build",
+                "docs": "/api/docs",
+            }
+        )
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str):
+        if full_path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        index_path = dist / "index.html"
+        if index_path.is_file():
+            return FileResponse(index_path)
+        return JSONResponse({"detail": "Frontend not built"}, status_code=404)
+
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    import uvicorn
+
+    settings = get_settings()
+    uvicorn.run(
+        "hsi_platform.main:app",
+        host=settings.api_host,
+        port=settings.api_port,
+        reload=False,
+    )
+
+
+if __name__ == "__main__":
+    run()
