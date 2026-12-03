@@ -374,7 +374,7 @@ python scripts/import_history.py --apply
   - `researcher`: datasets, model packages, runs and comparisons, but no user management;
   - `viewer`: read-only across datasets, runs, comparisons, models and literature.
 - **Login**: `POST /api/auth/login` sets an HttpOnly session cookie (7 days by default).
-- **User management**: admins use the dedicated “Users & permissions” page in the sidebar to add users, change roles, deactivate accounts and reset passwords. Clicking the avatar opens “My account” directly; there is no member popover.
+- **User management**: admins open the dedicated “Users & permissions” page from the bottom-left team menu to add users, change roles, deactivate accounts and reset passwords; it is not a separate sidebar nav item. Clicking the avatar opens “My account” directly.
 - **Shared lab data**: datasets and models are shared by authenticated users; runs show their creator. Every write is checked on the backend, not only hidden in the UI.
 - **API**: `/api/auth/*` and `/api/users` handle authentication; all other `/api/*` routes require a session, while `/api/health` stays public.
 - Passwords use salted PBKDF2-SHA256 hashes; users and sessions live in `users` / `user_sessions`; no plaintext password is stored in configuration.

@@ -9,13 +9,11 @@ import {
   RiDashboardLine,
   RiDatabase2Line,
   RiFlaskLine,
-  RiGroupLine,
   RiMenuLine,
   RiPlayListLine,
   RiSettings4Line,
 } from "@remixicon/react";
 import { DashboardSidebar, type DashboardNavItem } from "@/components/application/dashboard/dashboard-sidebar";
-import { useAuth } from "@/src/auth/AuthContext";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
 import { IconButton } from "@/components/base/buttons/icon-button";
@@ -39,7 +37,6 @@ function selectedKey(path: string): string {
     return path.startsWith("/model-assets") ? "assets" : "models";
   }
   if (path.startsWith("/compare")) return "compare";
-  if (path.startsWith("/users")) return "users";
   if (path.startsWith("/settings")) return "settings";
   return "";
 }
@@ -58,14 +55,12 @@ export function AppFrame({
   rail?: ReactNode;
 }) {
   const location = useLocation();
-  const { isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const selected = selectedKey(location.pathname);
-  const navItems = isAdmin ? [...NAV, { key: "users", label: "用户与权限", icon: RiGroupLine, href: "/users" }] : NAV;
 
   return (
     <div className="relative flex h-dvh w-full gap-4 overflow-hidden bg-background-full p-3">
-      <DashboardSidebar items={navItems} selected={selected} className="hidden lg:flex" />
+      <DashboardSidebar items={NAV} selected={selected} className="hidden lg:flex" />
       {open && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <button
@@ -75,7 +70,7 @@ export function AppFrame({
             onClick={() => setOpen(false)}
           />
           <div className="relative flex h-full p-3">
-            <DashboardSidebar mobile items={navItems} selected={selected} onClose={() => setOpen(false)} className="flex" />
+            <DashboardSidebar mobile items={NAV} selected={selected} onClose={() => setOpen(false)} className="flex" />
           </div>
         </div>
       )}
