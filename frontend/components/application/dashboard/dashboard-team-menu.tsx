@@ -18,6 +18,7 @@ import {
   RiPaletteLine,
   RiSchoolLine,
   RiShieldUserLine,
+  RiUserLine,
 } from "@remixicon/react";
 import {
   Button as AriaButton,
@@ -75,6 +76,7 @@ function buildGroups(navigate: (path: string) => void, logout: () => void, isAdm
       id: "personal",
       label: "个人",
       items: [
+        { icon: RiUserLine, label: "个人", onSelect: () => navigate("/account") },
         { icon: RiShieldUserLine, label: "系统设置", onSelect: () => navigate("/settings") },
         { icon: RiLogoutBoxRLine, label: "退出登录", onSelect: logout },
       ],
@@ -203,14 +205,25 @@ export function DashboardTeamMenu({
         )}
       >
         <AriaDialog aria-label="HIS Lab menu" className="flex flex-col gap-[7px] outline-none">
-          {/* Header */}
-          <div className="flex w-full items-center gap-2 px-2 pt-1">
+          {/* Header — also a shortcut to the personal account page */}
+          <AriaButton
+            type="button"
+            aria-label="个人信息"
+            onPress={() => {
+              setIsOpen(false);
+              navigate("/account");
+            }}
+            className={cx(
+              "flex w-full cursor-pointer items-center gap-2 rounded-2lg px-2 py-1.5 text-start outline-none transition-colors",
+              "hover:bg-background-primary-hover focus-visible:bg-background-primary-hover",
+            )}
+          >
             <Avatar size="md" color="blue" initials={displayName.slice(0, 1).toUpperCase()} alt={displayName} />
             <div className="flex min-w-0 flex-col items-start justify-center">
               <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
               <span className="text-body-regular whitespace-nowrap text-text-secondary">@{user?.username || "local"}</span>
             </div>
-          </div>
+          </AriaButton>
 
           {/* Grouped sidebar-style rows */}
           <div className="flex w-full flex-col">

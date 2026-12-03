@@ -1,10 +1,19 @@
 import { useState } from "react";
-import { RiUserLine } from "@remixicon/react";
+import {
+  RiAtLine,
+  RiCalendarLine,
+  RiShieldUserLine,
+  RiTimeLine,
+  RiUserLine,
+} from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
+import { Avatar } from "@/components/base/avatar/avatar";
+import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SectionHeader, Surface } from "@/src/components/ui";
+import { formatDate } from "@/lib/format";
 
 const ROLE_LABELS = { admin: "管理员", researcher: "研究员", viewer: "只读" } as const;
 
@@ -15,6 +24,14 @@ export function AccountSettings() {
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
   if (!user) return null;
+
+  const name = user.display_name || user.username;
+  const rows = [
+    { icon: RiAtLine, label: "用户名", value: `@${user.username}` },
+    { icon: RiShieldUserLine, label: "角色", value: ROLE_LABELS[user.role] },
+    { icon: RiCalendarLine, label: "注册时间", value: formatDate(user.created_at) },
+    { icon: RiTimeLine, label: "最近登录", value: formatDate(user.last_login_at) },
+  ];
 
   const save = async () => {
     setBusy(true);
@@ -42,19 +59,50 @@ export function AccountSettings() {
   };
 
   return (
-    <Surface>
-      <SectionHeader
-        title={<span className="inline-flex items-center gap-2"><RiUserLine className="size-5 text-accent-400" />账号信息</span>}
-        subtitle={`@${user.username} · ${ROLE_LABELS[user.role]}`}
-      />
-      <div className="mt-4 grid gap-3 md:grid-cols-3">
-        <Input label="显示名称" value={displayName} onChange={setDisplayName} />
-        <Input label="当前密码" type="password" value={currentPassword} onChange={setCurrentPassword} placeholder="修改密码时填写" />
-        <Input label="新密码" type="password" value={newPassword} onChange={setNewPassword} placeholder="至少 8 位" />
-      </div>
-      <Button className="mt-4" variant="secondary" onClick={save} disabled={busy || Boolean(newPassword) && (!currentPassword || newPassword.length < 8)}>
-        保存账号设置
-      </Button>
-    </Surface>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <Surface className="flex flex-col items-center gap-5">
+        <Avatar
+          size="lg"
+          color="neutral"
+          initials={name.slice(0, 1).toUpperCase()}
+          alt={name}
+          className="size-16 text-title-1-semibold"
+        />
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <div className="text-title-2-medium text-text-primary">{name}</div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-body-regular text-text-tertiary">
+            <span>@{user.username}</span>
+            <Chip variant="caption" color={user.role === "admin" ? "blue" : user.role === "researcher" ? "lime" : "neutral"}>
+              {ROLE_LABELS[user.role]}
+            </Chip>
+          </div>
+        </div>
+
+        <div className="flex w-full flex-col gap-2">
+          {rows.map((row) => (
+            <div key={row.label} className="flex min-h-12 items-center gap-3 rounded-xl bg-background-primary-default px-3 py-2.5">
+              <row.icon className="size-5 shrink-0 text-foreground-icon-secondary" aria-hidden />
+              <span className="text-body-regular text-text-secondary">{row.label}</span>
+              <span className="ms-auto truncate text-right text-body-medium text-text-primary" title={row.value}>{row.value}</span>
+            </div>
+          ))}
+        </div>
+      </Surface>
+
+      <Surface>
+        <SectionHeader
+          title={<span className="inline-flex items-center gap-2"><RiUserLine className="size-5 text-accent-400" />修改账号</span>}
+          subtitle="更新显示名称或密码"
+        />
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <Input label="显示名称" value={displayName} onChange={setDisplayName} />
+          <Input label="当前密码" type="password" value={currentPassword} onChange={setCurrentPassword} placeholder="修改密码时填写" />
+          <Input label="新密码" type="password" value={newPassword} onChange={setNewPassword} placeholder="至少 8 位" />
+        </div>
+        <Button className="mt-4" variant="secondary" onClick={save} disabled={busy || Boolean(newPassword) && (!currentPassword || newPassword.length < 8)}>
+          保存账号设置
+        </Button>
+      </Surface>
+    </div>
   );
 }
