@@ -157,7 +157,7 @@ export default function RunDetailPage() {
                 { label: "设备", value: run.device },
                 { label: "tmux 会话", value: run.tmux_session || "—", mono: true },
                 { label: "创建", value: formatDateTime(run.created_at) },
-                { label: "状态", value: <StatusChip status={run.status} /> },
+                { label: "状态", value: <StatusChip domain="run_status" status={run.status} /> },
               ]}
             />
             {run.notes && (

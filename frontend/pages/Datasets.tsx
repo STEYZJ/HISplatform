@@ -6,11 +6,9 @@ import { api, toast, uploadDataset } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { Chip } from "@/components/base/badges/chip";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
-import { Tag } from "@/src/components/Tag";
 import { formatDate } from "@/lib/format";
 import type { Dataset } from "@/types";
 
@@ -79,11 +77,7 @@ export default function DatasetsPage() {
                     <div className="flex size-full items-center justify-center text-foreground-icon-secondary"><RiDatabase2Line className="size-8" /></div>
                   )}
                   <div className="absolute left-3 top-3 flex gap-1">
-                    <StatusChip status={dataset.latest_version?.status || "ready"} />
-                  </div>
-                  <div className="absolute right-3 top-3 flex gap-1">
-                    <Chip variant="caption" color="neutral">v{dataset.latest_version?.version ?? 1}</Chip>
-                    {dataset.builtin && <Tag domain="dataset_flag" value="builtin" />}
+                    <StatusChip domain="dataset_status" status={dataset.latest_version?.status || "ready"} />
                   </div>
                 </div>
                 <div className="flex flex-col gap-3 p-4">

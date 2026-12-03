@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Chip } from "@/components/base/badges/chip";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { cx } from "@/utils/cx";
-import { statusMeta } from "@/lib/tags";
+import { statusMeta, tagMeta, type TagDomain } from "@/lib/tags";
 
 export function Surface({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return <section id={id} className={cx("rounded-2xl bg-background-secondary-default p-5", className)}>{children}</section>;
@@ -30,8 +30,8 @@ export function SectionHeader({
   );
 }
 
-export function StatusChip({ status, className }: { status: string; className?: string }) {
-  const meta = statusMeta(status);
+export function StatusChip({ status, domain, className }: { status: string; domain?: TagDomain; className?: string }) {
+  const meta = domain ? tagMeta(domain, status) : statusMeta(status);
   return <Chip color={meta.color} variant="bold" className={className}>{meta.label}</Chip>;
 }
 

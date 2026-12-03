@@ -110,7 +110,7 @@ function renderCell(run: RunSummary, key: ColumnKey) {
     case "owner":
       return <span className="text-caption-1-medium text-text-secondary">{run.owner?.username ? `@${run.owner.username}` : "—"}</span>;
     case "status":
-      return <StatusChip status={run.status} />;
+      return <StatusChip domain="run_status" status={run.status} />;
     case "oa":
       return <span className="font-mono text-body-regular tabular-nums text-text-primary">{formatMetric(run.metrics?.oa)}</span>;
     case "aa":

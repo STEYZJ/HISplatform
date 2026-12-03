@@ -41,7 +41,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
             {first.slug}{multiple ? ` · ${group.variants.length} 个代码变体 · ${runTotal} 次实验` : ""}
           </div>
         </div>
-        <StatusChip status={first.status} />
+        <StatusChip domain="model_status" status={first.status} />
       </div>
       <p className="line-clamp-2 min-h-10 text-body-regular text-text-tertiary">{first.description || "暂无描述"}</p>
       <div

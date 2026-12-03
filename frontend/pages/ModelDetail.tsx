@@ -92,7 +92,7 @@ export default function ModelDetailPage() {
           )}
         </Surface>
         <Surface>
-          <SectionHeader title="模型信息" actions={<StatusChip status={model.status} />} />
+          <SectionHeader title="模型信息" actions={<StatusChip domain="model_status" status={model.status} />} />
           <div className="mt-2">
             <KeyValueTable
               ariaLabel="模型信息"

@@ -14,6 +14,7 @@ export type TagDomain =
   | "model_status"
   | "user_role"
   | "account_status"
+  | "system_status"
   | "model_code"
   | "model_family"
   | "capability"
@@ -38,7 +39,7 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
     cancelled: { label: "已取消", color: "gray" },
   },
   dataset_status: {
-    ready: { label: "就绪", color: "lime" },
+    ready: { label: "完整", color: "lime" },
     needs_gt: { label: "缺少真值", color: "yellow" },
     ingesting: { label: "入库中", color: "blue" },
     failed: { label: "失败", color: "rose" },
@@ -56,6 +57,10 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   account_status: {
     active: { label: "启用", color: "lime" },
     inactive: { label: "停用", color: "rose" },
+  },
+  system_status: {
+    ready: { label: "就绪", color: "lime" },
+    failed: { label: "失败", color: "rose" },
   },
   model_code: {
     source: { label: "源码", color: "blue" },

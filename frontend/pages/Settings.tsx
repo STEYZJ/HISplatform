@@ -58,7 +58,7 @@ export default function SettingsPage() {
         </Surface>
 
         <Surface>
-          <SectionHeader title={<span className="inline-flex items-center gap-2"><RiHardDrive2Line className="size-5 text-accent-400" />对象存储</span>} actions={<StatusChip status={data.storage.backend.ready ? "ready" : "failed"} />} />
+          <SectionHeader title={<span className="inline-flex items-center gap-2"><RiHardDrive2Line className="size-5 text-accent-400" />对象存储</span>} actions={<StatusChip domain="system_status" status={data.storage.backend.ready ? "ready" : "failed"} />} />
           <div className="mt-2">
             <KeyValueTable
               ariaLabel="对象存储信息"
