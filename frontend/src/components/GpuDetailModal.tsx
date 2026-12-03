@@ -1,0 +1,100 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { api } from "@/lib/api";
+import { Button } from "@/components/base/buttons/button";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { ProgressCircle } from "@/components/base/progress/progress";
+
+function Gauge({ value, label, detail, className }: { value: number; label: string; detail: string; className: string }) {
+  const safe = Math.max(0, Math.min(100, value));
+  return (
+    <div className="flex min-w-[130px] flex-col items-center gap-2">
+      <div className="relative inline-flex">
+        <ProgressCircle size="xl" value={safe} aria-label={label} className={className} />
+        <span className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="font-mono text-title-3-semibold tabular-nums text-text-primary">{Math.round(safe)}%</span>
+          <span className="text-caption-2-medium text-text-tertiary">{label}</span>
+        </span>
+      </div>
+      <div className="font-mono text-caption-1-medium text-text-tertiary">{detail}</div>
+    </div>
+  );
+}
+
+export function GpuDetailModal({
+  gpuIndex,
+  onClose,
+}: {
+  gpuIndex: number | null;
+  onClose: () => void;
+}) {
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["gpu", gpuIndex],
+    queryFn: () => api.gpuDetail(gpuIndex as number),
+    enabled: gpuIndex !== null,
+    refetchInterval: gpuIndex !== null ? 5000 : false,
+  });
+
+  return (
+    <Modal size="xl" isOpen={gpuIndex !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <ModalHeader
+        title={`GPU ${gpuIndex ?? ""} · ${data?.name || ""}`}
+        description="利用率与显存占用；每 5 秒自动刷新。"
+      />
+      <ModalBody>
+        {isLoading || !data ? (
+          <div className="py-10 text-center text-body-regular text-text-tertiary">读取 GPU 详情…</div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-center gap-8 rounded-2xl bg-background-primary-default p-5">
+              <Gauge
+                value={data.utilization}
+                label="利用率"
+                detail={`${data.utilization}%`}
+                className="text-chart-1"
+              />
+              <Gauge
+                value={(data.memory_used_mb / Math.max(1, data.memory_total_mb)) * 100}
+                label="显存"
+                detail={`${Math.round(data.memory_used_mb / 1024)} / ${Math.round(data.memory_total_mb / 1024)} GB`}
+                className="text-chart-2"
+              />
+              <div className="flex min-w-[100px] flex-col items-center gap-2">
+                <div className="font-mono text-title-2-medium tabular-nums text-text-primary">{data.process_count}</div>
+                <div className="text-caption-2-medium text-text-tertiary">进程数</div>
+              </div>
+            </div>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left">
+                <thead className="text-caption-1-medium text-text-tertiary">
+                  <tr><th className="py-2 pe-4">用户</th><th className="pe-4">PID</th><th className="pe-4">进程</th><th className="pe-4 text-right">显存</th><th className="pe-4">平台实验</th><th>命令</th></tr>
+                </thead>
+                <tbody className="divide-y divide-border-secondary text-body-regular">
+                  {data.processes.map((process) => (
+                    <tr key={process.pid}>
+                      <td className="py-2 pe-4 font-mono text-caption-1-medium text-text-primary">{process.user}</td>
+                      <td className="pe-4 font-mono text-caption-1-medium text-text-secondary">{process.pid}</td>
+                      <td className="max-w-[180px] truncate pe-4 text-caption-1-medium text-text-secondary" title={process.process_name}>{process.process_name.split("/").pop()}</td>
+                      <td className="pe-4 text-right font-mono text-caption-1-medium text-text-secondary">{process.used_memory_mb} MB</td>
+                      <td className="pe-4 text-caption-1-medium">
+                        {process.run_id ? <Link to={`/runs/${process.run_id}`} className="text-accent-400 hover:underline">#{process.run_id} {process.run_name}</Link> : <span className="text-text-tertiary">—</span>}
+                      </td>
+                      <td className="max-w-[260px] truncate font-mono text-caption-2-regular text-text-tertiary" title={process.command}>{process.command}</td>
+                    </tr>
+                  ))}
+                  {!data.processes.length && (
+                    <tr><td colSpan={6} className="py-8 text-center text-body-regular text-text-tertiary">当前没有计算进程占用该 GPU。</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" onClick={() => refetch()}>刷新</Button>
+        <Button onClick={onClose}>关闭</Button>
+      </ModalFooter>
+    </Modal>
+  );
+}

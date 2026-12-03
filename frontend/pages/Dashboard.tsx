@@ -18,6 +18,7 @@ import { RunsTable } from "@/src/components/RunsTable";
 import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
 import { useAuth } from "@/src/auth/AuthContext";
+import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { useState } from "react";
 
 export default function DashboardPage() {
@@ -25,6 +26,7 @@ export default function DashboardPage() {
   const { canEdit } = useAuth();
   const queryClient = useQueryClient();
   const [ingesting, setIngesting] = useState(false);
+  const [selectedGpu, setSelectedGpu] = useState<number | null>(null);
   const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, refetchInterval: 10000 });
 
   const ingest = async () => {
@@ -98,7 +100,12 @@ export default function DashboardPage() {
             <SectionHeader title="GPU" subtitle={`${data.gpus.length} 张设备`} />
             <div className="mt-4 flex flex-col gap-4">
               {data.gpus.length ? data.gpus.map((gpu) => (
-                <div key={gpu.index} className="flex flex-col gap-1.5">
+                <button
+                  key={gpu.index}
+                  type="button"
+                  onClick={() => setSelectedGpu(gpu.index)}
+                  className="flex flex-col gap-1.5 rounded-xl p-1 text-left transition hover:bg-background-primary-hover"
+                >
                   <div className="flex items-center justify-between gap-2 text-body-regular text-text-secondary">
                     <span className="truncate">GPU {gpu.index} · {gpu.name}</span>
                     <span className="shrink-0 font-mono text-caption-1-medium text-text-tertiary">{gpu.utilization}%</span>
@@ -112,9 +119,9 @@ export default function DashboardPage() {
                   />
                   <div className="flex justify-between font-mono text-caption-2-regular text-text-tertiary">
                     <span>{Math.round(gpu.memory_used_mb / 1024)} / {Math.round(gpu.memory_total_mb / 1024)} GB</span>
-                    <span>{gpu.temperature_c}°C</span>
+                    <span>点击查看进程与所属用户</span>
                   </div>
-                </div>
+                </button>
               )) : <div className="text-body-regular text-text-tertiary">未检测到 GPU</div>}
             </div>
           </Surface>
@@ -183,6 +190,7 @@ export default function DashboardPage() {
           </div>
         </Surface>
       </div>
+      <GpuDetailModal gpuIndex={selectedGpu} onClose={() => setSelectedGpu(null)} />
     </AppFrame>
   );
 }

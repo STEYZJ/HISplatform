@@ -29,7 +29,7 @@ import { cx, sortCx } from "@/utils/cx";
  * sweep rather than stopping it.
  */
 
-export type ProgressSize = "sm" | "md" | "lg";
+export type ProgressSize = "sm" | "md" | "lg" | "xl";
 
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
 
@@ -38,11 +38,13 @@ const styles = sortCx({
     sm: "h-1",
     md: "h-1.5",
     lg: "h-2",
+    xl: "h-2",
   },
   ring: {
     sm: { box: 16, line: 2, spinner: "sm" },
     md: { box: 24, line: 2.5, spinner: "lg" },
     lg: { box: 32, line: 3, spinner: "xl" },
+    xl: { box: 96, line: 8, spinner: "xl" },
   },
 });
 
