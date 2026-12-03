@@ -44,7 +44,7 @@ export function AccountSettings() {
   return (
     <Surface>
       <SectionHeader
-        title={<span className="inline-flex items-center gap-2"><RiUserLine className="size-5 text-accent-400" />我的账号</span>}
+        title={<span className="inline-flex items-center gap-2"><RiUserLine className="size-5 text-accent-400" />账号信息</span>}
         subtitle={`@${user.username} · ${ROLE_LABELS[user.role]}`}
       />
       <div className="mt-4 grid gap-3 md:grid-cols-3">

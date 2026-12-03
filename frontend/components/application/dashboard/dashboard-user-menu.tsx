@@ -138,7 +138,7 @@ export function DashboardUserMenu({
     <AriaButton
       type="button"
       aria-label={`${displayName} · 个人设置`}
-      onPress={() => navigate("/settings")}
+      onPress={() => navigate("/account")}
       onPointerLeave={() => {
         if (suppressHover) onHoverSuppressionEnd?.();
       }}

@@ -286,6 +286,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Run detail | `/runs/:id` | Metrics, curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
 | Group detail | `/groups/:id` | Multi-seed mean/std/min/max and runs |
 | Compare | `/compare`, `/compare/:id` | Compare runs/groups: metrics, curves, per-class heatmap, confusion matrices, maps, config diff; save/export |
+| My account | `/account` | Current user profile: display name and password |
 | Users & permissions | `/users` | Admin only: account list, add users, roles/status, password reset |
 | Settings | `/settings` | System info, storage, GPU cards (click for processes, owners, memory and commands), tmux sessions, model sync |
 

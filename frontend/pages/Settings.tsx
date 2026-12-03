@@ -10,7 +10,6 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/mo
 import { ProgressBar } from "@/components/base/progress/progress";
 import { KeyValue, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
-import { AccountSettings } from "@/src/components/AccountSettings";
 
 const PATH_LABELS: Record<string, string> = {
   root: "根目录",
@@ -122,7 +121,6 @@ export default function SettingsPage() {
         </div>
       </Surface>
 
-      <AccountSettings />
 
       <Surface>
         <SectionHeader title={<span className="inline-flex items-center gap-2"><RiDatabase2Line className="size-5 text-accent-400" />数据维护</span>} />
