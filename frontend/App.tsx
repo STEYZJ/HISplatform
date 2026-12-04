@@ -9,6 +9,7 @@ import ModelDetailPage from "@/pages/ModelDetail";
 import ModelAssetsPage from "@/pages/ModelAssets";
 import PapersPage from "@/pages/Papers";
 import PaperDetailPage from "@/pages/PaperDetail";
+import KnowledgePage from "@/pages/Knowledge";
 import RunsPage from "@/pages/Runs";
 import NewRunPage from "@/pages/NewRun";
 import RunDetailPage from "@/pages/RunDetail";
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/model-assets" element={<ModelAssetsPage />} />
       <Route path="/papers" element={<PapersPage />} />
       <Route path="/papers/:id" element={<PaperDetailPage />} />
+      <Route path="/knowledge" element={<KnowledgePage />} />
       <Route path="/runs" element={<RunsPage />} />
       <Route path="/runs/new" element={<NewRunGuard />} />
       <Route path="/runs/:id" element={<RunDetailPage />} />

@@ -6,6 +6,7 @@ import type {
   Dataset,
   DatasetVersion,
   GpuDetail,
+  KnowledgeGraph,
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
@@ -128,6 +129,7 @@ export const api = {
 
   papers: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<PaperList>(`/papers${qs(params)}`),
+  knowledgeGraph: () => request<KnowledgeGraph>("/knowledge/graph"),
   paper: (id: number) => request<Paper>(`/papers/${id}`),
   paperDuplicates: () => request<PaperDuplicateReport>("/papers/duplicates"),
   updatePaper: (id: number, payload: Record<string, unknown>) =>

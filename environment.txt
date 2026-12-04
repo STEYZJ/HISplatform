@@ -334,8 +334,24 @@ License:        GNU AGPLv3
      当前库内 94 篇无文件哈希、正文指纹、DOI 或标题重复。
    - 论文库列表每页 18 篇，底部显示“第 X–Y 篇，共 N 篇”和分页控件；搜索/筛选变化
      自动回到第 1 页，删除当前页最后一篇时会回退一页。
-   - tests/test_papers.py 16 项通过；全量 pytest 31 项通过；前端 tsc + vite
+   - tests/test_papers.py 16 项通过；全量 pytest 33 项通过；前端 tsc + vite
      build 通过。
+
+16) 论文知识图谱与 Obsidian 导出
+   - networkx 3.4.2；GET /api/knowledge/graph 从 papers/paper_tags/paper_contents
+     构建 paper/author/venue/tag/keyword/year/partition 节点和归属边。
+   - 关键词：标题 + 摘要 + 正文前 1800 字符做 TF-IDF，过滤停用词和高频泛词，
+     每篇取前 3 个；布局用 spring_layout（50 次迭代，seed=42）。
+   - 当前 214 篇 → 781 节点、1350 条边：作者 136、期刊 40、关键词 371、
+     年份 14、分区 6；首次构建约 2.7 秒，之后按数据库/论文/标签指纹缓存。
+   - 前端 /knowledge：知识图谱 + 实体索引两个视图；每 15 秒自动检查更新；
+     节点类型筛选、缩放/拖拽、点击节点看关联论文。
+   - GET /api/knowledge/obsidian 导出 Obsidian 兼容仓库：Papers/、Authors/、
+     Venues/、Keywords/、Tags/、Years/、Partitions/、知识库.md、README.md；
+     YAML frontmatter + [[wikilink]] + Obsidian 标签；不包含 PDF 附件。
+   - tests/test_knowledge.py 2 项通过；全量 pytest 33 项通过。
+   - 顺带修复：并发开发中的 agent_messages 模型同时使用 session_id index=True
+     和同名复合索引，导致 create_all 报 duplicate index；已移除列上的 index=True。
 
 --------------------------------------------------------------------
 8. 容器化运行时（可选）

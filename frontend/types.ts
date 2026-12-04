@@ -165,6 +165,61 @@ export interface PaperDuplicateReport {
   paper_count: number;
 }
 
+export type KnowledgeNodeType =
+  | "paper"
+  | "author"
+  | "venue"
+  | "tag"
+  | "keyword"
+  | "year"
+  | "partition";
+
+export interface KnowledgeNodeMeta {
+  paper_id?: number;
+  year?: number | null;
+  venue?: string;
+  partition?: string;
+  status?: string;
+  authors?: string;
+}
+
+export interface KnowledgeNode {
+  id: string;
+  type: KnowledgeNodeType;
+  label: string;
+  weight: number;
+  meta: KnowledgeNodeMeta;
+  x: number;
+  y: number;
+}
+
+export interface KnowledgeEdge {
+  id: string;
+  source: string;
+  target: string;
+  type: Exclude<KnowledgeNodeType, "paper">;
+}
+
+export interface KnowledgeStats {
+  papers: number;
+  authors: number;
+  venues: number;
+  tags: number;
+  keywords: number;
+  years: number;
+  partitions: number;
+  nodes: number;
+  edges: number;
+}
+
+export interface KnowledgeGraph {
+  nodes: KnowledgeNode[];
+  edges: KnowledgeEdge[];
+  stats: KnowledgeStats;
+  updated_at: string | null;
+  cached: boolean;
+}
+
 export interface PaperTagFacet {
   name: string;
   count: number;

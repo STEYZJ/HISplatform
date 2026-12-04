@@ -66,7 +66,7 @@ flowchart LR
 3. `sync_all_models()` 同步内置模型和 `adapters/` 下的外部适配器到 `models` 注册表。
 4. 启动 `RunScheduler` 后台线程（默认开启）。
 
-路由挂载：`system`、`datasets`、`models`、`runs`、`groups`、`comparisons`、`papers`、`files`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
+路由挂载：`system`、`datasets`、`models`、`runs`、`groups`、`comparisons`、`papers`、`knowledge`、`files`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
 
 默认配置来自 `backend/hsi_platform/config.py`，支持 `.env` 和 `HISPLATFORM_*` 环境变量。`scripts/start.sh` 会加载仓库根目录的 `.env`。当前本地 `.env` 使用 8010 端口；代码默认值是 8000，因此以 `.env` 为准。
 
@@ -274,6 +274,20 @@ SQLite + 对象存储
 - 运行中的 run：`EventSource` 订阅 `/api/runs/{id}/events`，接收 `status`、`log`、`done` 事件；同时每 4 秒轮询 run 详情作为兜底。
 - 日志查看器从 SSE 增量追加，结束后调用 `/api/runs/{id}/logs` 拉取完整日志。
 
+### 4.9 论文知识图谱与 Obsidian 导出
+
+- `services/knowledge.py` 每次按论文、标签、作者、期刊、年份、分区和正文关键词构建图：
+  - 作者从 `authors` 字段按逗号/分号/and 拆分；
+  - 关键词从标题、摘要和正文前 1800 字符做 TF-IDF，过滤停用词和高频泛词，每篇取前 3 个；
+  - 节点为 `paper/author/venue/tag/keyword/year/partition`，边为论文到实体的归属关系；
+  - `networkx.spring_layout` 计算二维坐标，归一化到 [-1,1] 后返回前端。
+- 缓存键由数据库 URL、论文数量/最大 id/最大 `updated_at`、标签数量/最大 id 组成；论文增删改或标签变化后自动重建。
+- 前端每 15 秒检查一次；知识图谱页支持类型筛选、缩放/拖拽、节点详情和实体索引。
+- `GET /api/knowledge/obsidian` 把同一批实体关系导出为 Obsidian 兼容仓库：
+  - `Papers/`、`Authors/`、`Venues/`、`Keywords/`、`Tags/`、`Years/`、`Partitions/`；
+  - YAML frontmatter、`[[wikilink]]`、Obsidian 标签（`#论文库`、`#状态/...`、用户标签）；
+  - `知识库.md` 和 `README.md` 提供入口和说明；不包含 PDF 附件。
+
 ## 5. 数据库 3NF 设计
 
 ### 5.1 设计原则
@@ -473,6 +487,8 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 | 实验 | `GET/POST /api/runs`、`GET /api/runs/{id}`、`GET /api/runs/{id}/metrics`、`POST /api/runs/{id}/cancel`、`POST /api/runs/{id}/retry`、`DELETE /api/runs/{id}`、`POST /api/runs/batch-delete`（删除接口仅管理员）、`GET /api/runs/{id}/logs`、`GET /api/runs/{id}/events`、`POST /api/runs/{id}/inference` |
 | 实验组 | `GET /api/groups`、`GET/DELETE /api/groups/{id}` |
 | 对比 | `GET/POST /api/comparisons`、`POST /api/comparisons/preview`、`GET /api/comparisons/{id}`、`GET /api/comparisons/{id}/export`、`DELETE /api/comparisons/{id}` |
+| 论文库 | `GET /api/papers`、`POST /api/papers/upload`、`POST /api/papers/inspect`、`POST /api/papers/upload-archive`、`POST /api/papers/import-local`、`GET /api/papers/duplicates`、`GET/PATCH/DELETE /api/papers/{id}` |
+| 知识库 | `GET /api/knowledge/graph`、`GET /api/knowledge/obsidian` |
 | 文件 | `GET /api/files/{id}`、`GET /api/files/{id}/download`、`GET /api/files/{id}/meta` |
 | 审计 | `GET /api/audit-logs`（仅管理员，支持用户/方法/结果/日期/关键词筛选） |
 
