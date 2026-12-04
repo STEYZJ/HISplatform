@@ -6,7 +6,6 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
-import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
 import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
@@ -30,10 +29,6 @@ export default function SettingsPage() {
   useEffect(() => {
     if (settingsQuery.data) setDraft({ ...settingsQuery.data.values });
   }, [settingsQuery.data]);
-  const modeOptions = [
-    { id: "agent", label: "智能体管理" },
-    { id: "legacy", label: "非智能体管理" },
-  ];
   const saveSettings = async () => {
     setSaving(true);
     try {
@@ -141,14 +136,17 @@ export default function SettingsPage() {
                 <div className="min-w-0">
                   <div className="text-body-medium text-text-primary">{item.label}</div>
                 </div>
-                <Select
-                  aria-label={item.label}
-                  selectedKey={String(draft[item.key] ?? item.default)}
-                  onSelectionChange={(key) => setDraft((current) => ({ ...current, [item.key]: String(key) }))}
-                  className="w-[150px]"
-                >
-                  {modeOptions.map((option) => <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>)}
-                </Select>
+                <div className="flex items-center gap-2">
+                  <span className="text-caption-1-medium text-text-tertiary">
+                    {String(draft[item.key] ?? item.default) === "agent" ? "智能体管理" : "非智能体管理"}
+                  </span>
+                  <Switch
+                    size="sm"
+                    isSelected={String(draft[item.key] ?? item.default) === "agent"}
+                    onChange={(value) => setDraft((current) => ({ ...current, [item.key]: value ? "agent" : "legacy" }))}
+                    aria-label={item.label}
+                  />
+                </div>
               </div>
             ))}
             {settingsQuery.data.schema.filter((item) => item.group === "orca").map((item) => (
