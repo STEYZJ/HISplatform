@@ -4,6 +4,7 @@ import difflib
 import html
 import json
 import re
+import subprocess
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -255,6 +256,53 @@ def _authors_from_content(content: str) -> str:
     return ", ".join(names[:12])
 
 
+def _abstract_from_pdf(path: Path | None) -> str:
+    """Extract a clean abstract with pdftotext's reading order (not -layout).
+
+    The layout mode used for full-text search interleaves two-column text; the
+    default reading order keeps the abstract readable and puts Elsevier's
+    keyword column before it, where it can be skipped.
+    """
+    if path is None or not path.is_file():
+        return ""
+    try:
+        result = subprocess.run(
+            ["pdftotext", "-f", "1", "-l", "2", "-q", str(path), "-"],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    text = result.stdout.decode("utf-8", errors="ignore").replace("\x00", " ")
+    if not text:
+        return ""
+    headings = [m for m in re.finditer(r"(?:^|\n)\s*(?:A B S T R A C T|Abstract|ABSTRACT)\b\s*[—\-:.]?\s*", text)]
+    if not headings:
+        return ""
+    head = headings[0]
+    block = text[head.end(): head.end() + 8000]
+    if block.lstrip().lower().startswith("keywords:"):
+        parts = re.split(r"\n\s*\n", block.lstrip(), maxsplit=1)
+        block = parts[1] if len(parts) > 1 else ""
+    lines = [line.strip() for line in block.splitlines()]
+    while lines and (not lines[0] or re.fullmatch(r"\d+", lines[0])):
+        lines.pop(0)
+    block = "\n".join(lines)
+    block = re.split(
+        r"\n\s*(?:Index Terms|Keywords?:|I\.\s|1\.\s*Introduction|INTRODUCTION)",
+        block,
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    block = re.sub(r"-\n", "", block)
+    abstract = " ".join(block.split())
+    abstract = re.sub(r"^[—\-:.\s]+", "", abstract)
+    if len(abstract) < 80:
+        return ""
+    return abstract[:3000]
+
+
 def _abstract_from_content(content: str) -> str:
     """Pull the abstract out of the already-extracted paper text.
 
@@ -406,9 +454,11 @@ def enrich_paper(
     if not paper.authors and content_record is not None and content_record.content:
         apply("authors", _authors_from_content(content_record.content))
     if not paper.abstract:
-        content = session.get(PaperContent, paper.id)
-        if content is not None and content.content:
-            apply("abstract", _abstract_from_content(content.content))
+        pdf_path = _paper_pdf_path(session, paper)
+        abstract = _abstract_from_pdf(pdf_path)
+        if not abstract and content_record is not None and content_record.content:
+            abstract = _abstract_from_content(content_record.content)
+        apply("abstract", abstract)
     if "venue" in changes:
         new_partition = cas_partition(paper.venue)
         if new_partition != (paper.partition or ""):
