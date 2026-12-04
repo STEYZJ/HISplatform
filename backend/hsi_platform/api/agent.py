@@ -18,11 +18,11 @@ from ..services.agent.literature import enrich_missing_papers, enrich_paper
 from ..services.agent.providers import (
     orca_binary,
     orca_state,
-    orca_web_client,
     workspace_path,
 )
 from ..services.adapters import load_adapter, load_adapter_files
 from ..services.auth import require_user
+from .orca_proxy import _proxied_pairing
 from .serializers import model_summary, paper_summary
 
 router = APIRouter(prefix="/api", tags=["agent"])
@@ -91,16 +91,9 @@ def _register_repo(binary: str) -> dict:
 
 
 @router.get("/agent/orca/web")
-def agent_orca_web(
-    request: Request,
-    address: str = Query(default="", max_length=255),
-    user=Depends(_agent_user),
-):
-    host = address or (request.url.hostname or "127.0.0.1")
-    if host in {"0.0.0.0", "::"}:
-        host = "127.0.0.1"
+def agent_orca_web(request: Request, user=Depends(_agent_user)):
     try:
-        return orca_web_client(host)
+        return _proxied_pairing(request)
     except ValueError as exc:
         # The Orca project can disappear when the repository moves or the
         # desktop app is reset. Re-register once, then retry the pairing.
@@ -108,7 +101,7 @@ def agent_orca_web(
         if binary:
             try:
                 _register_repo(binary)
-                return orca_web_client(host)
+                return _proxied_pairing(request)
             except Exception:
                 pass
         raise HTTPException(409, str(exc)) from exc

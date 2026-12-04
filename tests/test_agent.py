@@ -21,7 +21,7 @@ case "$1" in
   agent)
     echo '{"ok":true,"result":{"agents":[{"id":"codex","name":"Codex"},{"id":"claude","name":"Claude"}]}}'; exit 0 ;;
   pair)
-    echo '{"ok":true,"result":{"webClientUrl":"http://127.0.0.1:6768/web-index.html#pairing=fake","endpoint":"ws://127.0.0.1:6768","deviceId":"device-1"}}'; exit 0 ;;
+    echo '{"ok":true,"result":{"webClientUrl":"http://127.0.0.1:6768/web-index.html#pairing=orca%3A%2F%2Fpair%3Fcode%3DeyJ2IjogMiwgImVuZHBvaW50IjogIndzOi8vMTI3LjAuMC4xOjY3NjgifQ","endpoint":"ws://127.0.0.1:6768","deviceId":"device-1"}}'; exit 0 ;;
   repo|open)
     echo '{"ok":true,"result":{}}'; exit 0 ;;
 esac
@@ -53,7 +53,10 @@ def test_orca_status_web_and_setup(isolated_platform, monkeypatch, tmp_path):
 
         web = client.get("/api/agent/orca/web?address=127.0.0.1")
         assert web.status_code == 200, web.text
-        assert web.json()["url"].startswith("http://127.0.0.1:6768/web-index.html")
+        body = web.json()
+        assert body["url"].startswith("/orca/web-index.html#pairing=")
+        assert body["proxied"] is True
+        assert body["endpoint"].endswith("/orca/ws")
 
         setup = client.post("/api/agent/orca/setup")
         assert setup.status_code == 200

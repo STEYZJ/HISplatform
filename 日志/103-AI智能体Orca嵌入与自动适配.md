@@ -133,3 +133,15 @@ Orca 内的 agent 可以调用平台受控接口完成高光谱实验平台特�
 - 原因：后端 `_PAIR_CACHE` 缓存 pairing URL 60 秒；iframe 重新挂载时复用已消费的 token，Orca 会重置连接。
 - 修复：`orca_web_client()` 不再缓存，每次页面加载/刷新都调用 `orca pair` 生成新 token；前端 iframe 仍保持稳定，不因状态轮询重建。
 - 验证：同一持久化浏览器 profile 连续加载 3 次，Orca Web 均正常显示工作区；Orca CLI 状态查询和 `orca pair` 不再影响已连接 iframe。
+
+### 同源代理：只转发平台端口
+
+- 用户通过 IDE 端口转发访问 `127.0.0.1:8010`，浏览器里的 `127.0.0.1:6768` 指向用户电脑，导致 iframe `ERR_CONNECTION_RESET`。
+- 新增 `backend/hsi_platform/api/orca_proxy.py`：
+  - `GET/HEAD /orca/*` → `http://127.0.0.1:6768/*`，代理 Orca Web 的 HTML/JS/CSS/字体；
+  - `WS /orca/ws` → `ws://127.0.0.1:6768/?orca-client=web`；
+  - 把 `orca pair` 配对码里的 `endpoint` 改写为 `ws://<平台 Host>/orca/ws`；
+  - 代理请求不转发平台的 Cookie/Authorization；只读用户无法访问。
+- `/api/agent/orca/web` 现在返回同源相对地址 `/orca/web-index.html#pairing=...`；前端 iframe 不再直接访问 6768。
+- 浏览器实测：iframe 内 Orca 完整加载，所有请求都走 8011，无任何 6768 请求；点「刷新」会整页重载并生成新 pairing，刷新后仍正常；WebSocket 通过 `/orca/ws` 建立。
+- 前端「刷新」改为整页 reload：只重挂 iframe 会复用 Orca 客户端的旧设备状态并触发 unauthorized。

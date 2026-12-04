@@ -646,6 +646,8 @@ export interface OrcaStatus {
 
 export interface OrcaWebClient {
   url: string;
+  direct_url?: string;
+  proxied?: boolean;
   endpoint: string;
   device_id: string;
   address: string;

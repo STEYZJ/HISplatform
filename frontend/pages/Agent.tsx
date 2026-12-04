@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   RiExternalLinkLine,
   RiPlayCircleLine,
@@ -17,9 +17,7 @@ import { EmptyState, Surface } from "@/src/components/ui";
 const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
 
 export default function AgentPage() {
-  const queryClient = useQueryClient();
   const { canEdit } = useAuth();
-  const [frameKey, setFrameKey] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const statusQuery = useQuery({
@@ -67,10 +65,10 @@ export default function AgentPage() {
     }
   };
 
-  const refresh = async () => {
-    setFrameKey((value) => value + 1);
-    await Promise.all([statusQuery.refetch(), webQuery.refetch()]);
-    queryClient.invalidateQueries({ queryKey: ["agent-tasks"] });
+  const refresh = () => {
+    // A full reload gives Orca a fresh pairing session; remounting only the
+    // iframe reuses the client-side device state and fails authorization.
+    window.location.reload();
   };
 
   const error = (statusQuery.error || webQuery.error) as Error | null;
@@ -182,7 +180,6 @@ export default function AgentPage() {
           </div>
           {web?.url ? (
             <iframe
-              key={`${web.url}-${frameKey}`}
               src={web.url}
               title="Orca Web"
               className={`${FRAME_HEIGHT} w-full border-0 bg-background-primary-default`}

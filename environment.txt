@@ -381,9 +381,10 @@ AI Agent / Orca（2026-12-04 验证）
 运行方式:       平台嵌入 Orca 自带的完整 Web 客户端（iframe），
                不自建 agent 运行时、路由或聊天 UI。
 Orca:          1.4.269  /home/lzj/.local/bin/orca（桌面运行时已运行）
-Orca Web:      由 `orca pair --json` 返回 webClientUrl；
-               本机验证地址为 http://127.0.0.1:6768/web-index.html#pairing=...
-               平台通过 GET /api/agent/orca/web 生成/返回该地址。
+Orca Web:      由 `orca pair --json` 返回 webClientUrl；平台通过 GET /api/agent/orca/web
+               生成同源地址 /orca/web-index.html#pairing=....
+               HTTP 资源走 /orca/*，WebSocket 走 /orca/ws，浏览器只需访问平台端口。
+               后端依赖 httpx（HTTP 代理）和 websockets（WS 代理）。
 
 本机 Orca 可用 agent（`orca agent installed --json`）:
   claude, claude-agent-teams, codex, opencode, opencode2
