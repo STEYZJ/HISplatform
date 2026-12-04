@@ -28,7 +28,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def create_app(start_scheduler: bool = True) -> FastAPI:
+def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> FastAPI:
     settings = get_settings()
 
     @asynccontextmanager
@@ -55,14 +55,38 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
             schedule_missing_metadata_enrichment()
         except Exception:
             logger.exception("Paper metadata enrichment scheduler failed")
+        from .services.agent.task_queue import get_agent_task_worker
+        from .services.agent.orca_runtime import get_orca_manager
+        from .services.app_settings import get_setting
+
+        db = get_session_factory()()
+        try:
+            autopilot_enabled = bool(get_setting(db, "autopilot.enabled"))
+            orca_autostart = bool(get_setting(db, "orca.autostart"))
+            stop_orca = bool(get_setting(db, "orca.stop_with_platform"))
+        finally:
+            db.close()
+        worker = get_agent_task_worker()
         scheduler = get_scheduler()
+        if start_scheduler and autopilot_enabled:
+            worker.start()
         if start_scheduler:
             scheduler.start()
+        orca = get_orca_manager()
+        if (start_orca if start_orca is not None else orca_autostart) and start_scheduler:
+            orca.start()
         try:
             yield
         finally:
             if start_scheduler:
+                worker.stop()
+            if start_scheduler:
                 scheduler.stop()
+            if start_scheduler and stop_orca:
+                try:
+                    orca.stop()
+                except Exception:
+                    logger.exception("Orca shutdown failed")
 
     app = FastAPI(
         title=settings.app_name,

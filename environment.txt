@@ -403,3 +403,18 @@ Orca 工作区:
 说明:
   - Orca 的会话、工具、终端、权限、插件和移动端配对均由 Orca 自己管理。
   - 不记录任何 API key、token 或账号凭据；配对 URL 运行时不落盘。
+
+--------------------------------------------------------------------
+自动任务 / ZCode（2026-12-04 实现）
+--------------------------------------------------------------------
+
+自动任务引擎:   ZCode CLI + DeepSeek（后台 AgentTask worker）
+默认 ZCode:     /home/lzj/.zcode/server/bin/zcode
+调用方式:       zcode -p "Read and execute spec ..." --cwd <repo> --json --mode yolo --locale zh-CN
+任务目录:       var/work/agent/tasks/<task_id>/{spec.md,context.json,result.json,agent.log}
+平台工具桥:     PYTHONPATH=backend python -m hsi_platform.cli ...
+设置项:         autopilot.literature_upload / model_import / dataset_bridge / dataset_script
+               agent | legacy | off，默认 agent
+               autopilot.zcode_model 默认空（沿用 ZCode DeepSeek 配置）
+Orca 生命周期:  attach-first；平台自己启动的 serve 退出时停止，已有实例不停止
+配置文件:       app_settings 表；.env 仍提供 ZCode/Orca 默认路径

@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..models import Comparison, Dataset, DatasetVersion, FileRecord, ModelAsset, ModelRegistry, Run, RunGroup, User
+from ..services.app_settings import get_app_settings, setting_schema, update_app_settings
+from ..services.auth import require_admin
 from ..services.model_registry import native_training_schema
 from ..services.object_store import get_object_store
 from .serializers import run_summary
@@ -408,3 +410,24 @@ def dashboard(session: Session = Depends(get_db)):
         "running_runs": [run_summary(session, run) for run in running],
         "best_runs": [run_summary(session, run) for run in best],
     }
+
+
+@router.get("/settings")
+def platform_settings(
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    return {"values": get_app_settings(session), "schema": setting_schema()}
+
+
+@router.patch("/settings")
+def patch_platform_settings(
+    payload: dict,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    try:
+        values = update_app_settings(session, payload, user)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"values": values, "schema": setting_schema()}

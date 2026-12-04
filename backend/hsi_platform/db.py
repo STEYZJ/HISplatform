@@ -131,6 +131,25 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             connection.exec_driver_sql(
                 "CREATE INDEX IF NOT EXISTS ix_paper_contents_text_hash ON paper_contents(text_hash)"
             )
+        agent_task_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(agent_tasks)")
+        }
+        agent_task_additions = {
+            "attempts": "INTEGER DEFAULT 0",
+            "dedupe_key": "VARCHAR(256) DEFAULT ''",
+            "claimed_at": "DATETIME",
+            "started_at": "DATETIME",
+            "finished_at": "DATETIME",
+        }
+        for column, definition in agent_task_additions.items():
+            if agent_task_columns and column not in agent_task_columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE agent_tasks ADD COLUMN {column} {definition}"
+                )
+        if agent_task_columns:
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_agent_tasks_dedupe_key ON agent_tasks(dedupe_key)"
+            )
         audit_columns = {
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_events)")
         }

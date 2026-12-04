@@ -12,7 +12,9 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import Paper
 from ..schemas import PaperUpdate
+from ..services.app_settings import get_app_settings
 from ..services.auth import require_user
+from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.knowledge import keyword_facets, paper_keyword_map
 from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is_pdf_archive
 from ..services.papers import (
@@ -156,6 +158,32 @@ def list_papers(
     }
 
 
+def _autopilot_mode(session, key: str) -> str:
+    values = get_app_settings(session)
+    mode = str(values.get(key) or "off")
+    if not values.get("autopilot.enabled", True) and mode == "agent":
+        return "off"
+    return mode
+
+
+def _enqueue_literature(session, paper_ids: list[int], *, created_by: int | None, source: str) -> int | None:
+    if not paper_ids:
+        return None
+    task = enqueue_task(
+        session,
+        kind="literature",
+        title=f"自动补全文献元数据（{len(paper_ids)} 篇）",
+        target_type="paper",
+        target_id=paper_ids[0],
+        input_payload={"paper_ids": paper_ids, "source": source},
+        created_by=created_by,
+        dedupe_key=f"literature:{source}:{','.join(map(str, paper_ids[:20]))}",
+    )
+    session.commit()
+    get_agent_task_worker().wake()
+    return task.id
+
+
 @router.post("/papers/upload")
 def upload_paper(
     file: UploadFile = File(...),
@@ -203,18 +231,26 @@ def upload_paper(
         session.rollback()
         raise HTTPException(400, f"上传失败：{exc}") from exc
     payload = paper_summary(session, paper)
-    # Enrichment is part of ingestion, not a separate action. A failure must
-    # never lose the uploaded PDF, so it is reported alongside the paper.
-    from ..services.agent.literature import enrich_paper
+    mode = _autopilot_mode(session, "autopilot.literature_upload")
+    if mode == "agent":
+        task_id = _enqueue_literature(
+            session, [paper.id], created_by=getattr(user, "id", None), source="upload"
+        )
+        payload["autopilot"] = "agent"
+        payload["task_id"] = task_id
+        return payload
+    if mode == "legacy":
+        # A failure must never lose the uploaded PDF.
+        from ..services.agent.literature import enrich_paper
 
-    try:
-        adaptation = enrich_paper(session, paper, online=None)
-        session.commit()
-        payload = paper_summary(session, paper)
-        payload["adaptation"] = adaptation
-    except Exception as exc:  # noqa: BLE001 - enrichment must not lose the upload
-        session.rollback()
-        payload["adaptation"] = {"error": str(exc)}
+        try:
+            adaptation = enrich_paper(session, paper, online=None)
+            session.commit()
+            payload = paper_summary(session, paper)
+            payload["adaptation"] = adaptation
+        except Exception as exc:  # noqa: BLE001 - enrichment must not lose the upload
+            session.rollback()
+            payload["adaptation"] = {"error": str(exc)}
     return payload
 
 
@@ -315,12 +351,21 @@ def upload_paper_archive(
             except Exception as exc:  # noqa: BLE001 - one bad PDF must not stop the batch
                 errors.append({"file": path.name, "error": str(exc)})
         session.commit()
-        _schedule_metadata_enrichment(imported_ids)
+        mode = _autopilot_mode(session, "autopilot.literature_upload")
+        task_id = None
+        if mode == "agent":
+            task_id = _enqueue_literature(
+                session, imported_ids, created_by=getattr(user, "id", None), source="archive"
+            )
+        elif mode == "legacy":
+            _schedule_metadata_enrichment(imported_ids)
         return {
             "imported": len(imported),
             "skipped": skipped,
             "errors": errors,
             "papers": imported,
+            "autopilot": mode,
+            "task_id": task_id,
         }
     except HTTPException:
         session.rollback()
@@ -347,7 +392,14 @@ def import_local(
         session.rollback()
         raise HTTPException(400, f"导入失败：{exc}") from exc
     paper_ids = result.pop("paper_ids", [])
-    _schedule_metadata_enrichment(paper_ids)
+    mode = _autopilot_mode(session, "autopilot.literature_upload")
+    if mode == "agent":
+        result["task_id"] = _enqueue_literature(
+            session, paper_ids, created_by=getattr(user, "id", None), source="local-import"
+        )
+    elif mode == "legacy":
+        _schedule_metadata_enrichment(paper_ids)
+    result["autopilot"] = mode
     return result
 
 

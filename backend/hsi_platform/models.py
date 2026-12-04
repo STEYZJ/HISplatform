@@ -1095,15 +1095,38 @@ class AgentTask(Base):
     target_type: Mapped[str] = mapped_column(String(32), default="")
     target_id: Mapped[int | None] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(256), default="")
-    status: Mapped[str] = mapped_column(String(32), default="succeeded", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     input_json: Mapped[str] = mapped_column(Text, default="{}")
     plan_json: Mapped[str] = mapped_column(Text, default="{}")
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    dedupe_key: Mapped[str] = mapped_column(String(256), default="", index=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AppSetting(Base):
+    """Platform-wide typed key/value settings (admin managed)."""
+
+    __tablename__ = "app_settings"
+    __table_args__ = (UniqueConstraint("key", name="uq_app_setting_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), index=True)
+    value_text: Mapped[str] = mapped_column(Text, default="")
+    value_type: Mapped[str] = mapped_column(String(16), default="str")
+    updated_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )

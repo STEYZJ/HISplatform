@@ -38,6 +38,27 @@ def isolated_platform(tmp_path, monkeypatch):
     reset_database_state()
     reset_object_store()
     init_db()
+    # Existing tests exercise the deterministic paths; agent autopilot is
+    # tested explicitly with a fake ZCode.
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.services.app_settings import update_app_settings
+
+    session = get_session_factory()()
+    try:
+        update_app_settings(
+            session,
+            {
+                "autopilot.literature_upload": "legacy",
+                "autopilot.model_import": "legacy",
+                "autopilot.dataset_bridge": "legacy",
+                "autopilot.dataset_script": "legacy",
+                "autopilot.enabled": False,
+                "orca.autostart": False,
+                "orca.stop_with_platform": False,
+            },
+        )
+    finally:
+        session.close()
     yield root
     reset_settings_cache()
     reset_database_state()

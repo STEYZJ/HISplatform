@@ -15,6 +15,8 @@ from ..services.agent.agent_datasets import dataset_compatibility, prepare_bridg
 from ..services.agent.agent_models import adapter_analysis
 from ..services.agent.health import platform_health, platform_overview
 from ..services.agent.literature import enrich_missing_papers, enrich_paper
+from ..services.agent.orca_runtime import get_orca_manager
+from ..services.agent.task_queue import get_agent_task_worker
 from ..services.agent.providers import (
     orca_binary,
     orca_state,
@@ -49,10 +51,13 @@ def _task_payload(task: AgentTask) -> dict:
         "target_id": task.target_id,
         "title": task.title,
         "status": task.status,
+        "attempts": task.attempts or 0,
         "input": parse(task.input_json),
         "result": parse(task.result_json),
         "error": task.error,
         "created_at": task.created_at.isoformat() if task.created_at else None,
+        "started_at": task.started_at.isoformat() if task.started_at else None,
+        "finished_at": task.finished_at.isoformat() if task.finished_at else None,
     }
 
 
@@ -63,6 +68,7 @@ def agent_orca_status(user=Depends(_agent_user)):
         **state,
         "workspace": state.get("workspace") or workspace_path(),
         "download": "https://orca.dev/download",
+        "lifecycle": get_orca_manager().snapshot(),
     }
 
 
@@ -120,24 +126,20 @@ def agent_orca_setup(user=Depends(_agent_user)):
 
 @router.post("/agent/orca/start")
 def agent_orca_start(user=Depends(_agent_user)):
-    binary = orca_binary()
-    if not binary:
+    if not orca_binary():
         raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
-    try:
-        result = subprocess.run(
-            [binary, "open", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
-    except Exception as exc:
-        raise HTTPException(400, f"Orca 启动失败: {exc}") from exc
-    try:
-        payload = json.loads(result.stdout or "{}")
-    except json.JSONDecodeError:
-        payload = {"stdout": (result.stdout or "")[-2000:], "stderr": (result.stderr or "")[-2000:]}
-    state = orca_state(force=True)
-    return {"ok": state.get("ready", False), "orca": state, "result": payload}
+    snapshot = get_orca_manager().start()
+    return {"ok": snapshot.get("phase") not in {"failed", "off"}, "lifecycle": snapshot}
+
+
+@router.post("/agent/orca/stop")
+def agent_orca_stop(user=Depends(_agent_user)):
+    manager = get_orca_manager()
+    snapshot = manager.snapshot()
+    if not snapshot.get("owned"):
+        raise HTTPException(409, "Orca 不是平台启动的实例，不能由平台停止")
+    result = manager.stop()
+    return {"ok": True, **result, "lifecycle": manager.snapshot()}
 
 
 @router.get("/agent/overview")
@@ -148,6 +150,28 @@ def agent_overview(session: Session = Depends(get_db)):
 @router.get("/agent/health")
 def agent_health(session: Session = Depends(get_db)):
     return platform_health(session)
+
+
+@router.post("/agent/tasks/{task_id}/retry")
+def retry_agent_task(
+    task_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    task = session.get(AgentTask, task_id)
+    if task is None:
+        raise HTTPException(404, "任务不存在")
+    if task.status in {"queued", "running"}:
+        raise HTTPException(409, "任务已在队列/运行中")
+    task.status = "queued"
+    task.error = ""
+    task.result_json = "{}"
+    task.claimed_at = None
+    task.started_at = None
+    task.finished_at = None
+    session.commit()
+    get_agent_task_worker().wake()
+    return {"ok": True}
 
 
 @router.get("/agent/tasks")

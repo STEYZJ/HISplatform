@@ -1,10 +1,14 @@
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine } from "@remixicon/react";
+import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiRobot2Line, RiServerLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
+import { Input } from "@/components/base/input/input";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { Switch } from "@/components/base/switch/switch";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
 
@@ -17,8 +21,33 @@ const PATH_LABELS: Record<string, string> = {
 
 export default function SettingsPage() {
   const queryClient = useQueryClient();
-  const { canEdit } = useAuth();
+  const { canEdit, isAdmin } = useAuth();
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
+  const settingsQuery = useQuery({ queryKey: ["settings"], queryFn: api.settings, enabled: isAdmin });
+  const tasksQuery = useQuery({ queryKey: ["agent-tasks"], queryFn: api.agentTasks, enabled: isAdmin });
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (settingsQuery.data) setDraft({ ...settingsQuery.data.values });
+  }, [settingsQuery.data]);
+  const modeOptions = [
+    { id: "agent", label: "ZCode 自动" },
+    { id: "legacy", label: "旧后端" },
+    { id: "off", label: "关闭" },
+  ];
+  const saveSettings = async () => {
+    setSaving(true);
+    try {
+      await api.updateSettings(draft);
+      toast("自动任务设置已保存");
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      queryClient.invalidateQueries({ queryKey: ["agent-tasks"] });
+    } catch (error) {
+      toast(`保存失败：${(error as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
   return (
     <AppFrame title="系统设置" eyebrow="系统" actions={canEdit ? <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { await api.syncModels(); toast("模型库已同步"); queryClient.invalidateQueries(); }}>同步模型库</Button> : undefined}>
@@ -74,6 +103,86 @@ export default function SettingsPage() {
           </div>
         </Surface>
       </div>
+
+      <Surface>
+        <SectionHeader
+          title={<span className="inline-flex items-center gap-2"><RiRobot2Line className="size-5 text-accent-400" />智能体自动任务</span>}
+          subtitle="自动任务默认交给 ZCode + DeepSeek；旧后端实现可在这里回退或关闭。"
+          actions={isAdmin ? <Button size="small" onClick={saveSettings} disabled={saving}>{saving ? "保存中…" : "保存设置"}</Button> : undefined}
+        />
+        {!isAdmin ? (
+          <p className="mt-3 text-body-regular text-text-tertiary">只有管理员可以修改自动任务设置。</p>
+        ) : !settingsQuery.data ? (
+          <p className="mt-3 text-body-regular text-text-tertiary">读取设置…</p>
+        ) : (
+          <div className="mt-3 flex flex-col gap-3">
+            {settingsQuery.data.schema.filter((item) => [
+              "autopilot.literature_upload",
+              "autopilot.model_import",
+              "autopilot.dataset_bridge",
+              "autopilot.dataset_script",
+            ].includes(item.key)).map((item) => (
+              <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5 first:border-t-0">
+                <div className="min-w-0">
+                  <div className="text-body-medium text-text-primary">{item.label}</div>
+                  <div className="text-caption-1-medium text-text-tertiary">{item.description}</div>
+                </div>
+                <Select
+                  aria-label={item.label}
+                  selectedKey={String(draft[item.key] ?? item.default)}
+                  onSelectionChange={(key) => setDraft((current) => ({ ...current, [item.key]: String(key) }))}
+                  className="w-[150px]"
+                >
+                  {modeOptions.map((option) => <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>)}
+                </Select>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5">
+              <div>
+                <div className="text-body-medium text-text-primary">ZCode 模型</div>
+                <div className="text-caption-1-medium text-text-tertiary">留空沿用 ZCode 当前 DeepSeek 配置。</div>
+              </div>
+              <Input
+                aria-label="ZCode 模型"
+                value={String(draft["autopilot.zcode_model"] ?? "")}
+                onChange={(value) => setDraft((current) => ({ ...current, "autopilot.zcode_model": value }))}
+                className="w-[220px]"
+                placeholder="deepseek-chat"
+              />
+            </div>
+            {settingsQuery.data.schema.filter((item) => item.group === "orca").map((item) => (
+              <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5">
+                <div>
+                  <div className="text-body-medium text-text-primary">{item.label}</div>
+                  <div className="text-caption-1-medium text-text-tertiary">{item.description}</div>
+                </div>
+                <Switch
+                  size="sm"
+                  isSelected={Boolean(draft[item.key] ?? item.default)}
+                  onChange={(value) => setDraft((current) => ({ ...current, [item.key]: value }))}
+                  aria-label={item.label}
+                />
+              </div>
+            ))}
+            {tasksQuery.data?.items?.length ? (
+              <div className="mt-2 border-t border-separator-border pt-3">
+                <div className="mb-2 text-caption-1-medium text-text-tertiary">最近自动任务</div>
+                <div className="flex flex-col gap-1.5">
+                  {tasksQuery.data.items.slice(0, 8).map((task) => (
+                    <div key={task.id} className="flex items-center gap-2 rounded-lg bg-background-primary-default px-2.5 py-2">
+                      <span className="min-w-0 flex-1 truncate text-caption-1-medium text-text-secondary">{task.title}</span>
+                      <span className="font-mono text-caption-2-regular text-text-tertiary">{task.status}</span>
+                      {task.status === "failed" && (
+                        <Button size="small" variant="secondary" onClick={async () => { await api.retryAgentTask(task.id); toast("任务已重新排队"); queryClient.invalidateQueries({ queryKey: ["agent-tasks"] }); }}>重试</Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </Surface>
 
       <Surface>
         <SectionHeader title={<span className="inline-flex items-center gap-2"><RiDatabase2Line className="size-5 text-accent-400" />数据维护</span>} />

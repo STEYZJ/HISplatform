@@ -45,7 +45,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
 - **论文库**：侧栏「论文库」集中管理阅读文献；上传单个 PDF 或包含多篇 PDF 的 ZIP/TAR 压缩包，上传时自动从 PDF、文件名和 Crossref/arXiv 补全标题、作者、期刊/会议、年份、DOI、摘要和中科院分区（只填空白字段）；平台按 PDF 文件 SHA-256、正文指纹、DOI、规范化标题和近似标题核对，文件相同或正文相同都不会重复入库，并提供「检查重复」报告；可按期刊、年份、分区、标签、阅读状态和收藏筛选；关键词从标题、摘要和正文自动提取，卡片和详情页展示，点击卡片关键词会填入搜索框；搜索覆盖标题、作者、期刊、关键词、摘要、笔记和 PDF 正文，并支持标题/作者/期刊的模糊匹配；详情页直接阅读 PDF。
 - **论文知识图谱与知识库**：侧栏「知识库」从论文、作者、期刊/会议、标签、关键词、年份和分区实时生成关系图谱；Obsidian 风格力导向布局，节点可拖拽，拖拽时关联节点实时跟随；画布支持平移、滚轮缩放、自动避让标签和适应视图；支持节点类型筛选、点击节点查看关联论文；「实体索引」支持搜索和分页；每 15 秒自动检查论文变化；可导出 Obsidian 兼容的 Markdown 仓库（YAML frontmatter、`[[wikilink]]`、Obsidian 标签），在 Obsidian 中打开即可看到同源图谱。
-- **AI 智能体（Orca）**：侧栏「智能体」直接嵌入 Orca 自带的完整 Web 客户端（需要本机安装并运行 [Orca](https://orca.dev/download)）。平台只做运行时检测、仓库注册、配对链接和 iframe 承载，并把 Orca 的 HTTP/WebSocket 同源代理到 `/orca/` 下，因此浏览器只需要访问平台端口；会话、模型/CLI 路由、工具调用、终端、工作区、权限、插件与自动化全部由 Orca 提供。可用 agent 以 `orca agent installed` 为准（本机为 Claude、Codex、OpenCode 等）。平台另外提供受控的适配 API（文献补全、数据集桥接、模型诊断），Orca 可直接调用。
+- **AI 智能体（Orca）**：侧栏「智能体」直接嵌入 Orca 自带的完整 Web 客户端（需要本机安装并运行 [Orca](https://orca.dev/download)）。平台只做运行时检测、仓库注册、配对链接和 iframe 承载，并把 Orca 的 HTTP/WebSocket 同源代理到 `/orca/` 下，因此浏览器只需要访问平台端口；会话、模型/CLI 路由、工具调用、终端、工作区、权限、插件与自动化全部由 Orca 提供。可用 agent 以 `orca agent installed` 为准（本机为 Claude、Codex、OpenCode 等）。平台另外提供受控的适配 API（文献补全、数据集桥接、模型诊断）。四条自动流程（文献上传补全、模型包适配、数据集桥接、不支持数据集改脚本）默认交给 **ZCode + DeepSeek** 后台任务执行；设置页可逐项切换为旧后端实现或关闭。Orca 随平台启动/关闭（已运行的实例只会被复用，不会被平台停止）。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；页面按基模型分组，展开后先看到来自模型文件夹的代码变体，再看到按数据集/种子/参数区分的实验记录，新训练不会覆盖旧记录。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
@@ -96,7 +96,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（41 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（42 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
@@ -508,7 +508,7 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 41 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签/正文、用户/会话、对比/关联/选项、审计日志、agent 适配任务。
+- 42 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签/正文、用户/会话、对比/关联/选项、审计日志、agent 适配任务、平台设置。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -618,7 +618,7 @@ doctor:
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
 - Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 41 张业务表，`init_db()` 会自动创建缺失的表。
+- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 42 张业务表，`init_db()` 会自动创建缺失的表。
 
 常用检查命令：
 
@@ -675,7 +675,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、41 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、42 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

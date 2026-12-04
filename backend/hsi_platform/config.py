@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # The sidebar agent is Orca's own web client. The platform only detects the
     # local runtime and embeds it; Orca owns providers, tools, sessions and UI.
     agent_orca_bin: str = "orca"
+    agent_zcode_bin: str = ""
+    agent_orca_mode: str = "auto"  # auto | attach | own | off
+    agent_orca_profile: str = ""
+    agent_orca_start_timeout: int = 60
+    agent_orca_stop_timeout: int = 25
     agent_workspace: str = ""
     agent_online_enrich: bool = True
     agent_http_timeout: int = 6

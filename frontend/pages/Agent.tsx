@@ -25,6 +25,12 @@ export default function AgentPage() {
     queryFn: api.orcaStatus,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    // Only poll while the platform-owned runtime is starting; never refresh
+    // the embedded Orca page or the platform periodically after that.
+    refetchInterval: (query) => {
+      const phase = query.state.data?.lifecycle?.phase;
+      return phase === "starting" || phase === "checking" ? 2000 : false;
+    },
   });
   const status = statusQuery.data;
 

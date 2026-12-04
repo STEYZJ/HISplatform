@@ -1,6 +1,7 @@
 import type {
   AgentHealth,
   AgentTask,
+  PlatformSettingsResponse,
   OrcaStatus,
   OrcaWebClient,
   AuditLog,
@@ -86,6 +87,9 @@ export const api = {
   auditLogs: (params: Record<string, string | number | undefined> = {}) =>
     request<{ items: AuditLog[]; total: number }>(`/audit-logs${qs(params)}`),
   system: () => request<SystemInfo>("/system"),
+  settings: () => request<PlatformSettingsResponse>("/settings"),
+  updateSettings: (payload: Record<string, unknown>) =>
+    request<PlatformSettingsResponse>("/settings", { method: "PATCH", body: JSON.stringify(payload) }),
   gpuDetail: (index: number) => request<GpuDetail>(`/gpus/${index}`),
   storage: () => request<StorageInfo>("/storage"),
   trainingSchema: () =>
@@ -196,7 +200,11 @@ export const api = {
       method: "POST",
     }),
   orcaStart: () =>
-    request<{ ok: boolean; orca: OrcaStatus }>("/agent/orca/start", { method: "POST" }),
+    request<{ ok: boolean; lifecycle: Record<string, any> }>("/agent/orca/start", { method: "POST" }),
+  orcaStop: () =>
+    request<{ ok: boolean; lifecycle: Record<string, any> }>("/agent/orca/stop", { method: "POST" }),
+  retryAgentTask: (id: number) =>
+    request<{ ok: boolean }>(`/agent/tasks/${id}/retry`, { method: "POST" }),
   adaptLiterature: (payload: { all_missing: boolean; limit: number; online: boolean }) =>
     request<Record<string, any>>("/agent/adapt/literature", {
       method: "POST",
@@ -362,32 +370,32 @@ export function uploadPaper(
     abstract?: string;
   },
   onProgress?: (percent: number) => void,
-): Promise<Paper> {
+): Promise<Paper & { autopilot?: string; task_id?: number | null }> {
   const form = new FormData();
   form.append("file", payload.file, payload.file.name);
   Object.entries(payload).forEach(([key, value]) => {
     if (key === "file" || value === undefined || value === null || value === "") return;
     form.append(key, String(value));
   });
-  return postFormWithProgress<Paper>("/papers/upload", form, onProgress);
+  return postFormWithProgress<Paper & { autopilot?: string; task_id?: number | null }>("/papers/upload", form, onProgress);
 }
 
 export function uploadPaperArchive(
   payload: { file: File; status?: string; tags?: string },
   onProgress?: (percent: number) => void,
-): Promise<PaperArchiveResult> {
+): Promise<PaperArchiveResult & { autopilot?: string; task_id?: number | null }> {
   const form = new FormData();
   form.append("file", payload.file, payload.file.name);
   if (payload.status) form.append("status", payload.status);
   if (payload.tags) form.append("tags", payload.tags);
-  return postFormWithProgress<PaperArchiveResult>("/papers/upload-archive", form, onProgress);
+  return postFormWithProgress<PaperArchiveResult & { autopilot?: string; task_id?: number | null }>("/papers/upload-archive", form, onProgress);
 }
 
 
 export function uploadModelPackage(
   file: File,
   onProgress?: (percent: number) => void,
-): Promise<ModelInfo> {
+): Promise<ModelInfo & { autopilot?: string; task_id?: number | null }> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("file", file, file.name);

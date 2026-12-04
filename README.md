@@ -43,7 +43,7 @@ In progress / not finished:
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
 - **Paper library**: a sidebar library for the literature you read. Upload a single PDF or a ZIP/TAR archive containing several PDFs; during upload the platform fills title, authors, venue, year, DOI, abstract and a coarse CAS partition from the PDF, filename and Crossref/arXiv (blank fields only). The platform verifies PDF file SHA-256, text fingerprints, DOI, normalized titles and near-identical titles, so identical files or identical document text are never stored twice; a "check duplicates" report lists any matches. Filter by journal, year, partition, tags, reading status and favorites. Keywords are extracted from titles, abstracts and PDF text, shown on cards and details; clicking a keyword on a card fills the search box. Search covers title, authors, venue, keywords, abstract, notes and the PDF full text, with fuzzy matching for title/author/venue typos, and the PDF can be read on its detail page.
 - **Paper knowledge graph and knowledge base**: the sidebar "Knowledge" page builds a live graph of papers, authors, venues, tags, keywords, years and CAS partitions. An Obsidian-style force layout renders on canvas: drag any node and its neighbours follow in real time, pan the canvas, zoom with the wheel, auto-avoid label overlaps, and fit the view. Filter node types, click a node for connected papers, search and page through the entity index; the graph is re-checked every 15 seconds. Export an Obsidian-compatible Markdown vault (YAML frontmatter, `[[wikilinks]]`, Obsidian tags) and open the folder in Obsidian to get the same relationship graph.
-- **AI agent (Orca)**: the sidebar "Agent" page embeds Orca's own complete web client (install and run [Orca](https://orca.dev/download) locally). The platform detects the runtime, registers the repository, issues the pairing link, hosts the iframe, and proxies Orca HTTP/WebSocket under `/orca/`, so the browser only needs the platform port; sessions, model/CLI routing, tool calls, terminals, workspaces, permissions, plugins and automation all come from Orca. The available agents are whatever `orca agent installed` reports (Claude, Codex, OpenCode, ...). The platform additionally exposes controlled adaptation APIs (paper enrichment, dataset bridges, model diagnosis) that Orca can call.
+- **AI agent (Orca)**: the sidebar "Agent" page embeds Orca's own complete web client (install and run [Orca](https://orca.dev/download) locally). The platform detects the runtime, registers the repository, issues the pairing link, hosts the iframe, and proxies Orca HTTP/WebSocket under `/orca/`, so the browser only needs the platform port; sessions, model/CLI routing, tool calls, terminals, workspaces, permissions, plugins and automation all come from Orca. The available agents are whatever `orca agent installed` reports (Claude, Codex, OpenCode, ...). The four automatic flows (upload-time paper enrichment, model-package adaptation, dataset bridges, unsupported-dataset loader changes) run on **ZCode + DeepSeek** background tasks by default; the Settings page can switch each one to the legacy backend implementation or turn it off. Orca starts/stops with the platform, while an already-running instance is only attached and never stopped.
 - **Model assets**: every successful training run creates an immutable model asset bound to its best checkpoint. Model assets are the trained weight products; experiment records are the execution history (including failed and inference runs). Groups are keyed by base model; code variants are listed first, followed by assets grouped by dataset/seed/parameters. Renaming never overwrites older assets.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
@@ -65,7 +65,7 @@ FastAPI (backend/hsi_platform)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 41-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
+See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 42-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
 
 ## Directory layout
 
@@ -75,7 +75,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (41 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (42 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
@@ -404,7 +404,7 @@ python scripts/import_history.py --apply
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 41 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; papers/tags/content; users/sessions; comparisons/links/options; audit events; agent adaptation tasks.
+- 42 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; papers/tags/content; users/sessions; comparisons/links/options; audit events; agent adaptation tasks, platform settings.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -569,7 +569,7 @@ Recommended next steps:
 
 ## Related documents
 
-- [Architecture (Chinese)](docs/architecture.md): components, data flows, 41-table 3NF schema, object-storage layout, known limitations.
+- [Architecture (Chinese)](docs/architecture.md): components, data flows, 42-table 3NF schema, object-storage layout, known limitations.
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

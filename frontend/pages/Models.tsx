@@ -251,7 +251,7 @@ export default function ModelsPage() {
             onUploadComplete={async (file) => {
               try {
                 const model = await uploadModelPackage(file);
-                toast(`模型已导入：${model.name}`);
+                toast(model.task_id ? `模型已导入：${model.name}，已交给 ZCode 完善适配` : `模型已导入：${model.name}`);
                 setImportOpen(false);
                 queryClient.invalidateQueries({ queryKey: ["models"] });
               } catch (error) {

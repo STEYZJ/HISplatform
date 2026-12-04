@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ModelRegistry, utcnow
 from ..services.adapters import doctor, load_adapter
-from ..services.auth import require_admin
+from ..services.app_settings import get_app_settings
+from ..services.auth import require_admin, require_user
+from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.model_registry import sync_all_models
 from .serializers import model_summary
 
@@ -93,7 +95,7 @@ def _load_siblings(directory: Path):
 
 
 @router.post("/models/import-package")
-def import_model_package(file: UploadFile = File(...), session: Session = Depends(get_db)):
+def import_model_package(file: UploadFile = File(...), session: Session = Depends(get_db), user=Depends(require_user)):
     """Import a local model package into the registry.
 
     A package with adapter.yaml is imported verbatim. A package without one is
@@ -142,6 +144,13 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
 
         extracted = temp_dir / "extracted"
         manifests = sorted(extracted.rglob("adapter.y*ml")) + sorted(extracted.rglob("model.y*ml"))
+        settings_values = get_app_settings(session)
+        autopilot_on = bool(settings_values.get("autopilot.enabled", True))
+        model_mode = str(settings_values.get("autopilot.model_import") or "off")
+        if not autopilot_on and model_mode == "agent":
+            model_mode = "off"
+        if not manifests and model_mode == "off":
+            raise HTTPException(422, "模型包缺少 adapter.yaml，且自动适配已关闭")
         adaptation = None
         if manifests:
             manifest_path = manifests[0]
@@ -193,6 +202,27 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
                 "warnings": adaptation["warnings"],
                 "detected_flags": adaptation["flags"][:40],
             }
+        if model_mode == "agent" and adaptation is not None:
+            task = enqueue_task(
+                session,
+                kind="model_import",
+                title=f"模型包自动适配: {record.name}",
+                target_type="model",
+                target_id=record.id,
+                input_payload={
+                    "slug": slug,
+                    "package_path": str(target_dir),
+                    "adapter_path": str(adapter_path),
+                },
+                created_by=getattr(user, "id", None),
+                dedupe_key=f"model_import:{slug}",
+            )
+            session.commit()
+            get_agent_task_worker().wake()
+            payload["autopilot"] = "agent"
+            payload["task_id"] = task.id
+        elif adaptation is not None:
+            payload["autopilot"] = model_mode
         return payload
     except HTTPException:
         raise

@@ -16,13 +16,14 @@ from sqlalchemy import select
 from ..config import get_settings
 from ..db import get_session_factory
 from ..models import User, UserSession
+from ..services.agent.orca_runtime import get_orca_manager
 from ..services.agent.providers import orca_web_client
 from ..services.auth import require_user
 
 router = APIRouter(tags=["agent"])
 
-ORCA_HTTP = "http://127.0.0.1:6768"
-ORCA_WS = "ws://127.0.0.1:6768/?orca-client=web"
+def _orca_upstreams() -> tuple[str, str]:
+    return get_orca_manager().effective_endpoint()
 HOP_HEADERS = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade", "content-encoding",
@@ -110,7 +111,7 @@ async def orca_http_proxy(path: str, request: Request):
         try:
             upstream = await client.request(
                 request.method,
-                f"{ORCA_HTTP}/{target}",
+                f"{_orca_upstreams()[0]}/{target}",
                 params=request.query_params,
                 headers=headers,
             )
@@ -141,7 +142,7 @@ async def orca_ws_proxy(websocket: WebSocket):
     subprotocols = websocket.scope.get("subprotocols") or None
     try:
         upstream = await websockets.connect(
-            ORCA_WS,
+            _orca_upstreams()[1],
             subprotocols=subprotocols,
             max_size=None,
             open_timeout=10,

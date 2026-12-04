@@ -635,6 +635,14 @@ export interface OrcaAgent {
 export interface OrcaStatus {
   installed: boolean;
   ready: boolean;
+  lifecycle?: {
+    phase: string;
+    owned: boolean;
+    managed_by: string;
+    pid?: number | null;
+    endpoint?: string;
+    detail?: string;
+  };
   binary: string;
   version: string;
   workspace: string;
@@ -663,10 +671,28 @@ export interface AgentTask {
   target_id: number | null;
   title: string;
   status: string;
+  attempts?: number;
   input: Record<string, unknown>;
   result: Record<string, unknown>;
   error: string;
   created_at: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface PlatformSettingDef {
+  key: string;
+  type: "bool" | "int" | "str" | "select";
+  default: unknown;
+  choices: string[];
+  label: string;
+  description: string;
+  group: string;
+}
+
+export interface PlatformSettingsResponse {
+  values: Record<string, unknown>;
+  schema: PlatformSettingDef[];
 }
 
 export interface AgentHealth {

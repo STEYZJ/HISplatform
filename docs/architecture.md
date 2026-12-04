@@ -151,6 +151,8 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 平台不实现自己的 agent 运行时、路由或聊天 UI。Orca 是完整的 agent 开发环境，平台通过 `orca pair --json` 取得 Orca 自带的 `webClientUrl`，在「智能体」页用 iframe 嵌入。
 - `services/agent/providers.py` 只做三件事：探测 Orca 二进制与运行时（`status` / `worktree current` / `agent installed`）、把当前仓库注册为 Orca 工作区（`repo add`）、生成带配对数据的 Orca Web URL（`pair --address`）。
 - 会话、模型/CLI 路由（Claude、Codex、OpenCode 等）、工具调用、终端、worktree、权限、插件、自动化和移动端配对全部由 Orca 提供，平台不复制这些能力。
+- 自动任务由 `services/agent/task_queue.py` + `zcode_runner.py` 执行：上传事件写入 `agent_tasks`，后台 worker 调 `zcode -p`（DeepSeek），agent 通过 `hsi-cli` 调平台服务层；设置页可按功能切回旧实现或关闭。
+- Orca 作为手动智能体 UI 随平台启停；`services/agent/orca_runtime.py` attach-first，仅停止平台自己启动的实例。
 - `api/orca_proxy.py` 把 Orca 的静态资源和 WebSocket 同源代理到 `/orca/`：页面 `GET /orca/web-index.html`，资源 `GET /orca/assets/*`，连接 `WS /orca/ws`。配对码中的 endpoint 会被改写为平台同源地址，因此远程访问只需转发平台端口。
 - 平台仍提供受控的业务 API：`/api/agent/adapt/literature`、`/api/agent/adapt/paper/{id}`、`/api/agent/adapt/dataset`、`/api/agent/adapt/model`，以及 `GET /api/agent/health`。Orca 内的 agent 可以通过这些 API 补全文献、生成数据集桥接、诊断适配器。
 - 安全边界：`GET /api/agent/orca/web` 仅对非 viewer 用户开放；配对 URL 等价于 Orca 的完整控制权，不能写入日志或仓库。Orca 自身仍按它的权限模型控制终端和文件。
@@ -310,7 +312,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（41 张）
+### 5.2 表清单（42 张）
 
 #### 文件与数据集
 
@@ -396,6 +398,7 @@ SQLite + 对象存储
 
 | 表 | 作用 | 关键字段与约束 |
 | --- | --- | --- |
+| `app_settings` | 平台级自动任务/Orca 设置 | `id` PK；`key` UNIQUE；`value_text`、`value_type`、`updated_by` FK、`updated_at` |
 | `agent_tasks` | 平台执行的文献/数据集/模型适配任务 | `id` PK；`kind`、`target_type`、`target_id`、`title`、`status`、`input_json`、`plan_json`、`result_json`、`error`、`created_by` FK、时间戳 |
 
 ### 5.3 关系摘要

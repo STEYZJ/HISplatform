@@ -34,11 +34,20 @@ def _which(value: str) -> str | None:
 def orca_binary() -> str | None:
     settings = get_settings()
     configured = settings.agent_orca_bin
+    # On Linux "orca" can resolve to the GNOME screen reader. Prefer the
+    # Orca IDE CLI or an explicit path.
+    if configured in {"", "orca"}:
+        for candidate in ("orca-ide", str(Path.home() / ".local" / "bin" / "orca")):
+            found = shutil.which(candidate) if os.sep not in candidate else (
+                candidate if Path(candidate).is_file() and os.access(candidate, os.X_OK) else None
+            )
+            if found and Path(found).resolve() != Path("/usr/bin/orca"):
+                return found
     found = shutil.which(configured)
-    if found:
+    if found and Path(found).resolve() != Path("/usr/bin/orca"):
         return found
     path = Path(_expand(configured))
-    if configured and path.is_file() and os.access(path, os.X_OK):
+    if configured and path.is_file() and os.access(path, os.X_OK) and path.resolve() != Path("/usr/bin/orca"):
         return str(path)
     return None
 

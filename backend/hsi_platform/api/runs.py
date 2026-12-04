@@ -29,6 +29,7 @@ from ..models import (
 )
 from ..schemas import InferenceRequest, RunBatchDelete, RunCreate
 from ..services.adapters import load_adapter
+from ..services.agent.agent_datasets import load_bridge
 from ..services.auth import require_admin, require_user
 from ..services.object_store import get_object_store
 from ..services.run_deletion import delete_run_records
@@ -65,11 +66,13 @@ def _validate_model_dataset(session: Session, model: ModelRegistry, version: Dat
                 spec = item
                 break
     if spec is not None and version.dataset is not None and not spec.accepts_dataset(version.dataset.slug):
-        raise HTTPException(
-            400,
-            f"Model {model.name} does not support dataset {version.dataset.slug}. "
-            f"Supported: {', '.join(spec.supported_datasets)}",
-        )
+        if load_bridge(spec.slug, version.dataset.slug) is None:
+            raise HTTPException(
+                400,
+                f"Model {model.name} does not support dataset {version.dataset.slug}. "
+                f"Supported: {', '.join(spec.supported_datasets)}. "
+                "Run the dataset bridge adaptation first.",
+            )
 
 
 def _prepare_split(session: Session, payload: RunCreate, version: DatasetVersion) -> Split:

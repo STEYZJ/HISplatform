@@ -14,7 +14,9 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Run, Split, utcnow
 from ..schemas import DatasetIngestRequest, DatasetPatch, SplitCreate
-from ..services.auth import require_admin
+from ..services.app_settings import get_app_settings
+from ..services.auth import require_admin, require_user
+from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.dataset_archives import (
     MAX_ARCHIVE_BYTES,
     extract_dataset_archive,
@@ -43,6 +45,34 @@ def _get_version(session: Session, version_id: int) -> DatasetVersion:
     return version
 
 
+def _autopilot_mode(session: Session, key: str) -> str:
+    values = get_app_settings(session)
+    mode = str(values.get(key) or "off")
+    if not values.get("autopilot.enabled", True) and mode == "agent":
+        return "off"
+    return mode
+
+
+def _enqueue_dataset_bridge(
+    session: Session, dataset_ids: list[int], created_by: int | None
+) -> int | None:
+    if not dataset_ids:
+        return None
+    task = enqueue_task(
+        session,
+        kind="dataset_bridge",
+        title=f"数据集自动桥接分析（{len(dataset_ids)} 个）",
+        target_type="dataset",
+        target_id=dataset_ids[0],
+        input_payload={"dataset_ids": dataset_ids},
+        created_by=created_by,
+        dedupe_key="dataset_bridge:" + ",".join(map(str, dataset_ids[:20])),
+    )
+    session.commit()
+    get_agent_task_worker().wake()
+    return task.id
+
+
 @router.get("/datasets")
 def list_datasets(session: Session = Depends(get_db)):
     datasets = session.scalars(
@@ -52,14 +82,22 @@ def list_datasets(session: Session = Depends(get_db)):
 
 
 @router.post("/datasets/ingest")
-def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(get_db)):
+def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(get_db), user=Depends(require_user)):
     settings = get_settings()
     root = Path(payload.source_root or settings.dataset_source_root)
     if not root.is_dir():
         raise HTTPException(400, f"Source root does not exist: {root}")
     results = ingest_all(session, root, skip_existing=payload.skip_existing)
     session.commit()
-    return {"results": results}
+    mode = _autopilot_mode(session, "autopilot.dataset_bridge")
+    task_id = None
+    if mode == "agent":
+        dataset_ids = sorted({
+            int(item["dataset"]) for item in results
+            if item.get("dataset") and item.get("status") != "skipped"
+        })
+        task_id = _enqueue_dataset_bridge(session, dataset_ids, getattr(user, "id", None))
+    return {"results": results, "autopilot": mode, "task_id": task_id}
 
 
 def _unique_upload_path(root: Path, filename: str) -> Path:
@@ -99,6 +137,7 @@ def upload_dataset(
     slug: str | None = Form(None),
     files: list[UploadFile] = File(...),
     session: Session = Depends(get_db),
+    user=Depends(require_user),
 ):
     if not files:
         raise HTTPException(400, "No files uploaded")
@@ -136,7 +175,16 @@ def upload_dataset(
         version = ingest_dataset_dir(session, source_root, slug=slug or name, name=name)
         session.commit()
         dataset = _get_dataset(session, version.dataset_id)
-        return dataset_summary(session, dataset, include_versions=True)
+        payload = dataset_summary(session, dataset, include_versions=True)
+        mode = _autopilot_mode(session, "autopilot.dataset_bridge")
+        if mode == "agent":
+            payload["autopilot"] = "agent"
+            payload["task_id"] = _enqueue_dataset_bridge(
+                session, [dataset.id], getattr(user, "id", None)
+            )
+        else:
+            payload["autopilot"] = mode
+        return payload
     except HTTPException:
         raise
     except Exception as exc:

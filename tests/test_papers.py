@@ -652,4 +652,4 @@ def test_upload_auto_enriches_metadata(isolated_platform, monkeypatch):
         payload = response.json()
         assert payload["authors"] == "Auto Author"
         assert payload["adaptation"]["changed"]["authors"]["new"] == "Auto Author"
-        assert seen and seen[0][1] is None
+        assert any(online is None for _paper_id, online in seen)

@@ -100,11 +100,12 @@ export function PaperUploadDialog({
         const result = await uploadPaperArchive({ file, status, tags }, setProgress);
         const parts = [`已导入 ${result.imported} 篇`];
         if (result.skipped) parts.push(`跳过 ${result.skipped} 篇重复`);
+        if (result.task_id) parts.push("已交给 ZCode 自动补全");
         toast(parts.join("，"));
         if (result.errors.length) toast(`有 ${result.errors.length} 个文件导入失败`);
       } else {
-        await uploadPaper({ file, title, authors, venue, year, tags, status }, setProgress);
-        toast("论文已加入论文库，元数据已自动补全");
+        const created = await uploadPaper({ file, title, authors, venue, year, tags, status }, setProgress);
+        toast(created.task_id ? "论文已加入论文库，已交给 ZCode 自动补全" : "论文已加入论文库，元数据已自动补全");
       }
       onDone();
       onClose();
