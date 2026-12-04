@@ -270,6 +270,9 @@ export function subscribeRunEvents(runId: number, handlers: RunEventHandler): ()
   return () => source.close();
 }
 
+/** Keep in sync with MAX_ARCHIVE_BYTES in backend/hsi_platform/services/dataset_archives.py. */
+export const MAX_DATASET_ARCHIVE_BYTES = 5 * 1024 * 1024 * 1024;
+
 export function uploadDataset(
   name: string,
   slug: string,

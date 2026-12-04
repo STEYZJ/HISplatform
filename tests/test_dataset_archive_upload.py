@@ -4,6 +4,8 @@ import io
 import tarfile
 import zipfile
 
+import pytest
+
 
 def _zip_bytes(entries: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
@@ -130,3 +132,27 @@ def test_zip_upload_rejects_empty_archive(isolated_platform):
         response = _upload(client, "Empty", "empty", "empty.zip", payload, "application/zip")
         assert response.status_code == 400, response.text
         assert "没有可识别的数据文件" in response.text
+
+
+def test_archive_size_limit_is_five_gb(tmp_path):
+    from hsi_platform.services.dataset_archives import (
+        MAX_ARCHIVE_BYTES,
+        MAX_EXTRACTED_BYTES,
+        extract_dataset_archive,
+    )
+
+    assert MAX_ARCHIVE_BYTES == 5 * 1024**3
+    assert MAX_EXTRACTED_BYTES == 20 * 1024**3
+
+    oversized = tmp_path / "oversized.zip"
+    with open(oversized, "wb") as handle:
+        handle.truncate(MAX_ARCHIVE_BYTES + 1)
+    with pytest.raises(ValueError, match="5 GB"):
+        extract_dataset_archive(oversized, tmp_path / "oversized-out")
+
+    # Exactly 5 GB passes the size gate; it fails later as an unreadable ZIP.
+    at_limit = tmp_path / "at-limit.zip"
+    with open(at_limit, "wb") as handle:
+        handle.truncate(MAX_ARCHIVE_BYTES)
+    with pytest.raises(ValueError, match="无法读取压缩包"):
+        extract_dataset_archive(at_limit, tmp_path / "at-limit-out")

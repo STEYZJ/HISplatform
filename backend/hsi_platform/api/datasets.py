@@ -21,6 +21,7 @@ from ..services.dataset_archives import (
     MAX_ARCHIVE_BYTES,
     extract_dataset_archive,
     is_dataset_archive,
+    limit_label,
 )
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
 from ..services.object_store import get_object_store
@@ -154,7 +155,9 @@ def upload_dataset(
             if is_dataset_archive(filename):
                 size = getattr(upload, "size", None)
                 if size is not None and size > MAX_ARCHIVE_BYTES:
-                    raise HTTPException(400, f"压缩包 {filename} 超过 2 GB 上限")
+                    raise HTTPException(
+                        400, f"压缩包 {filename} 超过 {limit_label(MAX_ARCHIVE_BYTES)} 上限"
+                    )
             target = _unique_upload_path(temp_dir, filename)
             with open(target, "wb") as handle:
                 shutil.copyfileobj(upload.file, handle, length=1024 * 1024)

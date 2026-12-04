@@ -22,9 +22,14 @@ ARCHIVE_SUFFIXES = (
     ".txz",
 )
 
-MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
-MAX_EXTRACTED_BYTES = 8 * 1024 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 5 * 1024 * 1024 * 1024
+MAX_EXTRACTED_BYTES = 20 * 1024 * 1024 * 1024
 MAX_ARCHIVE_FILES = 20000
+
+
+def limit_label(byte_count: int) -> str:
+    """Render a byte limit as a whole-GB label for user-facing errors."""
+    return f"{byte_count // (1024**3)} GB"
 
 
 def is_dataset_archive(filename: str) -> bool:
@@ -69,7 +74,7 @@ def _copy_member(source: BinaryIO, target: Path, remaining: int) -> int:
         while chunk := source.read(1024 * 1024):
             written += len(chunk)
             if written > remaining:
-                raise ValueError("压缩包解压后超过 8 GB 上限")
+                raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
             handle.write(chunk)
     return written
 
@@ -80,7 +85,7 @@ def _extract_zip(archive_path: Path, target_root: Path) -> int:
         if len(members) > MAX_ARCHIVE_FILES:
             raise ValueError(f"压缩包内数据文件超过 {MAX_ARCHIVE_FILES} 个")
         if sum(info.file_size for info in members) > MAX_EXTRACTED_BYTES:
-            raise ValueError("压缩包解压后超过 8 GB 上限")
+            raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         total = 0
         seen: set[Path] = set()
         for info in members:
@@ -93,7 +98,7 @@ def _extract_zip(archive_path: Path, target_root: Path) -> int:
             with archive.open(info) as source:
                 total += _copy_member(source, target, MAX_EXTRACTED_BYTES - total)
             if total > MAX_EXTRACTED_BYTES:
-                raise ValueError("压缩包解压后超过 8 GB 上限")
+                raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         return len(members)
 
 
@@ -104,7 +109,7 @@ def _extract_tar(archive_path: Path, target_root: Path) -> int:
         if len(members) > MAX_ARCHIVE_FILES:
             raise ValueError(f"压缩包内数据文件超过 {MAX_ARCHIVE_FILES} 个")
         if sum(member.size for member in members) > MAX_EXTRACTED_BYTES:
-            raise ValueError("压缩包解压后超过 8 GB 上限")
+            raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         total = 0
         seen: set[Path] = set()
         for member in members:
@@ -120,7 +125,7 @@ def _extract_tar(archive_path: Path, target_root: Path) -> int:
             with source:
                 total += _copy_member(source, target, MAX_EXTRACTED_BYTES - total)
             if total > MAX_EXTRACTED_BYTES:
-                raise ValueError("压缩包解压后超过 8 GB 上限")
+                raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         return len(members)
 
 
@@ -134,7 +139,7 @@ def extract_dataset_archive(archive_path: Path | str, target_root: Path | str) -
     archive_path = Path(archive_path)
     target_root = Path(target_root)
     if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
-        raise ValueError("压缩包超过 2 GB 上限")
+        raise ValueError(f"压缩包超过 {limit_label(MAX_ARCHIVE_BYTES)} 上限")
     target_root.mkdir(parents=True, exist_ok=True)
     try:
         if archive_path.name.lower().endswith(".zip"):
