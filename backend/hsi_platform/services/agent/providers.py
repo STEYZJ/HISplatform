@@ -15,7 +15,6 @@ from ...config import get_settings
 # loop, routing, chat UI or tool protocol: it only detects the local Orca
 # runtime and hands the browser its own web client (full Orca functionality).
 _ORCA_CACHE: dict[str, tuple[float, dict]] = {}
-_PAIR_CACHE: dict[str, tuple[float, dict]] = {}
 _LOCK = threading.Lock()
 
 
@@ -155,34 +154,25 @@ def orca_web_client(address: str = "") -> dict:
         address = "127.0.0.1"
     if len(address) > 255:
         raise ValueError("非法地址")
-    key = f"{address}|{state.get('worktree_id') or ''}"
-    now = time.monotonic()
-    cached = _PAIR_CACHE.get(key)
-    if cached and now - cached[0] < 60:
-        return cached[1]
-    with _LOCK:
-        cached = _PAIR_CACHE.get(key)
-        if cached and time.monotonic() - cached[0] < 60:
-            return cached[1]
-        data = _orca_json(
-            binary,
-            ["pair", "--address", address],
-            workspace_path(),
-            timeout=20,
-        )
-        result = data.get("result") or {}
-        url = result.get("webClientUrl") or ""
-        if not data.get("ok") or not url:
-            message = (data.get("error") or {}).get("message") or "Orca 没有返回 Web 客户端地址"
-            raise ValueError(str(message))
-        payload = {
-            "url": url,
-            "endpoint": result.get("endpoint") or "",
-            "device_id": result.get("deviceId") or "",
-            "address": address,
-            "version": state.get("version", ""),
-            "agents": state.get("agents", []),
-            "workspace": state.get("workspace", ""),
-        }
-        _PAIR_CACHE[key] = (time.monotonic(), payload)
-        return payload
+    # Do not cache this URL: the pairing token is consumed by the web client,
+    # so reusing it after a page refresh makes Orca reset the connection.
+    data = _orca_json(
+        binary,
+        ["pair", "--address", address],
+        workspace_path(),
+        timeout=20,
+    )
+    result = data.get("result") or {}
+    url = result.get("webClientUrl") or ""
+    if not data.get("ok") or not url:
+        message = (data.get("error") or {}).get("message") or "Orca 没有返回 Web 客户端地址"
+        raise ValueError(str(message))
+    return {
+        "url": url,
+        "endpoint": result.get("endpoint") or "",
+        "device_id": result.get("deviceId") or "",
+        "address": address,
+        "version": state.get("version", ""),
+        "agents": state.get("agents", []),
+        "workspace": state.get("workspace", ""),
+    }

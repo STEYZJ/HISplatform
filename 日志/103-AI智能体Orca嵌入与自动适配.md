@@ -126,3 +126,10 @@ Orca 内的 agent 可以调用平台受控接口完成高光谱实验平台特�
 - 修复：`GET /api/agent/orca/web` 在配对失败时自动尝试重新注册当前仓库并重试一次；配对缓存改为按 `worktree_id` 区分，避免切换分支后复用旧 workspace 的链接。
 - 前端 iframe 的配对 URL 改为 10 分钟稳定缓存 + 关闭窗口聚焦自动重取，避免页面聚焦时重建 iframe 导致连接重置。
 - 真实浏览器验证：iframe 持续 43 秒、执行 Orca CLI 状态查询和 `orca pair` 后仍保持连接；Orca Web 自身仍有 WSL capability 控制台错误，不影响使用。
+
+### 再次修复：不再缓存 pairing URL
+
+- 复现：同一后端进程连续重新加载 `/agent` 时，第二次/第三次可能显示“已重置连接”或 “No workspaces found”。
+- 原因：后端 `_PAIR_CACHE` 缓存 pairing URL 60 秒；iframe 重新挂载时复用已消费的 token，Orca 会重置连接。
+- 修复：`orca_web_client()` 不再缓存，每次页面加载/刷新都调用 `orca pair` 生成新 token；前端 iframe 仍保持稳定，不因状态轮询重建。
+- 验证：同一持久化浏览器 profile 连续加载 3 次，Orca Web 均正常显示工作区；Orca CLI 状态查询和 `orca pair` 不再影响已连接 iframe。
