@@ -22,7 +22,6 @@ from ..papers import (
     _clean_text,
     _is_plausible_title,
     _normalize_title_key,
-    _title_from_filename,
     extract_pdf_text,
     inspect_pdf_metadata,
     normalize_doi,
@@ -187,6 +186,102 @@ def _local_fields(path: Path | None, paper: Paper) -> dict[str, Any]:
         return {}
 
 
+def _looks_like_filename_title(value: str) -> bool:
+    text = _clean_text(value)
+    if not text:
+        return True
+    if re.match(
+        r"^(?:1-s2\.0-|s\d{4}-|remotesensing-|sensors-|applsci-|rs-|water-|land-|forests-|ieee[-_])",
+        text,
+        re.I,
+    ):
+        return True
+    return " " not in text and bool(re.search(r"\d", text))
+
+
+def _authors_from_content(content: str) -> str:
+    """Recover the author line from the first page when no catalogue has it."""
+    head = (content or "")[:3500]
+    candidates: list[str] = []
+    for raw in head.splitlines():
+        line = " ".join(raw.split())
+        if len(line) < 6 or len(line) > 500:
+            continue
+        if not re.search(r"[A-Za-z]", line):
+            continue
+        if re.search(
+            r"\b(university|institute|laboratory|department|school|college|academy|"
+            r"centre|center|faculty|research center)\b",
+            line,
+            re.I,
+        ):
+            continue
+        low = line.lower()
+        if any(token in low for token in (
+            "journal", "transactions", "proceedings", "conference", "symposium",
+            "vol.", "issn", "doi", "abstract", "keywords", "received",
+        )):
+            continue
+        if "@" in line or "http" in low:
+            continue
+        has_marker = re.search(
+            r"\b(?:Student|Senior|Life)?\s*Member\s*,?\s*IEEE\b|\bFellow\s*,?\s*IEEE\b",
+            line,
+            re.I,
+        )
+        if has_marker or ("," in line and re.search(r"[A-Z][a-z]+ [A-Z]", line)):
+            candidates.append(line)
+    if not candidates:
+        return ""
+    line = candidates[0]
+    line = re.sub(
+        r"\b(?:Student|Senior|Life)?\s*Member\s*,?\s*IEEE\b|\bFellow\s*,?\s*IEEE\b|\bIEEE\b",
+        "",
+        line,
+        flags=re.I,
+    )
+    line = re.sub(r"[0-9*†‡]+", "", line)
+    parts = re.split(r",|&|\band\b", line)
+    names = []
+    for part in parts:
+        name = " ".join(part.split()).strip(" .-")
+        if len(name) < 4 or len(name) > 80:
+            continue
+        if not re.fullmatch(r"[A-Za-zÀ-ÿ.\-' ]+", name):
+            continue
+        if len(name.split()) < 2:
+            continue
+        names.append(name)
+    return ", ".join(names[:12])
+
+
+def _abstract_from_content(content: str) -> str:
+    """Pull the abstract out of the already-extracted paper text.
+
+    This avoids re-downloading PDFs for publishers whose Crossref records do
+    not include an abstract.
+    """
+    text = (content or "")[:60_000]
+    # Elsevier two-column PDFs put the keyword list beside the abstract, so
+    # pdftotext interleaves them. Do not store that as the abstract.
+    if "A B S T R A C T" in text[:6000]:
+        return ""
+    match = re.search(
+        r"(?:^|\n)\s*(?:Abstract|ABSTRACT)\s*[—\-:.]?\s*"
+        r"(.{80,4000}?)"
+        r"(?=\n\s*(?:Index Terms|Keywords?|I\.\s|1\.\s*Introduction|INTRODUCTION))",
+        text,
+        re.S,
+    )
+    if not match:
+        return ""
+    abstract = " ".join(match.group(1).split())
+    abstract = re.sub(r"^[—\-:.\s]+", "", abstract)
+    if len(abstract) < 80:
+        return ""
+    return abstract[:3000]
+
+
 def enrich_paper(
     session: Session,
     paper: Paper,
@@ -206,35 +301,45 @@ def enrich_paper(
     sources: list[str] = []
     warnings: list[str] = []
 
-    path = _paper_pdf_path(session, paper)
-    text = ""
-    if path is not None:
+    # Prefer the text already extracted at import time. A paper with a DOI can
+    # be enriched from Crossref/arXiv without touching the PDF at all.
+    has_doi = bool(normalize_doi(paper.doi))
+    content_record = session.get(PaperContent, paper.id)
+    stored_text = (content_record.content if content_record else "") or ""
+    path = None
+    if not has_doi and not stored_text:
+        path = _paper_pdf_path(session, paper)
+    text = stored_text[:120_000]
+    if not text and path is not None:
         try:
             text = extract_pdf_text(path, max_chars=120_000)
         except Exception as exc:
             warnings.append(f"PDF 文本提取失败: {exc}")
-    local = _local_fields(path, paper)
+    local = _local_fields(path, paper) if path is not None else {}
     current_title = (paper.title or "").strip()
-    filename_title = _title_from_filename(paper.file.filename if paper.file else "")
     title_is_placeholder = (
         not current_title
         or not _is_plausible_title(current_title)
-        or _normalize_title_key(current_title) == _normalize_title_key(filename_title)
+        or _looks_like_filename_title(current_title)
     )
 
     remote: dict[str, Any] = {}
     doi, arxiv_id = _doi_from_text(text, paper)
-    if online and doi:
+    if not arxiv_id:
+        match = re.match(r"10\.48550/arxiv\.([0-9]{4}\.[0-9]{4,5})", doi, re.I)
+        if match:
+            arxiv_id = match.group(1)
+    if online and arxiv_id:
+        found = _arxiv_work(arxiv_id, timeout)
+        if found:
+            remote = found
+            sources.append("arXiv")
+    if online and not remote and doi:
         message = _crossref_work(doi, timeout)
         if message:
             remote = _crossref_fields(message)
             sources.append("Crossref")
-        elif arxiv_id:
-            found = _arxiv_work(arxiv_id, timeout)
-            if found:
-                remote = found
-                sources.append("arXiv")
-    if online and not remote:
+    if online and not remote and not doi:
         query_title = current_title if not title_is_placeholder else (local.get("title") or "")
         message = _crossref_search(query_title, timeout) if query_title else None
         if message:
@@ -289,7 +394,7 @@ def enrich_paper(
 
     if title_is_placeholder:
         candidate = remote.get("title") or local.get("title")
-        if candidate and _is_plausible_title(candidate):
+        if candidate and _is_plausible_title(candidate) and not _looks_like_filename_title(candidate):
             apply("title", candidate, replace=True)
     for field in ("authors", "venue", "doi", "url", "abstract"):
         apply(field, pick(field))
@@ -298,6 +403,12 @@ def enrich_paper(
         apply("doi", doi)
     if not paper.url and paper.doi:
         apply("url", f"https://doi.org/{paper.doi}")
+    if not paper.authors and content_record is not None and content_record.content:
+        apply("authors", _authors_from_content(content_record.content))
+    if not paper.abstract:
+        content = session.get(PaperContent, paper.id)
+        if content is not None and content.content:
+            apply("abstract", _abstract_from_content(content.content))
     if "venue" in changes:
         new_partition = cas_partition(paper.venue)
         if new_partition != (paper.partition or ""):
