@@ -67,6 +67,13 @@ export function KnowledgeDetails({
     }))
     .filter((group) => group.items.length);
 
+  const paperNeighbors = neighbors
+    .filter((node) => node.type === "paper")
+    .sort((a, b) => (
+      (Number(b.meta.year) || 0) - (Number(a.meta.year) || 0)
+      || a.label.localeCompare(b.label)
+    ));
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -113,9 +120,39 @@ export function KnowledgeDetails({
         </div>
       )}
 
-      {selected.type !== "paper" && (
-        <div className="text-caption-1-medium text-text-tertiary">
-          关联 {neighbors.filter((node) => node.type === "paper").length} 篇论文
+      {selected.type !== "paper" && paperNeighbors.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <Chip variant="caption" color="neutral">论文</Chip>
+            <span className="text-caption-2-regular text-text-tertiary">{paperNeighbors.length}</span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            {paperNeighbors.map((node) => (
+              <div key={node.id} className="flex items-start gap-1">
+                <button
+                  type="button"
+                  onClick={() => onSelect(node.id)}
+                  className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left transition hover:bg-background-secondary-hover"
+                >
+                  <span className="block truncate text-caption-1-medium text-text-secondary">
+                    {node.label}
+                  </span>
+                  <span className="block truncate text-caption-2-regular text-text-tertiary">
+                    {[node.meta.venue, node.meta.year].filter(Boolean).join(" · ") || "—"}
+                  </span>
+                </button>
+                {node.meta.paper_id && (
+                  <Link
+                    to={`/papers/${node.meta.paper_id}`}
+                    aria-label={`打开 ${node.label}`}
+                    className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-secondary-hover"
+                  >
+                    <RiExternalLinkLine className="size-3.5" />
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -152,7 +189,7 @@ export function KnowledgeDetails({
             </div>
           </div>
         ))
-      ) : (
+      ) : paperNeighbors.length ? null : (
         <div className="text-caption-1-medium text-text-tertiary">没有其他关联节点。</div>
       )}
     </div>
