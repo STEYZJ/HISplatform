@@ -94,11 +94,12 @@ def _load_siblings(directory: Path):
 
 @router.post("/models/import-package")
 def import_model_package(file: UploadFile = File(...), session: Session = Depends(get_db)):
-    """Import a local model package containing adapter.yaml (agent-friendly contract).
+    """Import a local model package into the registry.
 
-    The package is extracted under var/model_packages/<slug>; a generated adapter
-    is written to adapters/imported_<slug>.yaml and loaded into the registry.
-    Intelligent adapter synthesis can later be delegated to an agent.
+    A package with adapter.yaml is imported verbatim. A package without one is
+    inspected by the built-in OCRA adapter synthesiser: entry point, CLI flags,
+    datasets and result patterns are inferred, and the draft adapter is marked
+    as needing review in its metadata.
     """
     import shutil
     import tempfile
@@ -141,16 +142,22 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
 
         extracted = temp_dir / "extracted"
         manifests = sorted(extracted.rglob("adapter.y*ml")) + sorted(extracted.rglob("model.y*ml"))
-        if not manifests:
-            raise HTTPException(
-                422,
-                "模型包缺少 adapter.yaml。平台可以先导入带清单的模型包；自动智能适配可后续接入 agent。",
-            )
-        manifest_path = manifests[0]
-        data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
-        if not isinstance(data, dict) or not data.get("slug"):
-            raise HTTPException(422, "adapter.yaml 缺少 slug")
-        package_root = manifest_path.parent
+        adaptation = None
+        if manifests:
+            manifest_path = manifests[0]
+            data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+            if not isinstance(data, dict) or not data.get("slug"):
+                raise HTTPException(422, "adapter.yaml 缺少 slug")
+            package_root = manifest_path.parent
+        else:
+            # No manifest: OCRA drafts one from the repository's entry point,
+            # CLI flags and README. The draft is explicitly marked as needing
+            # review instead of pretending the package is runnable.
+            from ..services.agent.agent_models import synthesize_adapter
+
+            adaptation = synthesize_adapter(extracted, Path(file.filename or "model").stem)
+            data = adaptation["manifest"]
+            package_root = extracted
         entry = str(data.get("entry", ""))
         if entry and not (package_root / entry).is_file():
             raise HTTPException(422, f"adapter entry 不存在: {entry}")
@@ -163,6 +170,14 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
         data["slug"] = slug
         data["source_path"] = rel_source
         data.setdefault("python_env", "")
+        if adaptation is not None:
+            data.setdefault("meta", {})
+            data["meta"].update({
+                "adapted_by": "ocra",
+                "confidence": adaptation["confidence"],
+                "needs_review": adaptation["needs_review"],
+                "warnings": adaptation["warnings"],
+            })
         adapter_path = settings.adapters_dir / f"imported_{slug}.yaml"
         adapter_path.parent.mkdir(parents=True, exist_ok=True)
         adapter_path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -170,7 +185,15 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
         record = session.scalar(select(ModelRegistry).where(ModelRegistry.slug == slug))
         if record is None:
             raise HTTPException(500, "模型导入后未出现在注册表中")
-        return model_summary(session, record)
+        payload = model_summary(session, record)
+        if adaptation is not None:
+            payload["adaptation"] = {
+                "confidence": adaptation["confidence"],
+                "needs_review": adaptation["needs_review"],
+                "warnings": adaptation["warnings"],
+                "detected_flags": adaptation["flags"][:40],
+            }
+        return payload
     except HTTPException:
         raise
     except Exception as exc:

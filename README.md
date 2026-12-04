@@ -43,7 +43,7 @@ In progress / not finished:
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
 - **Paper library**: a sidebar library for the literature you read. Upload a single PDF or a ZIP/TAR archive containing several PDFs; title, authors, venue, year, DOI and a coarse CAS partition are detected automatically. The platform verifies PDF file SHA-256, text fingerprints, DOI, normalized titles and near-identical titles, so identical files or identical document text are never stored twice; a "check duplicates" report lists any matches. Filter by journal, year, partition, tags, reading status and favorites. Keywords are extracted from titles, abstracts and PDF text, shown on cards and details; clicking a keyword on a card fills the search box. Search covers title, authors, venue, keywords, abstract, notes and the PDF full text, with fuzzy matching for title/author/venue typos, and the PDF can be read on its detail page.
 - **Paper knowledge graph and knowledge base**: the sidebar "Knowledge" page builds a live graph of papers, authors, venues, tags, keywords, years and CAS partitions. An Obsidian-style force layout renders on canvas: drag any node and its neighbours follow in real time, pan the canvas, zoom with the wheel, auto-avoid label overlaps, and fit the view. Filter node types, click a node for connected papers, search and page through the entity index; the graph is re-checked every 15 seconds. Export an Obsidian-compatible Markdown vault (YAML frontmatter, `[[wikilinks]]`, Obsidian tags) and open the folder in Obsidian to get the same relationship graph.
-- **AI agent (OCRA)**: the sidebar "Agent" page ships an OCRA router that auto-selects or pins a backend among the built-in model, Claude Code, Codex, ZCode, OpenCode and Orca (the latter needs the Orca desktop runtime and a registered workspace). The agent uses 16 platform tools over datasets, models, runs, papers and the knowledge graph to run platform health checks, recommend experiments, enrich paper metadata (PDF + Crossref/arXiv), generate MAT/NPY dataset bridges for unsupported external models, and diagnose model adapters. A model package without `adapter.yaml` gets an OCRA-synthesised adapter draft with confidence and a review flag. Sessions and tool calls are persisted, and SSE streams output live.
+- **AI agent (Orca)**: the sidebar "Agent" page embeds Orca's own complete web client (install and run [Orca](https://orca.dev/download) locally). The platform only detects the runtime, registers the repository, issues the pairing link and hosts the iframe; sessions, model/CLI routing, tool calls, terminals, workspaces, permissions, plugins and automation all come from Orca. The available agents are whatever `orca agent installed` reports (Claude, Codex, OpenCode, ...). The platform additionally exposes controlled adaptation APIs (paper enrichment, dataset bridges, model diagnosis) that Orca can call.
 - **Model assets**: every successful training run creates an immutable model asset bound to its best checkpoint. Model assets are the trained weight products; experiment records are the execution history (including failed and inference runs). Groups are keyed by base model; code variants are listed first, followed by assets grouped by dataset/seed/parameters. Renaming never overwrites older assets.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
@@ -65,7 +65,7 @@ FastAPI (backend/hsi_platform)
        └─ external model subprocess (services/runner_external.py + adapters/*.yml)
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 43-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
+See [docs/architecture.md](docs/architecture.md) for the full component description, data flows, the 41-table 3NF schema, and the object-storage layout. The architecture document is currently in Chinese.
 
 ## Directory layout
 
@@ -75,17 +75,17 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (43 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (41 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
 │   ├── data/reference_protocols.json
-│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/files
+│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/files/agent
 │   ├── services/               # object store, ingest, splits, queue, adapters, records, comparison, papers, agent
 │   └── training/               # native models, pipeline, trainer, inference, metrics
 ├── frontend/
 │   ├── components/             # BoardUI free components (source-owned)
-│   ├── pages/                  # Dashboard/Datasets/Models/Papers/Knowledge/Runs/NewRun/Compare/...
+│   ├── pages/                  # Dashboard/Datasets/Models/Papers/Knowledge/Agent/Runs/NewRun/Compare/...
 │   ├── lib/                    # REST + SSE client and formatters
 │   ├── src/                    # AppFrame layout, charts, runs table, UI helpers
 │   ├── scripts/ui-smoke.mjs    # Playwright UI verification
@@ -287,7 +287,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor; admins can delete a model (hidden from the library, history kept) |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
 | Paper library | `/papers` | Upload a single PDF or a ZIP/TAR archive with automatic metadata and CAS partition detection; the platform deduplicates by file SHA-256, text fingerprint, DOI and title and offers a duplicate report; import existing files from `data/literature/`; filter by journal, year, partition, tags, reading status and favorites; keywords are extracted automatically, shown on cards/details, and clicking a card keyword fills the search box; search title, authors, venue, keywords, abstract, notes and PDF full text with fuzzy matching; 18 papers per page; favorite, edit or delete from each card |
-| Agent | `/agent` | Built-in OCRA router to the native model / Claude / Codex / ZCode / OpenCode / Orca; persisted sessions, SSE streaming and tool-call cards; platform health, paper enrichment, dataset bridges and adapter diagnosis; read-only or workspace-write permission |
+| Agent | `/agent` | Embeds Orca's own complete web client (Claude / Codex / OpenCode, terminals, worktrees, plugins); platform runtime detection, repository registration and pairing link; controlled paper-enrichment, dataset-bridge and model-diagnosis APIs |
 | Knowledge | `/knowledge` | Live paper–author–venue–tag–keyword–year–partition graph; Obsidian-style force canvas with draggable nodes, neighbour following, pan/zoom and label avoidance; node-type filters, node details, searchable/paginated entity index; re-checks every 15 seconds; export an Obsidian-compatible Markdown vault |
 | Paper detail | `/papers/:id` | Embedded PDF reader; switch reading status, favorite, edit metadata, edit/save reading notes; open the source, download the PDF, or delete |
 | Runs | `/runs` | Model-first filters by dataset/date/status; search covers name, model, dataset and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and notes are separate columns, with a multi-select column picker remembered locally; admins can multi-select and batch delete, with a 5-second confirmation countdown |
@@ -404,7 +404,7 @@ python scripts/import_history.py --apply
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 43 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; papers/tags/content; users/sessions; comparisons/links/options; audit events; agent sessions/messages/adaptation tasks.
+- 41 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; papers/tags/content; users/sessions; comparisons/links/options; audit events; agent adaptation tasks.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -569,7 +569,7 @@ Recommended next steps:
 
 ## Related documents
 
-- [Architecture (Chinese)](docs/architecture.md): components, data flows, 37-table 3NF schema, object-storage layout, known limitations.
+- [Architecture (Chinese)](docs/architecture.md): components, data flows, 41-table 3NF schema, object-storage layout, known limitations.
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

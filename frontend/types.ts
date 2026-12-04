@@ -626,3 +626,50 @@ export interface AuditLog {
   detail: string;
   created_at: string | null;
 }
+
+export interface OrcaAgent {
+  id: string;
+  name: string;
+}
+
+export interface OrcaStatus {
+  installed: boolean;
+  ready: boolean;
+  binary: string;
+  version: string;
+  workspace: string;
+  worktree_id: string;
+  agents: OrcaAgent[];
+  detail: string;
+  download?: string;
+}
+
+export interface OrcaWebClient {
+  url: string;
+  endpoint: string;
+  device_id: string;
+  address: string;
+  version: string;
+  agents: OrcaAgent[];
+  workspace: string;
+}
+
+export interface AgentTask {
+  id: number;
+  kind: string;
+  target_type: string;
+  target_id: number | null;
+  title: string;
+  status: string;
+  input: Record<string, unknown>;
+  result: Record<string, unknown>;
+  error: string;
+  created_at: string | null;
+}
+
+export interface AgentHealth {
+  score: number;
+  overview: Record<string, any>;
+  issues: { severity: string; area: string; message: string; action: string; link: string }[];
+  recommendations: string[];
+}

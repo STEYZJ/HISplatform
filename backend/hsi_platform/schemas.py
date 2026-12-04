@@ -105,6 +105,19 @@ PaperStatus = Literal["unread", "reading", "read"]
 PaperPartition = Literal["", "1区", "2区", "3区", "4区", "会议", "预印本"]
 
 
+class AgentAdaptRequest(BaseModel):
+    target_id: int | None = None
+    model_id: int | None = None
+    alias: str = Field(default="", max_length=128)
+    online: bool = True
+
+
+class AgentPaperEnrichRequest(BaseModel):
+    all_missing: bool = False
+    limit: int = Field(default=20, ge=1, le=200)
+    online: bool = True
+
+
 class PaperUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=512)
     authors: str | None = Field(default=None, max_length=1024)

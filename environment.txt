@@ -375,26 +375,30 @@ Docker 镜像:    hsi-model-runner:cu118（15.9GB，已构建；容器内 torch 
                 GCN 的 TF1 环境不在该镜像中，适配器显式 runtime=host。
 
 --------------------------------------------------------------------
-AI Agent / OCRA（2026-12-04 验证）
---------------------------------------------------------------------
+AI Agent / Orca（2026-12-04 验证）
+---------------------------------------------------------------------
 
-内置路由:       OCRA（平台后端 services/agent）
-原生模型:       通过 HISPLATFORM_AGENT_API_BASE / API_KEY / MODEL 配置 OpenAI 兼容接口
-               当前未配置原生模型 key，因此默认路由到本机 CLI
+运行方式:       平台嵌入 Orca 自带的完整 Web 客户端（iframe），
+               不自建 agent 运行时、路由或聊天 UI。
+Orca:          1.4.269  /home/lzj/.local/bin/orca（桌面运行时已运行）
+Orca Web:      由 `orca pair --json` 返回 webClientUrl；
+               本机验证地址为 http://127.0.0.1:6768/web-index.html#pairing=...
+               平台通过 GET /api/agent/orca/web 生成/返回该地址。
 
-本机可用 agent CLI:
-  Claude Code   2.1.302  /home/lzj/.local/bin/claude
-  Codex CLI     0.160.1  /usr/local/bin/codex
-  ZCode         4.1.2    /home/lzj/.zcode/server/bin/zcode
-  OpenCode      v2.2.5   /home/lzj/.npm-global/bin/opencode
-  Orca          1.4.269  /home/lzj/.local/bin/orca（桌面运行时已运行）
+本机 Orca 可用 agent（`orca agent installed --json`）:
+  claude, claude-agent-teams, codex, opencode, opencode2
 
-Orca 集成:
-  - 已用 `orca repo add --path .` 注册当前仓库，工作区 selector 为 path:<repo>
-  - 平台通过 `orca agent launch --agent <id> --prompt ... --surface chat --json`
-    启动会话，再轮询 `orca agent read <session-id> --json` 读取回复
-  - 可用 agent: claude, claude-agent-teams, codex, opencode, opencode2
+Orca 工作区:
+  - 已用 `orca repo add --path .` 注册当前仓库
+  - `orca worktree current --json` 返回 feat/platform-core
+
+平台保留的业务 API（供 Orca 内 agent 或页面调用）:
+  - POST /api/agent/adapt/literature
+  - POST /api/agent/adapt/paper/{paper_id}
+  - POST /api/agent/adapt/dataset
+  - POST /api/agent/adapt/model
+  - GET  /api/agent/health
 
 说明:
-  - 以上 CLI 版本由程序自动探测；路径可用 HISPLATFORM_AGENT_*_BIN 覆盖。
-  - 不记录任何 API key、token 或账号凭据。
+  - Orca 的会话、工具、终端、权限、插件和移动端配对均由 Orca 自己管理。
+  - 不记录任何 API key、token 或账号凭据；配对 URL 运行时不落盘。

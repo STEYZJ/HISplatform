@@ -146,6 +146,14 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 
 当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。12 个代表性外部模型已完成真实 1 epoch smoke；其余模型已通过 doctor 和命令构造验证，但仍需逐模型真实训练。
 
+### 3.8 AI 智能体（Orca Web 客户端）
+
+- 平台不实现自己的 agent 运行时、路由或聊天 UI。Orca 是完整的 agent 开发环境，平台通过 `orca pair --json` 取得 Orca 自带的 `webClientUrl`，在「智能体」页用 iframe 嵌入。
+- `services/agent/providers.py` 只做三件事：探测 Orca 二进制与运行时（`status` / `worktree current` / `agent installed`）、把当前仓库注册为 Orca 工作区（`repo add`）、生成带配对数据的 Orca Web URL（`pair --address`）。
+- 会话、模型/CLI 路由（Claude、Codex、OpenCode 等）、工具调用、终端、worktree、权限、插件、自动化和移动端配对全部由 Orca 提供，平台不复制这些能力。
+- 平台仍提供受控的业务 API：`/api/agent/adapt/literature`、`/api/agent/adapt/paper/{id}`、`/api/agent/adapt/dataset`、`/api/agent/adapt/model`，以及 `GET /api/agent/health`。Orca 内的 agent 可以通过这些 API 补全文献、生成数据集桥接、诊断适配器。
+- 安全边界：`GET /api/agent/orca/web` 仅对非 viewer 用户开放；配对 URL 等价于 Orca 的完整控制权，不能写入日志或仓库。Orca 自身仍按它的权限模型控制终端和文件。
+
 ## 4. 数据流
 
 ### 4.1 数据集入库
@@ -301,7 +309,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（40 张）
+### 5.2 表清单（41 张）
 
 #### 文件与数据集
 
@@ -382,6 +390,12 @@ SQLite + 对象存储
 | `comparison_groups` | 对比与实验组的关联及顺序 | `id` PK；`comparison_id` FK；`group_id` FK；`position`；UNIQUE(`comparison_id`,`group_id`) |
 | `comparison_options` | 对比选项（开放键值） | `id` PK；`comparison_id` FK；`key`、`value_text`、`value_type`；UNIQUE(`comparison_id`,`key`) |
 | `audit_events` | 用户操作审计日志 | `id` PK；`kind`；`actor_id` FK users SET NULL、`actor_username`/`actor_role` 快照；`method`、`path`、`status_code`、`ip_address`、`user_agent`、`duration_ms`；`entity_type`、`entity_id`、`message`、`detail`、`created_at`；索引 created_at/actor/method。 |
+
+#### Agent 适配任务
+
+| 表 | 作用 | 关键字段与约束 |
+| --- | --- | --- |
+| `agent_tasks` | 平台执行的文献/数据集/模型适配任务 | `id` PK；`kind`、`target_type`、`target_id`、`title`、`status`、`input_json`、`plan_json`、`result_json`、`error`、`created_by` FK、时间戳 |
 
 ### 5.3 关系摘要
 

@@ -1,4 +1,8 @@
 import type {
+  AgentHealth,
+  AgentTask,
+  OrcaStatus,
+  OrcaWebClient,
   AuditLog,
   AuthUser,
   ComparisonPayload,
@@ -131,6 +135,10 @@ export const api = {
     request<PaperList>(`/papers${qs(params)}`),
   knowledgeGraph: () => request<KnowledgeGraph>("/knowledge/graph"),
   paper: (id: number) => request<Paper>(`/papers/${id}`),
+  enrichPaper: (id: number, online = true) =>
+    request<{ result: Record<string, any>; paper: Paper }>(`/papers/${id}/enrich?online=${online}`, {
+      method: "POST",
+    }),
   paperDuplicates: () => request<PaperDuplicateReport>("/papers/duplicates"),
   updatePaper: (id: number, payload: Record<string, unknown>) =>
     request<Paper>(`/papers/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
@@ -181,6 +189,41 @@ export const api = {
   comparison: (id: number) => request<ComparisonPayload>(`/comparisons/${id}`),
   deleteComparison: (id: number) => request(`/comparisons/${id}`, { method: "DELETE" }),
   comparisonExportUrl: (id: number, format: string) => `${BASE}/comparisons/${id}/export?format=${format}`,
+
+  agentTasks: () => request<{ items: AgentTask[] }>("/agent/tasks"),
+  agentHealth: () => request<AgentHealth>("/agent/health"),
+  orcaStatus: () => request<OrcaStatus>("/agent/orca/status"),
+  orcaWeb: (address?: string) =>
+    request<OrcaWebClient>(`/agent/orca/web${address ? `?address=${encodeURIComponent(address)}` : ""}`),
+  orcaSetup: () =>
+    request<{ ok: boolean; orca: OrcaStatus; already_registered?: boolean }>("/agent/orca/setup", {
+      method: "POST",
+    }),
+  orcaStart: () =>
+    request<{ ok: boolean; orca: OrcaStatus }>("/agent/orca/start", { method: "POST" }),
+  adaptLiterature: (payload: { all_missing: boolean; limit: number; online: boolean }) =>
+    request<Record<string, any>>("/agent/adapt/literature", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  adaptPaper: (paperId: number, online = true) =>
+    request<Record<string, any>>(`/agent/adapt/paper/${paperId}?online=${online}`, { method: "POST" }),
+  adaptDataset: (payload: {
+    target_id: number;
+    model_id?: number | null;
+    alias?: string;
+    online?: boolean;
+  }) =>
+    request<Record<string, any>>("/agent/adapt/dataset", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  adaptModel: (payload: { target_id: number }) =>
+    request<Record<string, any>>("/agent/adapt/model", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
 };
 
 export type RunEventHandler = {
@@ -321,13 +364,15 @@ export function uploadPaper(
     status?: string;
     notes?: string;
     abstract?: string;
+    auto_enrich?: boolean;
   },
   onProgress?: (percent: number) => void,
 ): Promise<Paper> {
   const form = new FormData();
   form.append("file", payload.file, payload.file.name);
   Object.entries(payload).forEach(([key, value]) => {
-    if (key !== "file" && value) form.append(key, String(value));
+    if (key === "file" || value === undefined || value === null || value === "") return;
+    form.append(key, String(value));
   });
   return postFormWithProgress<Paper>("/papers/upload", form, onProgress);
 }

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { RiFilePdf2Line, RiFileZipLine, RiUploadCloud2Line } from "@remixicon/react";
 import { inspectPaper, uploadPaper, uploadPaperArchive, toast } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
@@ -31,6 +32,7 @@ export function PaperUploadDialog({
   const [loading, setLoading] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [autoFilled, setAutoFilled] = useState(false);
+  const [autoEnrich, setAutoEnrich] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isArchive = Boolean(file && ARCHIVE_PATTERN.test(file.name));
@@ -103,7 +105,7 @@ export function PaperUploadDialog({
         toast(parts.join("，"));
         if (result.errors.length) toast(`有 ${result.errors.length} 个文件导入失败`);
       } else {
-        await uploadPaper({ file, title, authors, venue, year, tags, status }, setProgress);
+        await uploadPaper({ file, title, authors, venue, year, tags, status, auto_enrich: autoEnrich }, setProgress);
         toast("论文已加入论文库");
       }
       onDone();
@@ -184,6 +186,16 @@ export function PaperUploadDialog({
               <Input label="年份" placeholder="例如 2024" inputMode="numeric" value={year} onChange={setYear} />
             </div>
           </>
+        )}
+
+        {!isArchive && (
+          <Checkbox
+            size="sm"
+            isSelected={autoEnrich}
+            onChange={setAutoEnrich}
+          >
+            联网补全 DOI、摘要、期刊和分区（Crossref / arXiv，只用空白字段）
+          </Checkbox>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">

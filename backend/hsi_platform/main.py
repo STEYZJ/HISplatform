@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, audit, comparisons, datasets, files, groups, knowledge, model_assets, models, papers, runs, search, split_presets, system
+from .api import agent, auth, audit, comparisons, datasets, files, groups, knowledge, model_assets, models, papers, runs, search, split_presets, system
 from .config import get_settings
 from .db import get_session_factory, init_db
 from .services.audit import record_request, request_meta, should_audit
@@ -121,6 +121,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
 
     app.include_router(auth.router)
     for router in (
+        agent.router,
         system.router,
         datasets.router,
         models.router,

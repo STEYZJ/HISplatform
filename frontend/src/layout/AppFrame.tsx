@@ -12,6 +12,7 @@ import {
   RiMenuLine,
   RiNodeTree,
   RiPlayListLine,
+  RiRobot2Line,
 } from "@remixicon/react";
 import { DashboardSidebar, type DashboardNavItem } from "@/components/application/dashboard/dashboard-sidebar";
 import { Avatar } from "@/components/base/avatar/avatar";
@@ -27,6 +28,7 @@ const NAV: DashboardNavItem[] = [
   { key: "assets", label: "模型资产", icon: RiContrastLine, href: "/model-assets" },
   { key: "papers", label: "论文库", icon: RiBookOpenLine, href: "/papers" },
   { key: "knowledge", label: "知识库", icon: RiNodeTree, href: "/knowledge" },
+  { key: "agent", label: "智能体", icon: RiRobot2Line, href: "/agent" },
   { key: "compare", label: "对比中心", icon: RiPlayListLine, href: "/compare" },
 ];
 
@@ -40,6 +42,7 @@ function selectedKey(path: string): string {
   if (path.startsWith("/compare")) return "compare";
   if (path.startsWith("/papers")) return "papers";
   if (path.startsWith("/knowledge")) return "knowledge";
+  if (path.startsWith("/agent")) return "agent";
   if (path.startsWith("/settings")) return "settings";
   return "";
 }

@@ -51,10 +51,20 @@ def test_import_model_package(isolated_platform):
         assert any(item["slug"] == "imported-demo" for item in models)
 
 
-def test_import_package_requires_manifest(isolated_platform):
+def test_import_package_synthesizes_manifest(isolated_platform):
+    """A package without adapter.yaml gets an OCRA draft instead of a 422."""
+    source = """
+import argparse
+parser = argparse.ArgumentParser()
+parser.add_argument("--dataset", default="PaviaU")
+parser.add_argument("--epochs", type=int, default=100)
+parser.add_argument("--output-root", default="outputs")
+print("OA: 91.2")
+"""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("train.py", "print('no manifest')\n")
+        archive.writestr("train.py", source)
+        archive.writestr("README.md", "Train on PaviaU. Reports OA, AA and Kappa.")
     from hsi_platform.main import create_app
 
     app = create_app(start_scheduler=False)
@@ -63,5 +73,14 @@ def test_import_package_requires_manifest(isolated_platform):
             "/api/models/import-package",
             files={"file": ("demo.zip", buffer.getvalue(), "application/zip")},
         )
-        assert response.status_code == 422
-        assert "adapter.yaml" in response.json()["detail"]
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["slug"] == "demo"
+        assert payload["adaptation"]["confidence"] > 0
+        assert payload["adaptation"]["needs_review"] is True
+        adapter_path = isolated_platform / "adapters" / "imported_demo.yaml"
+        assert adapter_path.is_file()
+        adapter = yaml.safe_load(adapter_path.read_text(encoding="utf-8"))
+        assert adapter["entry"] == "train.py"
+        assert adapter["dataset_flag"] == "--dataset"
+        assert adapter["meta"]["adapted_by"] == "ocra"

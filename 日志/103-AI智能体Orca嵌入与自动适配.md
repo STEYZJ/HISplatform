@@ -1,0 +1,73 @@
+# 103 · AI 智能体：Orca 整包嵌入与自动适配
+
+## 上一步是什么
+
+上一阶段完成了论文库与知识图谱：论文上传/去重/检索、知识图谱可视化、关键词与实体索引、Obsidian 导出。`100-论文库关键词搜索与筛选` 之后，平台已经具备数据集、模型、实验、论文库和知识库，但缺少一个能跨模块操作这些对象的智能入口，也没有把“新上传的数据集/模型/文献适配进平台”的流程自动化。
+
+## 这一步做了什么
+
+### 1. 先走过一次弯路（已删除）
+
+最初实现了一套自建的 agent 模块：`providers.py` 手写 Claude/Codex/ZCode/OpenCode 命令与 JSONL 解析，`runtime.py` 手写 OpenAI function calling 循环，`tools.py` 手写 16 个工具 schema，`manager.py` 手写后台线程与 SSE，前端又手写会话列表、消息气泡、工具卡片和输入框。
+
+用户指出“用别人成熟的模块，不要自己写了”，并给出 <https://orca.dev/download>。随后确认 Orca 本身就是完整的 agent 开发环境，且自带 Web 客户端，因此上述自建运行时、路由器、工具循环和聊天 UI 全部删除，改为直接嵌入 Orca。
+
+### 2. 当前方案：整包嵌入 Orca 的 Web 客户端
+
+- `orca pair --json` 会返回 `webClientUrl`，例如：
+  `http://127.0.0.1:6768/web-index.html#pairing=orca%3A%2F%2Fpair%3Fcode=...`
+- 平台后端 `services/agent/providers.py` 只做三件事：
+  1. 探测 Orca 二进制、运行时和工作区（`status` / `worktree current` / `agent installed`）；
+  2. 把当前仓库注册为 Orca 工作区（`repo add`）；
+  3. 生成带配对数据的 Orca Web URL（`pair --address`）。
+- 前端「智能体」页用 iframe 加载该 URL，并显示 Orca 版本、工作区、可用 agent 和“新窗口打开/刷新/接入/启动”操作。
+- 会话、模型/CLI 路由、工具调用、终端、worktree、权限、插件、自动化、移动端配对全部由 Orca 提供，平台不复制。
+- Orca 可用 agent 以 `orca agent installed` 为准；本机为 `claude, claude-agent-teams, codex, opencode, opencode2`。
+
+### 3. 平台只保留业务适配 API
+
+Orca 内的 agent 可以调用平台受控接口完成高光谱实验平台特有的工作：
+
+- `POST /api/agent/adapt/literature`：批量补全缺失文献元数据。
+- `POST /api/agent/adapt/paper/{paper_id}`：PDF + Crossref/arXiv 补全单篇文献，只填空字段。
+- `POST /api/agent/adapt/dataset`：分析数据集对全部外部模型适配器的兼容性，或生成 `data/gt` 键的 MAT/NPY 桥接。
+- `POST /api/agent/adapt/model`：诊断模型适配器的指标、产物、曲线、doctor 缺口。
+- `GET /api/agent/health`：平台体检。
+- `GET /api/agent/tasks`：适配任务历史（`agent_tasks` 表）。
+
+模型包导入仍保留自动适配：没有 `adapter.yaml` 时，平台扫描入口、argparse 参数、README 和输出格式，生成带置信度、警告和 `needs_review=true` 的草稿适配器。
+
+### 4. 安全与权限
+
+- `GET /api/agent/orca/web` 对 viewer 返回 403；只有 admin/researcher 能拿到配对 URL。
+- 配对 URL 等价于 Orca 的完整控制权，平台不写日志、不落库；只通过当前请求返回给浏览器。
+- Orca 自身继续按它的权限模型控制终端、文件和 agent。
+- 仓库不包含 Orca AppImage（268 MB）或任何配对 token。
+
+### 5. 清理与验证
+
+- 删除：`services/agent/manager.py`、`runtime.py`、`tools.py`、`prompts.py`，以及前端的自定义 agent 会话/消息/输入组件。
+- 删除：`agent_sessions`、`agent_messages` 两张表；只保留 `agent_tasks`。
+- 测试：`tests/test_agent.py` 用假 `orca` 脚本覆盖状态、`pair`、`setup`、`start`，并保留数据集桥接测试；全量 37 个 pytest 通过。
+- 前端 `npm run build` 通过。
+- 真实 Orca 验证：平台 iframe 成功加载 Orca Web，能看到 `HISplatform` 工作区和 `feat/platform-core`，Orca 的 Claude/Codex/OpenCode agent 列表正常显示。
+- 已知 Orca Web 自身的控制台错误：WSL capability 读取失败、`linear.onLinkedIssueUpdated` 未知方法；属于 Orca Web 客户端内部问题，不影响主界面。
+
+## 为什么这么干
+
+- 用户明确要求使用成熟模块，不重复造 agent 轮子。Orca 已经把 agent 会话、路由、终端、工具、权限、插件和 Web UI 做完整，平台嵌入即可获得完整功能。
+- 平台真正独特的部分是 HSI 业务：数据集、分裂、训练、模型适配、论文库、知识图谱和自动适配。这些保留为受控 API，供 Orca 内的 agent 调用。
+- 删除自建引擎后，代码量和维护面显著下降，也不会与 Orca 后续功能重复或冲突。
+
+## 效果怎么样
+
+- 侧栏「智能体」打开即可使用完整 Orca：新建 bot、选择项目/worktree、启动 Claude/Codex/OpenCode、终端、任务、自动化、移动端配对。
+- 平台仍能通过适配 API 让 Orca agent 完成文献补全、数据集桥接、模型诊断。
+- 37 个 pytest、前端构建、真实 Orca iframe 加载均通过。
+
+## 下一步
+
+1. 如需在远程浏览器访问，需要把 Orca 运行时和平台一起做反向代理/端口映射（当前验证是本机 127.0.0.1）。
+2. 可考虑在平台里增加“Orca 未安装/未启动”的一键安装脚本入口，但不要把 268 MB AppImage 提交到仓库。
+3. 继续验证外部模型在桥接数据上的真实 smoke run。
+4. 为 viewer 之外的细粒度权限（例如 researcher 是否允许 Orca 终端）补配置项。

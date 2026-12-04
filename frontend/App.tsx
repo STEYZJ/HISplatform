@@ -19,6 +19,7 @@ import SettingsPage from "@/pages/Settings";
 import UsersPage from "@/pages/Users";
 import AuditLogsPage from "@/pages/AuditLogs";
 import AccountPage from "@/pages/Account";
+import AgentPage from "@/pages/Agent";
 
 function NewRunGuard() {
   const { canEdit } = useAuth();
@@ -34,6 +35,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<DashboardPage />} />
+      <Route path="/agent" element={<AgentPage />} />
       <Route path="/datasets" element={<DatasetsPage />} />
       <Route path="/datasets/:id" element={<DatasetDetailPage />} />
       <Route path="/models" element={<ModelsPage />} />

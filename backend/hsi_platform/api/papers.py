@@ -138,6 +138,7 @@ def upload_paper(
     notes: str = Form(""),
     status: str = Form("unread"),
     tags: str = Form(""),
+    auto_enrich: bool = Form(False),
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
@@ -171,7 +172,38 @@ def upload_paper(
     except Exception as exc:  # noqa: BLE001 - surface storage errors to the uploader
         session.rollback()
         raise HTTPException(400, f"上传失败：{exc}") from exc
-    return paper_summary(session, paper)
+    payload = paper_summary(session, paper)
+    if auto_enrich:
+        from ..services.agent.literature import enrich_paper
+
+        try:
+            payload["adaptation"] = enrich_paper(session, paper, online=True)
+            session.commit()
+            payload = paper_summary(session, paper)
+        except Exception as exc:  # noqa: BLE001 - enrichment must not lose the upload
+            session.rollback()
+            payload["adaptation"] = {"error": str(exc)}
+    return payload
+
+
+@router.post("/papers/{paper_id}/enrich")
+def enrich_paper_metadata(
+    paper_id: int,
+    online: bool = True,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    """Fill blank literature metadata from the PDF and public catalogues."""
+    paper = _get_paper(session, paper_id)
+    from ..services.agent.literature import enrich_paper
+
+    try:
+        result = enrich_paper(session, paper, online=online)
+        session.commit()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise HTTPException(400, f"补全失败：{exc}") from exc
+    return {"result": result, "paper": paper_summary(session, paper)}
 
 
 @router.post("/papers/inspect")

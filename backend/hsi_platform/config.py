@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     default_device: str = "auto"
     model_runtime: str = "host"  # host | docker
     runner_mode: str = "tmux"  # tmux | process
+
+    # The sidebar agent is Orca's own web client. The platform only detects the
+    # local runtime and embeds it; Orca owns providers, tools, sessions and UI.
+    agent_orca_bin: str = "orca"
+    agent_workspace: str = ""
+    agent_online_enrich: bool = True
+    agent_http_timeout: int = 6
+
     tmux_session_prefix: str = "hsi-run"
     auth_disabled: bool = False  # tests only
     auth_cookie_name: str = "hsi_session"

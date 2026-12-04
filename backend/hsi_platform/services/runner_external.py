@@ -68,10 +68,15 @@ def run_external_training(
     dataset = version.dataset
     if dataset is None:
         raise ValueError("Dataset relation is missing")
-    if not spec.accepts_dataset(dataset.slug):
+    from .agent.agent_datasets import bridge_for_run
+
+    bridge = bridge_for_run(session, dataset, spec)
+    if not spec.accepts_dataset(dataset.slug) and bridge is None:
         raise ValueError(
-            f"{spec.name} does not support dataset {dataset.slug}; supported: {spec.supported_datasets}"
+            f"{spec.name} does not support dataset {dataset.slug}; supported: {spec.supported_datasets}. "
+            "Run the OCRA dataset adaptation to generate a bridge first."
         )
+    dataset_arg = (bridge or {}).get("alias") or dataset.slug
 
     external_root = materialize_external_root(session, version, store)
     output_dir = work_dir / spec.output_subdir
@@ -79,7 +84,7 @@ def run_external_training(
     host_command = build_command(
         spec,
         params=run.params or {},
-        dataset_slug=dataset.slug,
+        dataset_slug=dataset_arg,
         seed=run.seed,
         device=run.device,
         output_dir=output_dir,
@@ -147,6 +152,8 @@ def run_external_training(
             "adapter": spec.slug,
             "source": str(spec.resolved_source_path),
             "dataset": dataset.slug,
+            "dataset_arg": dataset_arg,
+            "bridge": bridge,
         },
     )
     print("external command:", " ".join(command), flush=True)

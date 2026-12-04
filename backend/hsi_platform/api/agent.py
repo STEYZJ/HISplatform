@@ -1,0 +1,343 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import AgentTask, ModelRegistry, Paper
+from ..schemas import AgentAdaptRequest, AgentPaperEnrichRequest
+from ..services.agent.agent_datasets import dataset_compatibility, prepare_bridge_for_adapter
+from ..services.agent.agent_models import adapter_analysis
+from ..services.agent.health import platform_health, platform_overview
+from ..services.agent.literature import enrich_missing_papers, enrich_paper
+from ..services.agent.providers import (
+    orca_binary,
+    orca_state,
+    orca_web_client,
+    workspace_path,
+)
+from ..services.adapters import load_adapter, load_adapter_files
+from ..services.auth import require_user
+from .serializers import model_summary, paper_summary
+
+router = APIRouter(prefix="/api", tags=["agent"])
+
+
+def _agent_user(user=Depends(require_user)):
+    """The embedded Orca client can run terminals, so viewers never get it."""
+    if getattr(user, "role", "") == "viewer":
+        raise HTTPException(403, "只读用户不能使用 Orca 智能体")
+    return user
+
+
+def _task_payload(task: AgentTask) -> dict:
+    def parse(value: str) -> object:
+        try:
+            return json.loads(value or "{}")
+        except json.JSONDecodeError:
+            return value
+
+    return {
+        "id": task.id,
+        "kind": task.kind,
+        "target_type": task.target_type,
+        "target_id": task.target_id,
+        "title": task.title,
+        "status": task.status,
+        "input": parse(task.input_json),
+        "result": parse(task.result_json),
+        "error": task.error,
+        "created_at": task.created_at.isoformat() if task.created_at else None,
+    }
+
+
+@router.get("/agent/orca/status")
+def agent_orca_status(user=Depends(_agent_user)):
+    state = orca_state()
+    return {
+        **state,
+        "workspace": state.get("workspace") or workspace_path(),
+        "download": "https://orca.dev/download",
+    }
+
+
+@router.get("/agent/orca/web")
+def agent_orca_web(
+    request: Request,
+    address: str = Query(default="", max_length=255),
+    user=Depends(_agent_user),
+):
+    host = address or (request.url.hostname or "127.0.0.1")
+    if host in {"0.0.0.0", "::"}:
+        host = "127.0.0.1"
+    try:
+        return orca_web_client(host)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/agent/orca/setup")
+def agent_orca_setup(user=Depends(_agent_user)):
+    binary = orca_binary()
+    if not binary:
+        raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
+    state = orca_state()
+    if state.get("ready"):
+        return {"ok": True, "orca": state, "already_registered": True}
+    workspace = workspace_path()
+    try:
+        result = subprocess.run(
+            [binary, "repo", "add", "--path", workspace, "--kind", "git", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except Exception as exc:
+        raise HTTPException(400, f"Orca 接入失败: {exc}") from exc
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        payload = {
+            "stdout": (result.stdout or "")[-2000:],
+            "stderr": (result.stderr or "")[-2000:],
+        }
+    state = orca_state(force=True)
+    if result.returncode != 0 or not payload.get("ok"):
+        raise HTTPException(400, f"Orca 接入失败: {payload}")
+    return {"ok": True, "orca": state, "result": payload}
+
+
+@router.post("/agent/orca/start")
+def agent_orca_start(user=Depends(_agent_user)):
+    binary = orca_binary()
+    if not binary:
+        raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
+    try:
+        result = subprocess.run(
+            [binary, "open", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except Exception as exc:
+        raise HTTPException(400, f"Orca 启动失败: {exc}") from exc
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        payload = {"stdout": (result.stdout or "")[-2000:], "stderr": (result.stderr or "")[-2000:]}
+    state = orca_state(force=True)
+    return {"ok": state.get("ready", False), "orca": state, "result": payload}
+
+
+@router.get("/agent/overview")
+def agent_overview(session: Session = Depends(get_db)):
+    return platform_overview(session)
+
+
+@router.get("/agent/health")
+def agent_health(session: Session = Depends(get_db)):
+    return platform_health(session)
+
+
+@router.get("/agent/tasks")
+def list_agent_tasks(
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    statement = select(AgentTask).order_by(AgentTask.id.desc()).limit(limit)
+    user_id = getattr(user, "id", None)
+    if user_id is not None:
+        statement = statement.where(AgentTask.created_by.in_([user_id, None]))
+    return {"items": [_task_payload(item) for item in session.scalars(statement).all()]}
+
+
+def _record_task(
+    session: Session,
+    user,
+    *,
+    kind: str,
+    title: str,
+    target_type: str = "",
+    target_id: int | None = None,
+    input_payload: dict | None = None,
+    result: dict | None = None,
+    error: str = "",
+) -> AgentTask:
+    task = AgentTask(
+        kind=kind,
+        title=title[:256],
+        target_type=target_type,
+        target_id=target_id,
+        status="failed" if error else "succeeded",
+        input_json=json.dumps(input_payload or {}, ensure_ascii=False, default=str),
+        result_json=json.dumps(result or {}, ensure_ascii=False, default=str),
+        error=error[:2000],
+        created_by=getattr(user, "id", None),
+    )
+    session.add(task)
+    session.commit()
+    return task
+
+
+@router.post("/agent/adapt/literature")
+def adapt_literature(
+    payload: AgentPaperEnrichRequest,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    if not payload.all_missing:
+        raise HTTPException(400, "请提供 paper_id 或 all_missing=true")
+    result = enrich_missing_papers(
+        session,
+        limit=payload.limit,
+        online=payload.online,
+    )
+    task = _record_task(
+        session,
+        user,
+        kind="literature",
+        title=f"批量补全文献元数据（{result['changed']}/{result['checked']}）",
+        target_type="paper",
+        input_payload=payload.model_dump(),
+        result=result,
+    )
+    return {"task": _task_payload(task), **result}
+
+
+@router.post("/agent/adapt/paper/{paper_id}")
+def adapt_one_paper(
+    paper_id: int,
+    online: bool = Query(default=True),
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    paper = session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(404, "论文不存在")
+    try:
+        result = enrich_paper(session, paper, online=online)
+        session.commit()
+        task = _record_task(
+            session,
+            user,
+            kind="literature",
+            title=f"补全文献: {paper.title[:80]}",
+            target_type="paper",
+            target_id=paper.id,
+            input_payload={"online": online},
+            result=result,
+        )
+        return {
+            "task": _task_payload(task),
+            "result": result,
+            "paper": paper_summary(session, paper),
+        }
+    except Exception as exc:
+        session.rollback()
+        _record_task(
+            session,
+            user,
+            kind="literature",
+            title=f"补全文献失败: {paper.title[:80]}",
+            target_type="paper",
+            target_id=paper.id,
+            error=str(exc),
+        )
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/agent/adapt/dataset")
+def adapt_dataset(
+    payload: AgentAdaptRequest,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    if payload.target_id is None:
+        raise HTTPException(400, "缺少 dataset_id")
+    try:
+        if payload.model_id is not None:
+            result = prepare_bridge_for_adapter(
+                session,
+                payload.target_id,
+                model_id=payload.model_id,
+                alias=payload.alias,
+            )
+            title = f"生成数据集桥接: dataset#{payload.target_id} → model#{payload.model_id}"
+        else:
+            from ..models import Dataset
+
+            dataset = session.get(Dataset, payload.target_id)
+            if dataset is None:
+                raise ValueError("数据集不存在")
+            result = dataset_compatibility(session, dataset)
+            title = f"数据集兼容性分析: {dataset.name}"
+        task = _record_task(
+            session,
+            user,
+            kind="dataset",
+            title=title,
+            target_type="dataset",
+            target_id=payload.target_id,
+            input_payload=payload.model_dump(),
+            result=result,
+        )
+        return {"task": _task_payload(task), "result": result}
+    except Exception as exc:
+        session.rollback()
+        _record_task(
+            session,
+            user,
+            kind="dataset",
+            title=f"数据集适配失败: dataset#{payload.target_id}",
+            target_type="dataset",
+            target_id=payload.target_id,
+            input_payload=payload.model_dump(),
+            error=str(exc),
+        )
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/agent/adapt/model")
+def adapt_model(
+    payload: AgentAdaptRequest,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    if payload.target_id is None:
+        raise HTTPException(400, "缺少 model_id")
+    model = session.get(ModelRegistry, payload.target_id)
+    if model is None or model.deleted_at is not None:
+        raise HTTPException(404, "模型不存在")
+    spec = None
+    if model.adapter_file:
+        specs = load_adapter_files(Path(model.adapter_file).parent)
+        spec = next((item for item in specs if item.slug == model.slug), None)
+    if spec is None:
+        spec = load_adapter(model.slug)
+    analysis = adapter_analysis(spec) if spec else None
+    result = {
+        "model": model_summary(session, model),
+        "adapter": analysis,
+        "recommendation": (
+            "适配器完整"
+            if analysis and not analysis["warnings"]
+            else "适配器存在缺口；先补 result/artifacts 规则，或让 Orca 根据仓库输出格式修改 adapter.yaml"
+        ),
+    }
+    task = _record_task(
+        session,
+        user,
+        kind="model",
+        title=f"模型适配诊断: {model.name}",
+        target_type="model",
+        target_id=model.id,
+        input_payload=payload.model_dump(),
+        result=result,
+    )
+    return {"task": _task_payload(task), "result": result}
