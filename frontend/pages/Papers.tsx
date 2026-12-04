@@ -211,7 +211,7 @@ export default function PapersPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex flex-col gap-1">
-              <span className="text-body-medium text-text-primary">阅读状态</span>
+              <span className="ps-1 text-body-medium text-text-primary">阅读状态</span>
               <div className="flex h-[38px] items-center">
                 <SegmentedControl
                   aria-label="阅读状态筛选"
