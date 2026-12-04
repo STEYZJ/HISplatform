@@ -1029,6 +1029,7 @@ class Paper(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(32), default="unread", index=True)
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    partition: Mapped[str] = mapped_column(String(16), default="", index=True)
     file_id: Mapped[int | None] = mapped_column(
         ForeignKey("files.id", ondelete="SET NULL"), index=True
     )
@@ -1045,6 +1046,24 @@ class Paper(Base):
     tags: Mapped[list["PaperTag"]] = relationship(
         back_populates="paper", cascade="all, delete-orphan", order_by="PaperTag.name"
     )
+    content_record: Mapped["PaperContent | None"] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class PaperContent(Base):
+    """Extracted PDF text, kept separate so list queries stay small."""
+
+    __tablename__ = "paper_contents"
+
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    content: Mapped[str] = mapped_column(Text, default="")
+    char_count: Mapped[int] = mapped_column(Integer, default=0)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    paper: Mapped["Paper"] = relationship(back_populates="content_record")
 
 
 class PaperTag(Base):

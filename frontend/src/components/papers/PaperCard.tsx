@@ -33,6 +33,7 @@ export function PaperCard({
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Tag domain="paper_status" value={paper.status} />
+          <Tag domain="paper_partition" value={paper.partition} />
           {paper.favorite && (
             <Chip variant="caption" color="yellow">
               收藏

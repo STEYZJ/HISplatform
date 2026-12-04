@@ -5,7 +5,7 @@ import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { PAPER_STATUS_OPTIONS, parseTagsInput, tagsToInput } from "@/src/components/papers/meta";
+import { PAPER_PARTITION_OPTIONS, PAPER_STATUS_OPTIONS, parseTagsInput, tagsToInput } from "@/src/components/papers/meta";
 import type { Paper, PaperStatus } from "@/types";
 
 export function PaperEditDialog({
@@ -27,6 +27,8 @@ export function PaperEditDialog({
   const [url, setUrl] = useState(paper?.url ?? "");
   const [tags, setTags] = useState(tagsToInput(paper?.tags));
   const [status, setStatus] = useState<PaperStatus>(paper?.status ?? "unread");
+  const [partition, setPartition] = useState(paper?.partition ?? "");
+  const [partitionTouched, setPartitionTouched] = useState(false);
   const [abstract, setAbstract] = useState(paper?.abstract ?? "");
   const [notes, setNotes] = useState(paper?.notes ?? "");
   const [loading, setLoading] = useState(false);
@@ -44,7 +46,7 @@ export function PaperEditDialog({
     }
     setLoading(true);
     try {
-      await api.updatePaper(paper.id, {
+      const payload: Record<string, unknown> = {
         title: title.trim(),
         authors,
         venue,
@@ -55,7 +57,9 @@ export function PaperEditDialog({
         notes,
         status,
         tags: parseTagsInput(tags),
-      });
+      };
+      if (partitionTouched) payload.partition = partition;
+      await api.updatePaper(paper.id, payload);
       toast("论文信息已保存");
       onDone();
       onClose();
@@ -87,15 +91,27 @@ export function PaperEditDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label="标签" placeholder="用逗号分隔" value={tags} onChange={setTags} />
           <Select
-            label="阅读状态"
-            selectedKey={status}
-            onSelectionChange={(key) => setStatus(String(key) as PaperStatus)}
+            label="分区"
+            selectedKey={partition || "none"}
+            onSelectionChange={(key) => {
+              setPartition(String(key) === "none" ? "" : String(key));
+              setPartitionTouched(true);
+            }}
           >
-            {PAPER_STATUS_OPTIONS.map((option) => (
+            {PAPER_PARTITION_OPTIONS.map((option) => (
               <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
             ))}
           </Select>
         </div>
+        <Select
+          label="阅读状态"
+          selectedKey={status}
+          onSelectionChange={(key) => setStatus(String(key) as PaperStatus)}
+        >
+          {PAPER_STATUS_OPTIONS.map((option) => (
+            <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
+          ))}
+        </Select>
         <Textarea label="摘要" rows={3} value={abstract} onChange={setAbstract} />
         <Textarea label="备注" rows={3} value={notes} onChange={setNotes} />
       </ModalBody>

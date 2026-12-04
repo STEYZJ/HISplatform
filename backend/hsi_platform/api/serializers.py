@@ -71,6 +71,7 @@ def paper_summary(session: Session, paper: Paper) -> dict:
         "notes": paper.notes,
         "status": paper.status,
         "favorite": paper.favorite,
+        "partition": paper.partition,
         "tags": [tag.name for tag in paper.tags],
         "file_id": paper.file_id,
         "file_url": file_url(paper.file_id),

@@ -300,11 +300,16 @@ License:        GNU AGPLv3
    - 使用：在 AI 编码工具对话中输入 /impeccable 或 /impeccable init。
 
 15) 论文库（Paper Library）
-   - 新增 papers / paper_tags 两张表（ORM 共 39 张表）；PDF 存对象存储，
-     键为 papers/{uuid}.pdf，元数据由 files 表索引；SQLite 不存二进制。
+   - 新增 papers / paper_tags / paper_contents 三张表（ORM 共 40 张表）；PDF 存
+     对象存储，键为 papers/{uuid}.pdf，元数据由 files 表索引；SQLite 不存二进制。
    - 侧栏「论文库」路径 /papers，详情页 /papers/:id；支持上传单个 PDF 或
      ZIP/TAR 压缩包、编辑标题/作者/期刊/年份/DOI/链接/摘要、标签、阅读状态
-     （unread/reading/read）、收藏、阅读笔记、关键词搜索、标签与状态筛选、删除。
+     （unread/reading/read）、收藏、阅读笔记、删除。
+   - 筛选：期刊、年份、中科院分区（1区/2区/3区/4区/会议/预印本/未分区）、
+     标签、阅读状态、收藏；卡片和详情页显示分区。
+   - 搜索：标题/作者/期刊/DOI/摘要/笔记 + PDF 正文（pdftotext 抽取，最多
+     30 万字符/篇）；多 token 同时满足；无精确结果时对标题/作者/期刊/摘要/
+     正文做 difflib 模糊匹配。
    - POST /api/papers/inspect 识别单个 PDF 的标题/作者/期刊/年份/DOI，供上传
      弹窗自动填写；POST /api/papers/upload-archive 解压 ZIP/TAR（含 .tar.gz、
      .tar.bz2、.tar.xz），对包内每个 PDF 自动识别元数据后入库，支持统一标签和
@@ -318,7 +323,9 @@ License:        GNU AGPLv3
      data/literature/（加上原有 18 篇共 96 个文件），入库 95 篇并手工修正
      7 条元数据、删除 1 篇重复记录；当前库内 94 篇，94 个文件全部有
      FileRecord 和对象存储副本。元数据覆盖：期刊 82、年份 83、DOI 66、作者 41。
-   - tests/test_papers.py 9 项通过；全量 pytest 24 项通过；前端 tsc + vite
+   - 94 篇已全部抽取正文（paper_contents 共约 725 万字符，平均 7.7 万字符/篇）；
+     分区分布：1区 57、2区 10、3区 1、会议 11、预印本 3、未分区 12。
+   - tests/test_papers.py 11 项通过；全量 pytest 26 项通过；前端 tsc + vite
      build 通过。
 
 --------------------------------------------------------------------

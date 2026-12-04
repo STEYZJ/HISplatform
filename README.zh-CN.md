@@ -43,7 +43,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
-- **论文库**：侧栏「论文库」集中管理阅读文献；上传单个 PDF 或包含多篇 PDF 的 ZIP/TAR 压缩包，自动识别标题、作者、期刊/会议、年份和 DOI；维护标签、摘要和阅读笔记；按待读/在读/已读和收藏筛选，支持关键词搜索；可一键导入 `data/literature/` 中已有 PDF；详情页直接阅读 PDF。
+- **论文库**：侧栏「论文库」集中管理阅读文献；上传单个 PDF 或包含多篇 PDF 的 ZIP/TAR 压缩包，自动识别标题、作者、期刊/会议、年份、DOI 和中科院分区；可按期刊、年份、分区、标签、阅读状态和收藏筛选；搜索覆盖标题、作者、期刊、摘要、笔记和 PDF 正文，并支持标题/作者/期刊的模糊匹配；详情页直接阅读 PDF。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；页面按基模型分组，展开后先看到来自模型文件夹的代码变体，再看到按数据集/种子/参数区分的实验记录，新训练不会覆盖旧记录。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
@@ -66,7 +66,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 24 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库（含压缩包与元数据识别）。
+- **自动化测试**：已有 26 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库（压缩包、分区筛选、内容搜索与模糊搜索）。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -94,7 +94,7 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（39 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（40 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
@@ -323,7 +323,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor）；管理员可删除模型（从库移除，历史保留） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
 | 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、日期和关键词筛选；展开查看代码变体和模型资产（数据集/种子/参数），重命名、下载 checkpoint、回到实验；管理员可删除模型资产 |
-| 论文库 | `/papers` | 上传单个 PDF 或 ZIP/TAR 压缩包并自动识别元数据；一键导入 `data/literature/` 已有文献；维护标题、作者、期刊、年份、DOI、标签、摘要；按待读/在读/已读、收藏和标签筛选，支持关键词搜索；卡片可收藏、编辑和删除 |
+| 论文库 | `/papers` | 上传单个 PDF 或 ZIP/TAR 压缩包并自动识别元数据与中科院分区；一键导入 `data/literature/` 已有文献；按期刊、年份、分区、标签、阅读状态和收藏筛选；搜索标题、作者、期刊、摘要、笔记和 PDF 正文，支持模糊匹配；卡片可收藏、编辑和删除 |
 | 论文详情 | `/papers/:id` | 内嵌 PDF 阅读；切换阅读状态、收藏、编辑元数据、编辑并保存阅读笔记；打开原文/下载 PDF/删除 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、状态筛选；搜索覆盖名称、模型、数据集和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；模型/数据集、备注分列显示，并支持多选显示列（本地记忆）；管理员可多选批量删除，确认弹窗 5 秒倒计时后按钮才可用 |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
@@ -504,7 +504,7 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 39 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签、用户/会话、对比/关联/选项、审计日志。
+- 40 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签/正文、用户/会话、对比/关联/选项、审计日志。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -608,13 +608,13 @@ doctor:
 
 ## 测试与验证
 
-已有 24 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库（含压缩包与元数据识别）。已有验证包括：
+已有 26 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库（压缩包、分区筛选、内容搜索与模糊搜索）。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
 - Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 39 张业务表，`init_db()` 会自动创建缺失的表。
+- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 40 张业务表，`init_db()` 会自动创建缺失的表。
 
 常用检查命令：
 
@@ -671,7 +671,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、39 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、40 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

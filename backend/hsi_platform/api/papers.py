@@ -25,8 +25,11 @@ from ..services.papers import (
     inspect_pdf_metadata,
     paper_dedupe_keys,
     paper_stats,
+    partition_facets,
     query_papers,
     tag_facets,
+    venue_facets,
+    year_facets,
 )
 from .serializers import paper_summary
 
@@ -75,6 +78,9 @@ def list_papers(
     q: str = Query(default="", max_length=200),
     status: str = Query(default=""),
     tag: str = Query(default=""),
+    venue: str = Query(default=""),
+    year: int | None = Query(default=None, ge=1900, le=2100),
+    partition: str = Query(default=""),
     favorite: bool = Query(default=False),
     sort: str = Query(default="recent"),
     limit: int = Query(default=100, ge=1, le=200),
@@ -87,6 +93,9 @@ def list_papers(
             q=q,
             status=status,
             tag=tag,
+            venue=venue,
+            year=year,
+            partition=partition,
             favorite=favorite,
             sort=sort,
             limit=limit,
@@ -99,6 +108,9 @@ def list_papers(
         "total": total,
         "stats": paper_stats(session),
         "tags": tag_facets(session),
+        "venues": venue_facets(session),
+        "years": year_facets(session),
+        "partitions": partition_facets(session),
     }
 
 

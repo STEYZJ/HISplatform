@@ -102,6 +102,7 @@ class RunCancelResponse(BaseModel):
 
 
 PaperStatus = Literal["unread", "reading", "read"]
+PaperPartition = Literal["", "1区", "2区", "3区", "4区", "会议", "预印本"]
 
 
 class PaperUpdate(BaseModel):
@@ -115,4 +116,5 @@ class PaperUpdate(BaseModel):
     notes: str | None = None
     status: PaperStatus | None = None
     favorite: bool | None = None
+    partition: PaperPartition | None = None
     tags: list[str] | None = None

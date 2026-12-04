@@ -29,7 +29,8 @@ export type TagDomain =
   | "tmux_status"
   | "http_method"
   | "audit_result"
-  | "paper_status";
+  | "paper_status"
+  | "paper_partition";
 
 const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   run_status: {
@@ -144,6 +145,15 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
     unread: { label: "待读", color: "yellow" },
     reading: { label: "在读", color: "blue" },
     read: { label: "已读", color: "lime" },
+  },
+  paper_partition: {
+    "1区": { label: "中科院 1 区", color: "rose" },
+    "2区": { label: "中科院 2 区", color: "orange" },
+    "3区": { label: "中科院 3 区", color: "yellow" },
+    "4区": { label: "中科院 4 区", color: "neutral" },
+    "会议": { label: "会议", color: "cyan" },
+    "预印本": { label: "预印本", color: "purple" },
+    "": { label: "未分区", color: "gray" },
   },
   asset_flag: {
     no_weight: { label: "无权重", color: "yellow" },

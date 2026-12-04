@@ -20,7 +20,7 @@ import { EmptyState, Surface } from "@/src/components/ui";
 import { PaperCard } from "@/src/components/papers/PaperCard";
 import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
 import { PaperUploadDialog } from "@/src/components/papers/PaperUploadDialog";
-import { PAPER_SORT_OPTIONS, PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
+import { PAPER_PARTITION_OPTIONS, PAPER_SORT_OPTIONS, PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
 import type { Paper, PaperStatus } from "@/types";
 
 export default function PapersPage() {
@@ -31,6 +31,9 @@ export default function PapersPage() {
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState<PaperStatus | "all">("all");
   const [tag, setTag] = useState("");
+  const [venue, setVenue] = useState("");
+  const [yearFilter, setYearFilter] = useState("");
+  const [partition, setPartition] = useState("");
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [sort, setSort] = useState("recent");
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -49,11 +52,14 @@ export default function PapersPage() {
   }, [query]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["papers", debounced, status, tag, favoriteOnly, sort],
+    queryKey: ["papers", debounced, status, tag, venue, yearFilter, partition, favoriteOnly, sort],
     queryFn: () => api.papers({
       q: debounced || undefined,
       status: status === "all" ? undefined : status,
       tag: tag || undefined,
+      venue: venue || undefined,
+      year: yearFilter || undefined,
+      partition: partition || undefined,
       favorite: favoriteOnly || undefined,
       sort,
     }),
@@ -62,7 +68,22 @@ export default function PapersPage() {
   const papers = data?.items || [];
   const stats = data?.stats || { total: 0, unread: 0, reading: 0, read: 0, favorite: 0 };
   const tagFacets = data?.tags || [];
-  const filtered = Boolean(debounced || status !== "all" || tag || favoriteOnly);
+  const venueFacets = data?.venues || [];
+  const yearFacets = data?.years || [];
+  const partitionFacets = data?.partitions || [];
+  const filtered = Boolean(
+    debounced || status !== "all" || tag || venue || yearFilter || partition || favoriteOnly,
+  );
+
+  const resetFilters = () => {
+    setQuery("");
+    setStatus("all");
+    setTag("");
+    setVenue("");
+    setYearFilter("");
+    setPartition("");
+    setFavoriteOnly(false);
+  };
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["papers"] });
 
@@ -122,57 +143,97 @@ export default function PapersPage() {
         <div className="flex flex-wrap items-end gap-3">
           <Input
             aria-label="搜索论文"
-            placeholder="搜索标题、作者、期刊、DOI 或笔记"
+            placeholder="搜索标题、作者、期刊、正文或笔记（支持模糊匹配）"
             className="min-w-[240px] flex-1"
             value={query}
             onChange={setQuery}
             leadingIcon={RiSearchLine}
           />
           <Select
-            label="标签"
-            selectedKey={tag || "all"}
-            onSelectionChange={(key) => setTag(String(key) === "all" ? "" : String(key))}
-            className="w-full sm:w-[180px]"
+            label="期刊"
+            selectedKey={venue || "all"}
+            onSelectionChange={(key) => setVenue(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[210px]"
           >
-            <SelectItem id="all">全部标签</SelectItem>
-            {tagFacets.map((item) => (
+            <SelectItem id="all">全部期刊</SelectItem>
+            {venueFacets.map((item) => (
               <SelectItem key={item.name} id={item.name}>{item.name} ({item.count})</SelectItem>
             ))}
           </Select>
           <Select
-            label="排序"
-            selectedKey={sort}
-            onSelectionChange={(key) => setSort(String(key))}
-            className="w-full sm:w-[150px]"
+            label="年份"
+            selectedKey={yearFilter || "all"}
+            onSelectionChange={(key) => setYearFilter(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[110px]"
           >
-            {PAPER_SORT_OPTIONS.map((option) => (
-              <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
+            <SelectItem id="all">全部年份</SelectItem>
+            {yearFacets.map((item) => (
+              <SelectItem key={item.year} id={String(item.year)}>{item.year} ({item.count})</SelectItem>
             ))}
           </Select>
-          <div className="flex h-9 items-center">
-            <Switch size="sm" isSelected={favoriteOnly} onChange={setFavoriteOnly}>
-              只看收藏
-            </Switch>
-          </div>
+          <Select
+            label="分区"
+            selectedKey={partition || "all"}
+            onSelectionChange={(key) => setPartition(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[140px]"
+          >
+            <SelectItem id="all">全部分区</SelectItem>
+            {partitionFacets.map((item) => (
+              <SelectItem key={item.value} id={item.value}>
+                {PAPER_PARTITION_OPTIONS.find((option) => option.id === item.value)?.label ?? item.name} ({item.count})
+              </SelectItem>
+            ))}
+          </Select>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SegmentedControl
-            aria-label="阅读状态筛选"
-            selectedKeys={new Set([status])}
-            onSelectionChange={(keys) => {
-              const next = [...keys][0];
-              if (next !== undefined) setStatus(String(next) as PaperStatus | "all");
-            }}
-          >
-            <SegmentedControlItem id="all">
-              全部 <span className="text-caption-2-regular text-text-tertiary">{stats.total}</span>
-            </SegmentedControlItem>
-            {PAPER_STATUS_OPTIONS.map((option) => (
-              <SegmentedControlItem key={option.id} id={option.id}>
-                {option.label} <span className="text-caption-2-regular text-text-tertiary">{stats[option.id]}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <SegmentedControl
+              aria-label="阅读状态筛选"
+              selectedKeys={new Set([status])}
+              onSelectionChange={(keys) => {
+                const next = [...keys][0];
+                if (next !== undefined) setStatus(String(next) as PaperStatus | "all");
+              }}
+            >
+              <SegmentedControlItem id="all">
+                全部 <span className="text-caption-2-regular text-text-tertiary">{stats.total}</span>
               </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+              {PAPER_STATUS_OPTIONS.map((option) => (
+                <SegmentedControlItem key={option.id} id={option.id}>
+                  {option.label} <span className="text-caption-2-regular text-text-tertiary">{stats[option.id]}</span>
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <Select
+              label="标签"
+              selectedKey={tag || "all"}
+              onSelectionChange={(key) => setTag(String(key) === "all" ? "" : String(key))}
+              className="w-full sm:w-[150px]"
+            >
+              <SelectItem id="all">全部标签</SelectItem>
+              {tagFacets.map((item) => (
+                <SelectItem key={item.name} id={item.name}>{item.name} ({item.count})</SelectItem>
+              ))}
+            </Select>
+            <Select
+              label="排序"
+              selectedKey={sort}
+              onSelectionChange={(key) => setSort(String(key))}
+              className="w-full sm:w-[135px]"
+            >
+              {PAPER_SORT_OPTIONS.map((option) => (
+                <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
+              ))}
+            </Select>
+            <div className="flex h-9 items-center">
+              <Switch size="sm" isSelected={favoriteOnly} onChange={setFavoriteOnly}>
+                只看收藏
+              </Switch>
+            </div>
+            {filtered && (
+              <Button size="small" variant="secondary" onClick={resetFilters}>重置筛选</Button>
+            )}
+          </div>
           <span className="text-body-regular text-text-tertiary">
             <span className="font-mono text-text-primary">{data?.total ?? 0}</span> 篇论文
           </span>

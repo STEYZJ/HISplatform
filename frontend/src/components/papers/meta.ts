@@ -12,6 +12,16 @@ export const PAPER_SORT_OPTIONS = [
   { id: "year", label: "发表年份" },
 ] as const;
 
+export const PAPER_PARTITION_OPTIONS = [
+  { id: "none", label: "未分区" },
+  { id: "1区", label: "中科院 1 区" },
+  { id: "2区", label: "中科院 2 区" },
+  { id: "3区", label: "中科院 3 区" },
+  { id: "4区", label: "中科院 4 区" },
+  { id: "会议", label: "会议" },
+  { id: "预印本", label: "预印本" },
+] as const;
+
 export function parseTagsInput(value: string): string[] {
   return value
     .split(/[,，]/)

@@ -287,7 +287,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（39 张）
+### 5.2 表清单（40 张）
 
 #### 文件与数据集
 
@@ -348,8 +348,9 @@ SQLite + 对象存储
 
 | 表 | 作用 | 关键字段与约束 |
 | --- | --- | --- |
-| `papers` | 论文元数据与阅读状态 | `id` PK；`title`、`authors`、`venue`、`year`、`doi`、`url`、`abstract`、`notes`；`status`（`unread`/`reading`/`read`）、`favorite`；`file_id` FK files、`owner_id` FK users（SET NULL）；时间戳 |
+| `papers` | 论文元数据与阅读状态 | `id` PK；`title`、`authors`、`venue`、`year`、`doi`、`url`、`abstract`、`notes`；`status`（`unread`/`reading`/`read`）、`favorite`、`partition`（中科院分区/会议/预印本）；`file_id` FK files、`owner_id` FK users（SET NULL）；时间戳 |
 | `paper_tags` | 论文标签（多值） | `id` PK；`paper_id` FK CASCADE；`name`；UNIQUE(`paper_id`,`name`) |
+| `paper_contents` | PDF 正文全文（1:1） | `paper_id` PK/FK CASCADE；`content`（最多 30 万字符）、`char_count`、`extracted_at`；用于全文检索，不进入列表查询 |
 
 #### 用户与会话
 
@@ -388,6 +389,7 @@ runs 1---1 run_resources
 users 1---N user_sessions
 users 1---N datasets / runs / papers（owner_id，可为空）
 papers 1---N paper_tags
+papers 1---1 paper_contents
 runs 1---1 model_assets（训练 run 完成后自动生成；有资产的 run 不能直接删除）
 run_metrics 1---N run_metric_classes
 comparisons 1---N comparison_runs N---1 runs

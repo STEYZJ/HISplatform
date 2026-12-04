@@ -239,6 +239,7 @@ export default function PaperDetailPage() {
               items={[
                 { label: "期刊 / 会议", value: paper.venue || "—", wrap: true },
                 { label: "年份", value: paper.year || "—" },
+                { label: "分区", value: <Tag domain="paper_partition" value={paper.partition} /> },
                 {
                   label: "DOI",
                   value: paper.doi ? (

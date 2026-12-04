@@ -121,6 +121,7 @@ export interface Paper {
   notes: string;
   status: PaperStatus;
   favorite: boolean;
+  partition: string;
   tags: string[];
   file_id: number | null;
   file_url: string | null;
@@ -154,6 +155,17 @@ export interface PaperTagFacet {
   count: number;
 }
 
+export interface PaperYearFacet {
+  year: number;
+  count: number;
+}
+
+export interface PaperPartitionFacet {
+  name: string;
+  value: string;
+  count: number;
+}
+
 export interface PaperStats {
   total: number;
   unread: number;
@@ -167,6 +179,9 @@ export interface PaperList {
   total: number;
   stats: PaperStats;
   tags: PaperTagFacet[];
+  venues: PaperTagFacet[];
+  years: PaperYearFacet[];
+  partitions: PaperPartitionFacet[];
 }
 
 export interface ModelInfo {

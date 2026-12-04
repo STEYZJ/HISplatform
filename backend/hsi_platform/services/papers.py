@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import html
 import re
 import subprocess
@@ -11,14 +12,16 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ..config import get_settings
-from ..models import FileRecord, Paper, PaperTag
+from ..models import FileRecord, Paper, PaperContent, PaperTag
 from ..utils import sha256_file
 from .files import put_path_as_file
 from .literature import pdf_catalog
 from .object_store import get_object_store
+from .paper_rank import PAPER_PARTITIONS, cas_partition, normalize_venue
 
 PAPER_STATUSES = ("unread", "reading", "read")
 MAX_PAPER_BYTES = 200 * 1024 * 1024
+MAX_CONTENT_CHARS = 300_000
 MAX_TAGS = 20
 MAX_TAG_LENGTH = 64
 
@@ -71,9 +74,13 @@ def apply_update(paper: Paper, payload: Any) -> None:
         if not title:
             raise ValueError("标题不能为空")
         paper.title = title
+    venue_changed = False
     for field in ("authors", "venue", "doi", "url", "abstract", "notes"):
         if field in data and data[field] is not None:
             value = str(data[field])
+            if field == "venue":
+                value = normalize_venue(value)
+                venue_changed = True
             setattr(paper, field, value if field in {"abstract", "notes"} else value.strip())
     if "year" in data:
         paper.year = data["year"]
@@ -83,6 +90,12 @@ def apply_update(paper: Paper, payload: Any) -> None:
         paper.status = data["status"]
     if "favorite" in data and data["favorite"] is not None:
         paper.favorite = bool(data["favorite"])
+    if "partition" in data and data["partition"] is not None:
+        if data["partition"] not in PAPER_PARTITIONS:
+            raise ValueError("无效的分区")
+        paper.partition = data["partition"]
+    elif venue_changed:
+        paper.partition = cas_partition(paper.venue)
     if "tags" in data:
         set_tags(paper, data["tags"])
 
@@ -221,6 +234,37 @@ def _pdfinfo_metadata(path: Path) -> dict[str, Any]:
     }
 
 
+def extract_pdf_text(path: Path, max_chars: int = MAX_CONTENT_CHARS) -> str:
+    """Extract searchable text from a PDF with poppler; degrade silently."""
+    try:
+        proc = subprocess.run(
+            ["pdftotext", "-layout", "-q", str(path), "-"],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    text = proc.stdout.decode("utf-8", errors="ignore").replace("\x00", " ")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text[:max_chars]
+
+
+def attach_paper_content(session: Session, paper: Paper, text: str) -> None:
+    if not text:
+        return
+    record = session.get(PaperContent, paper.id)
+    if record is None:
+        record = PaperContent(paper_id=paper.id)
+        session.add(record)
+    record.content = text
+    record.char_count = len(text)
+    session.flush()
+
+
 def _resolve_paper_metadata(
     path: Path, catalog_entry: dict | None, filename: str | None = None
 ) -> dict[str, Any]:
@@ -244,7 +288,7 @@ def _resolve_paper_metadata(
     return {
         "title": title,
         "authors": _clean_text(pick("authors")),
-        "venue": _clean_venue(pick("venue")),
+        "venue": _clean_venue(normalize_venue(pick("venue"))),
         "year": _safe_year(pick("year", None)),
         "doi": doi,
         "url": url,
@@ -342,12 +386,14 @@ def import_pdf_path(
         doi=resolved["doi"],
         url=resolved["url"],
         status=status,
+        partition=cas_partition(resolved["venue"]),
         file_id=record.id,
         owner_id=getattr(owner, "id", None),
     )
     paper.tags = [PaperTag(name=name) for name in normalize_tags(tags)]
     session.add(paper)
     session.flush()
+    attach_paper_content(session, paper, extract_pdf_text(path))
     hashes.add(digest)
     if title_key:
         titles.add(title_key)
@@ -392,6 +438,7 @@ def create_paper_from_stream(
         if size == 0:
             raise ValueError("PDF 文件为空")
         auto = _resolve_paper_metadata(temp_path, pdf_catalog().get(filename), filename)
+        text = extract_pdf_text(temp_path)
         record = put_path_as_file(
             session,
             f"papers/{uuid.uuid4().hex}.pdf",
@@ -402,22 +449,25 @@ def create_paper_from_stream(
     finally:
         temp_path.unlink(missing_ok=True)
 
+    final_venue = normalize_venue((venue or "").strip() or auto["venue"])
     paper = Paper(
         title=(title or "").strip() or auto["title"],
         authors=(authors or "").strip() or auto["authors"],
-        venue=(venue or "").strip() or auto["venue"],
+        venue=final_venue,
         year=_safe_year(year) or auto["year"],
         doi=(doi or "").strip() or auto["doi"],
         url=(url or "").strip() or auto["url"],
         abstract=abstract or "",
         notes=notes or "",
         status=status,
+        partition=cas_partition(final_venue),
         file_id=record.id,
         owner_id=getattr(owner, "id", None),
     )
     paper.tags = [PaperTag(name=name) for name in normalize_tags(tags)]
     session.add(paper)
     session.flush()
+    attach_paper_content(session, paper, text)
     return paper
 
 
@@ -470,43 +520,134 @@ def delete_paper(session: Session, paper: Paper) -> None:
         pass
 
 
+def _best_token_ratio(token: str, text: str) -> float:
+    text = text.casefold()
+    if not text:
+        return 0.0
+    if token in text:
+        return 1.0
+    best = 0.0
+    for word in set(re.findall(r"[a-z0-9\u4e00-\u9fff]{2,}", text)):
+        if abs(len(word) - len(token)) > 3:
+            continue
+        ratio = difflib.SequenceMatcher(None, token, word).ratio()
+        if ratio > best:
+            best = ratio
+        if best >= 0.95:
+            break
+    return best
+
+
+def _paper_fuzzy_score(paper: Paper, tokens: list[str], content: str) -> float:
+    fields = (
+        (paper.title, 1.0),
+        (paper.authors, 0.9),
+        (paper.venue, 0.9),
+        (paper.abstract, 0.7),
+        (paper.notes, 0.7),
+    )
+    scores: list[float] = []
+    for token in tokens:
+        best = max(_best_token_ratio(token, text) * weight for text, weight in fields)
+        if best < 0.9 and content:
+            best = max(best, _best_token_ratio(token, content) * 0.75)
+        scores.append(best)
+    if not scores or min(scores) < 0.6:
+        return 0.0
+    return sum(scores) / len(scores)
+
+
+def _fuzzy_query(
+    session: Session,
+    base_stmt,
+    keyword: str,
+    limit: int,
+    offset: int,
+) -> tuple[list[Paper], int]:
+    """Fallback for typos/partial words: rank metadata and text similarity."""
+    candidates = list(session.scalars(base_stmt).all())
+    if not candidates:
+        return [], 0
+    contents = dict(
+        session.execute(
+            select(PaperContent.paper_id, PaperContent.content).where(
+                PaperContent.paper_id.in_([paper.id for paper in candidates])
+            )
+        ).all()
+    )
+    tokens = [token for token in re.split(r"\s+", keyword.casefold()) if token]
+    scored = []
+    for paper in candidates:
+        score = _paper_fuzzy_score(paper, tokens, contents.get(paper.id, "")[:120_000])
+        if score >= 0.75:
+            scored.append((score, paper))
+    scored.sort(key=lambda item: (-item[0], -(item[1].year or 0), -item[1].id))
+    total = len(scored)
+    page = [paper for _, paper in scored[max(0, offset): max(0, offset) + limit]]
+    return page, total
+
+
 def query_papers(
     session: Session,
     *,
     q: str = "",
     status: str = "",
     tag: str = "",
+    venue: str = "",
+    year: int | None = None,
+    partition: str = "",
     favorite: bool | None = None,
     sort: str = "recent",
     limit: int = 100,
     offset: int = 0,
 ) -> tuple[list[Paper], int]:
-    stmt = select(Paper).options(
+    base = select(Paper).options(
         selectinload(Paper.tags), joinedload(Paper.owner), joinedload(Paper.file)
     )
-    keyword = (q or "").strip().lower()
-    if keyword:
-        pattern = f"%{keyword}%"
-        stmt = stmt.where(
-            or_(
-                func.lower(Paper.title).like(pattern),
-                func.lower(Paper.authors).like(pattern),
-                func.lower(Paper.venue).like(pattern),
-                func.lower(Paper.doi).like(pattern),
-                func.lower(Paper.abstract).like(pattern),
-                func.lower(Paper.notes).like(pattern),
-            )
-        )
     if status:
         if status not in PAPER_STATUSES:
             raise ValueError("无效的阅读状态")
-        stmt = stmt.where(Paper.status == status)
+        base = base.where(Paper.status == status)
     if tag:
-        stmt = stmt.where(Paper.tags.any(PaperTag.name == tag))
+        base = base.where(Paper.tags.any(PaperTag.name == tag))
+    if venue:
+        base = base.where(Paper.venue == venue)
+    if year is not None:
+        base = base.where(Paper.year == year)
+    if partition:
+        if partition == "none":
+            base = base.where(Paper.partition == "")
+        elif partition in PAPER_PARTITIONS:
+            base = base.where(Paper.partition == partition)
+        else:
+            raise ValueError("无效的分区")
     if favorite:
-        stmt = stmt.where(Paper.favorite.is_(True))
+        base = base.where(Paper.favorite.is_(True))
+
+    keyword = (q or "").strip().lower()
+    stmt = base
+    if keyword:
+        for token in [item for item in re.split(r"\s+", keyword) if item]:
+            pattern = f"%{token}%"
+            content_ids = select(PaperContent.paper_id).where(
+                func.lower(PaperContent.content).like(pattern)
+            )
+            stmt = stmt.where(
+                or_(
+                    func.lower(Paper.title).like(pattern),
+                    func.lower(Paper.authors).like(pattern),
+                    func.lower(Paper.venue).like(pattern),
+                    func.lower(Paper.doi).like(pattern),
+                    func.lower(Paper.abstract).like(pattern),
+                    func.lower(Paper.notes).like(pattern),
+                    Paper.id.in_(content_ids),
+                )
+            )
 
     total = int(session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    if keyword and total == 0:
+        return _fuzzy_query(session, base, keyword, max(1, min(limit, 200)), max(0, offset))
+
     if sort == "title":
         ordering = (func.lower(Paper.title).asc(), Paper.id.desc())
     elif sort == "year":
@@ -543,3 +684,40 @@ def tag_facets(session: Session) -> list[dict[str, Any]]:
         .order_by(func.count(PaperTag.id).desc(), func.lower(PaperTag.name).asc())
     ).all()
     return [{"name": name, "count": int(count)} for name, count in rows]
+
+
+def venue_facets(session: Session) -> list[dict[str, Any]]:
+    rows = session.execute(
+        select(Paper.venue, func.count(Paper.id))
+        .where(Paper.venue != "")
+        .group_by(Paper.venue)
+        .order_by(func.count(Paper.id).desc(), func.lower(Paper.venue).asc())
+    ).all()
+    return [{"name": name, "count": int(count)} for name, count in rows]
+
+
+def year_facets(session: Session) -> list[dict[str, Any]]:
+    rows = session.execute(
+        select(Paper.year, func.count(Paper.id))
+        .where(Paper.year.is_not(None))
+        .group_by(Paper.year)
+        .order_by(Paper.year.desc())
+    ).all()
+    return [{"year": int(year), "count": int(count)} for year, count in rows]
+
+
+def partition_facets(session: Session) -> list[dict[str, Any]]:
+    rows = session.execute(
+        select(Paper.partition, func.count(Paper.id)).group_by(Paper.partition)
+    ).all()
+    order = {"1区": 0, "2区": 1, "3区": 2, "4区": 3, "会议": 4, "预印本": 5, "": 6}
+    items = [
+        {
+            "name": partition or "未分区",
+            "value": partition or "none",
+            "count": int(count),
+        }
+        for partition, count in rows
+    ]
+    items.sort(key=lambda item: order.get("" if item["value"] == "none" else item["value"], 9))
+    return items

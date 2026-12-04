@@ -286,3 +286,90 @@ def test_single_upload_autofills_blank_metadata(isolated_platform):
         assert paper["title"] == "A Novel Hyperspectral Method for Testing"
         assert paper["authors"] == "Smith et al."
         assert paper["year"] == 2021
+
+
+def test_partition_filters_and_facets(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        cases = [
+            ("TGRS Paper", "IEEE Transactions on Geoscience and Remote Sensing", "2024", b"a"),
+            ("Remote Sensing Paper", "Remote Sensing", "2023", b"b"),
+            ("ICML Paper", "ICML", "2025", b"c"),
+            ("Unknown Venue Paper", "Some Unknown Venue", "2022", b"d"),
+        ]
+        for title, venue, year, marker in cases:
+            response = client.post(
+                "/api/papers/upload",
+                data={"title": title, "venue": venue, "year": year},
+                files={"file": (f"{title}.pdf", PDF_BYTES + marker, "application/pdf")},
+            )
+            assert response.status_code == 200, response.text
+
+        partitions = {
+            paper["title"]: paper["partition"]
+            for paper in client.get("/api/papers").json()["items"]
+        }
+        assert partitions["TGRS Paper"] == "1区"
+        assert partitions["Remote Sensing Paper"] == "2区"
+        assert partitions["ICML Paper"] == "会议"
+        assert partitions["Unknown Venue Paper"] == ""
+
+        assert client.get("/api/papers?partition=1区").json()["total"] == 1
+        assert client.get("/api/papers?partition=会议").json()["total"] == 1
+        none = client.get("/api/papers?partition=none").json()
+        assert none["total"] == 1
+        assert none["items"][0]["title"] == "Unknown Venue Paper"
+
+        assert client.get("/api/papers?year=2023").json()["total"] == 1
+        venue_filtered = client.get(
+            "/api/papers", params={"venue": "Remote Sensing"}
+        ).json()
+        assert venue_filtered["total"] == 1
+        assert venue_filtered["items"][0]["title"] == "Remote Sensing Paper"
+
+        payload = client.get("/api/papers").json()
+        assert any(item["name"] == "Remote Sensing" for item in payload["venues"])
+        assert any(item["year"] == 2023 for item in payload["years"])
+        assert {item["value"] for item in payload["partitions"]} >= {"1区", "2区", "会议", "none"}
+
+
+def test_content_search_and_fuzzy_title(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.db import session_scope
+    from hsi_platform.main import create_app
+    from hsi_platform.models import Paper, PaperContent
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/upload",
+            data={"title": "Hyperspectral Graph Learning", "venue": "Remote Sensing", "year": "2024"},
+            files={"file": ("content.pdf", PDF_BYTES + b"content", "application/pdf")},
+        )
+        assert response.status_code == 200, response.text
+
+        with session_scope() as session:
+            paper = session.query(Paper).one()
+            session.add(
+                PaperContent(
+                    paper_id=paper.id,
+                    content="We propose a superpixel graph attention network for hyperspectral classification.",
+                    char_count=90,
+                )
+            )
+
+        content_hit = client.get("/api/papers", params={"q": "superpixel"}).json()
+        assert content_hit["total"] == 1
+        assert content_hit["items"][0]["title"] == "Hyperspectral Graph Learning"
+
+        multi_token = client.get("/api/papers", params={"q": "graph attention"}).json()
+        assert multi_token["total"] == 1
+
+        fuzzy = client.get("/api/papers", params={"q": "hyperspectrl"}).json()
+        assert fuzzy["total"] == 1
+        assert fuzzy["items"][0]["title"] == "Hyperspectral Graph Learning"

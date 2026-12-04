@@ -113,6 +113,13 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             )
         if "deleted_at" not in model_columns:
             connection.exec_driver_sql("ALTER TABLE models ADD COLUMN deleted_at DATETIME")
+        paper_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(papers)")
+        }
+        if paper_columns and "partition" not in paper_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE papers ADD COLUMN partition VARCHAR(16) DEFAULT ''"
+            )
         audit_columns = {
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_events)")
         }
