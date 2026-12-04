@@ -148,11 +148,6 @@ export default function RunDetailPage() {
                 { label: "数据划分", value: run.split ? `${run.split.train_count}/${run.split.val_count}/${run.split.test_count}` : "—" },
                 { label: "划分指纹", value: shortFingerprint(run.split_fingerprint), mono: true },
                 { label: "创建者", value: run.owner?.display_name || "—" },
-                { label: "标签", value: run.tags.length ? (
-                  <span className="flex flex-wrap justify-end gap-1">
-                    {run.tags.map((tag) => <Tag key={tag} domain="run_tag" value={tag} />)}
-                  </span>
-                ) : "—" },
                 { label: "种子", value: run.seed },
                 { label: "设备", value: run.device },
                 { label: "tmux 会话", value: run.tmux_session || "—", mono: true },

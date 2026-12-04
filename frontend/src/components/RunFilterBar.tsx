@@ -107,7 +107,7 @@ export function RunFilterBar({
           <Input
             aria-label="搜索实验"
             label="搜索"
-            placeholder="名称、模型、数据集、标签或备注"
+            placeholder="名称、模型、数据集或备注"
             value={filters.q}
             onChange={(value) => update({ q: value })}
             leadingIcon={RiSearchLine}

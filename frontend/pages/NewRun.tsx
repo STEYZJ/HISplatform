@@ -59,7 +59,6 @@ export default function NewRunPage() {
   const [seed, setSeed] = useState("42");
   const [repeats, setRepeats] = useState("1");
   const [device, setDevice] = useState("auto");
-  const [tags, setTags] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const preferredDatasetApplied = useRef(false);
@@ -183,7 +182,6 @@ export default function NewRunPage() {
     }
 
     const repeatCount = Math.max(1, Number(repeats));
-    const tagList = tags.split(",").map((item) => item.trim()).filter(Boolean);
     const splitConfig = splitConfigPayload(splitSelection, availableVersion?.class_counts);
     const splitId = selectedDatasets.length === 1 && splitSelection.mode === "existing" && splitSelection.splitId
       ? Number(splitSelection.splitId)
@@ -203,7 +201,6 @@ export default function NewRunPage() {
             params: values,
             seed: Number(seed),
             device,
-            tags: tagList,
             notes,
             repeats: repeatCount,
           });
@@ -398,7 +395,7 @@ export default function NewRunPage() {
       </Surface>
 
       <Surface>
-        <SectionHeader title="4 · 实验设置" subtitle="训练、种子与标签" />
+        <SectionHeader title="4 · 实验设置" subtitle="训练、种子与备注" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
           <Input label="重复次数（多 seed）" type="number" value={repeats} onChange={setRepeats} />
@@ -426,8 +423,7 @@ export default function NewRunPage() {
             </div>
           </div>
         )}
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <Input label="Tags（逗号分隔）" value={tags} onChange={setTags} placeholder="paper, pavia, ablation" />
+        <div className="mt-3">
           <Input label="备注" value={notes} onChange={setNotes} placeholder="这一轮实验的目的…" />
         </div>
       </Surface>
