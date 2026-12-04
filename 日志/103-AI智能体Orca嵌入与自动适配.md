@@ -145,3 +145,10 @@ Orca 内的 agent 可以调用平台受控接口完成高光谱实验平台特�
 - `/api/agent/orca/web` 现在返回同源相对地址 `/orca/web-index.html#pairing=...`；前端 iframe 不再直接访问 6768。
 - 浏览器实测：iframe 内 Orca 完整加载，所有请求都走 8011，无任何 6768 请求；点「刷新」会整页重载并生成新 pairing，刷新后仍正常；WebSocket 通过 `/orca/ws` 建立。
 - 前端「刷新」改为整页 reload：只重挂 iframe 会复用 Orca 客户端的旧设备状态并触发 unauthorized。
+
+### 去掉自动刷新
+
+- 智能体页的 `orca-status` 查询原本每 30 秒 `refetchInterval`，在部分环境下会造成页面/iframe 抖动，看起来像自动刷新。
+- 已移除 30 秒轮询和窗口聚焦自动重取；状态只在进入页面、手动接入/启动时查询。
+- 80 秒浏览器监测：只有初始页面加载和 Orca iframe 首次规范化 URL 两次导航，没有周期性 reload。
+- 「刷新」仍是用户主动点击后才整页重载（用于重新建立 Orca 配对）。

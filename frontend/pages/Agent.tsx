@@ -23,8 +23,8 @@ export default function AgentPage() {
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
     queryFn: api.orcaStatus,
-    staleTime: 10_000,
-    refetchInterval: 30_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
   const status = statusQuery.data;
 
