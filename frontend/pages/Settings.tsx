@@ -132,12 +132,12 @@ export default function SettingsPage() {
               "autopilot.dataset_bridge",
               "autopilot.dataset_script",
             ].includes(item.key)).map((item) => (
-              <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5 first:border-t-0">
-                <div className="min-w-0">
-                  <div className="text-body-medium text-text-primary">{item.label}</div>
+              <div key={item.key} className="flex min-h-[56px] items-center justify-between gap-4 border-t border-separator-border first:border-t-0">
+                <div className="min-w-0 flex-1 text-body-medium leading-5 text-text-primary">
+                  {item.label}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-caption-1-medium text-text-tertiary">
+                <div className="flex shrink-0 items-center gap-2 self-center">
+                  <span className="text-caption-1-medium leading-5 text-text-tertiary">
                     {String(draft[item.key] ?? item.default) === "agent" ? "智能体管理" : "非智能体管理"}
                   </span>
                   <Switch
@@ -150,14 +150,18 @@ export default function SettingsPage() {
               </div>
             ))}
             {settingsQuery.data.schema.filter((item) => item.group === "orca").map((item) => (
-              <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5">
-                <div className="text-body-medium text-text-primary">{item.label}</div>
-                <Switch
-                  size="sm"
-                  isSelected={Boolean(draft[item.key] ?? item.default)}
-                  onChange={(value) => setDraft((current) => ({ ...current, [item.key]: value }))}
-                  aria-label={item.label}
-                />
+              <div key={item.key} className="flex min-h-[56px] items-center justify-between gap-4 border-t border-separator-border">
+                <div className="min-w-0 flex-1 text-body-medium leading-5 text-text-primary">
+                  {item.label}
+                </div>
+                <div className="flex shrink-0 items-center self-center">
+                  <Switch
+                    size="sm"
+                    isSelected={Boolean(draft[item.key] ?? item.default)}
+                    onChange={(value) => setDraft((current) => ({ ...current, [item.key]: value }))}
+                    aria-label={item.label}
+                  />
+                </div>
               </div>
             ))}
             {tasksQuery.data?.items?.length ? (
