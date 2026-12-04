@@ -80,7 +80,6 @@ def _proxied_pairing(request: Request) -> dict:
         **direct,
         "url": "/orca/web-index.html#pairing="
         + quote(f"orca://pair?code={encoded}", safe=""),
-        "direct_url": direct["url"],
         "proxied": True,
         "endpoint": data["endpoint"],
     }

@@ -57,6 +57,8 @@ def test_orca_status_web_and_setup(isolated_platform, monkeypatch, tmp_path):
         assert body["url"].startswith("/orca/web-index.html#pairing=")
         assert body["proxied"] is True
         assert body["endpoint"].endswith("/orca/ws")
+        # The raw loopback URL embeds the same one-time token; never expose it.
+        assert "direct_url" not in body
 
         setup = client.post("/api/agent/orca/setup")
         assert setup.status_code == 200

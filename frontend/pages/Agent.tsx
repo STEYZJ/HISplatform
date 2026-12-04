@@ -24,6 +24,8 @@ export default function AgentPage() {
   const [recoveryFailed, setRecoveryFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const recoveryAttempts = useRef(0);
+  const recoveringRef = useRef(false);
+  const lastRecoveryAt = useRef(0);
 
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
@@ -43,7 +45,12 @@ export default function AgentPage() {
     queryKey: ["orca-web", status?.ready, status?.worktree_id],
     queryFn: () => api.orcaWeb(),
     enabled: Boolean(status?.ready),
-    staleTime: 10 * 60_000,
+    // The pairing token is single-use, and on a non-secure origin Orca cannot
+    // upgrade it to a persistent device key. Never keep it in the query cache:
+    // every mount of this page must mint a fresh token.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
     retry: 0,
   });
@@ -79,36 +86,43 @@ export default function AgentPage() {
     }
   };
 
-  const recover = useCallback(async () => {
-    if (recovering) return;
-    if (recoveryAttempts.current >= 3) {
+  const recover = useCallback(async (force = false) => {
+    if (recoveringRef.current) return;
+    const now = Date.now();
+    if (!force && now - lastRecoveryAt.current < 5000) return;
+    if (!force && recoveryAttempts.current >= 3) {
       setRecoveryFailed(true);
       return;
     }
+    recoveringRef.current = true;
+    lastRecoveryAt.current = now;
     recoveryAttempts.current += 1;
     setRecovering(true);
     try {
-      const frame = iframeRef.current;
-      try {
-        frame?.contentWindow?.localStorage.clear();
-        frame?.contentWindow?.sessionStorage.clear();
-        const databases = await frame?.contentWindow?.indexedDB.databases?.();
-        for (const database of databases || []) {
-          if (database.name) frame?.contentWindow?.indexedDB.deleteDatabase(database.name);
-        }
-      } catch {
-        // Storage can be unavailable; still try a fresh pairing link.
-      }
       const next = await api.orcaWeb();
-      setOverrideUrl(`${next.url}${next.url.includes("?") ? "&" : "?"}fresh=${Date.now()}`);
+      // Only drop Orca's saved environment, not the whole origin storage:
+      // the iframe shares localStorage with the platform UI. Keeping the
+      // device key lets a secure context reconnect without pairing again.
+      try {
+        iframeRef.current?.contentWindow?.localStorage.removeItem(
+          "orca.web.runtimeEnvironment.v1",
+        );
+      } catch {
+        // Storage can be unavailable; a fresh pairing link still works.
+      }
+      // The URL already contains a one-time token in its fragment. Do not
+      // append cache-busting parameters: they become part of the pairing code
+      // and make Orca reject every retry as malformed.
+      setOverrideUrl(next.url);
       setRecoveryFailed(false);
     } catch (error) {
       toast(`Orca 重连失败：${(error as Error).message}`);
       setRecoveryFailed(true);
     } finally {
+      recoveringRef.current = false;
       setRecovering(false);
     }
-  }, [recovering]);
+  }, []);
 
   useEffect(() => {
     if (!activeUrl || recoveryFailed) return;
@@ -118,7 +132,10 @@ export default function AgentPage() {
         if (
           text.includes("Orca refused this browser")
           || text.includes("pairing link may have expired")
+          || text.includes("Orca 拒绝了此浏览器")
+          || text.includes("配对链接可能已过期")
           || text.includes("已重置连接")
+          || text.includes("连接已重置")
           || text.includes("ERR_CONNECTION_RESET")
         ) {
           void recover();
@@ -144,7 +161,7 @@ export default function AgentPage() {
   const refresh = () => {
     recoveryAttempts.current = 0;
     setRecoveryFailed(false);
-    void recover();
+    void recover(true);
   };
 
   const error = (statusQuery.error || webQuery.error) as Error | null;
@@ -258,6 +275,7 @@ export default function AgentPage() {
           )}
           {activeUrl ? (
             <iframe
+              key={activeUrl}
               ref={iframeRef}
               src={activeUrl}
               title="Orca Web"
