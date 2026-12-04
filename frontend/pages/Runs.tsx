@@ -1,11 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { RiAddLine, RiFlaskLine } from "@remixicon/react";
-import { api } from "@/lib/api";
+import { RiAddLine, RiDeleteBinLine, RiFlaskLine } from "@remixicon/react";
+import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { RunsTable, defaultSortDirection, type RunsSort, type RunsSortKey } from "@/src/components/RunsTable";
 import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
@@ -16,9 +17,14 @@ const PAGE_SIZE = 50;
 
 export default function RunsPage() {
   const navigate = useNavigate();
-  const { canEdit } = useAuth();
+  const queryClient = useQueryClient();
+  const { canEdit, isAdmin } = useAuth();
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<"runs" | "groups">("runs");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteCountdown, setDeleteCountdown] = useState(5);
+  const [deleting, setDeleting] = useState(false);
   const [filters, setFilters] = useState<RunFilterState>(() => ({
     ...EMPTY_RUN_FILTERS,
     modelId: searchParams.get("model_id") || "",
@@ -37,6 +43,38 @@ export default function RunsPage() {
       ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
       : { key, dir: defaultSortDirection(key) });
     setPage(0);
+  };
+  useEffect(() => {
+    if (!deleteOpen || deleteCountdown <= 0) return;
+    const timer = window.setTimeout(() => setDeleteCountdown((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [deleteOpen, deleteCountdown]);
+  const openDelete = () => {
+    setDeleteCountdown(5);
+    setDeleteOpen(true);
+  };
+  const confirmDelete = async () => {
+    if (deleteCountdown > 0 || deleting || !selectedIds.size) return;
+    setDeleting(true);
+    try {
+      const result = await api.deleteRuns([...selectedIds]);
+      const parts: string[] = [];
+      if (result.deleted.length) parts.push(`已删除 ${result.deleted.length} 条实验`);
+      if (result.blocked_assets.length) parts.push(`跳过 ${result.blocked_assets.length} 条：已生成模型资产`);
+      if (result.blocked_active.length) parts.push(`跳过 ${result.blocked_active.length} 条：仍在运行或排队`);
+      if (result.missing.length) parts.push(`跳过 ${result.missing.length} 条：记录已不存在`);
+      toast(parts.join("；") || "没有可删除的实验");
+      setSelectedIds(new Set());
+      setDeleteOpen(false);
+      setPage(0);
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
   };
   const { data, isLoading } = useQuery({
     queryKey: ["runs", filters, page, sort],
@@ -60,10 +98,32 @@ export default function RunsPage() {
         </TabList>
         <TabPanel id="runs" className="flex flex-col gap-4">
           <Surface>
-            <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
+            <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); setSelectedIds(new Set()); }} />
           </Surface>
           <Surface>
-            {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? <RunsTable runs={data.items} sort={sort} onSortChange={changeSort} /> : (
+            {isAdmin && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-caption-1-medium text-text-tertiary">已选 {selectedIds.size} 条</span>
+                <Button
+                  variant="danger"
+                  leadingIcon={RiDeleteBinLine}
+                  disabled={!selectedIds.size}
+                  onClick={openDelete}
+                >
+                  删除所选
+                </Button>
+              </div>
+            )}
+            {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? (
+              <RunsTable
+                runs={data.items}
+                sort={sort}
+                onSortChange={changeSort}
+                selectable={isAdmin}
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+              />
+            ) : (
               <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={canEdit ? <Button onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined} />
             )}
             {data?.items.length ? (
@@ -101,6 +161,30 @@ export default function RunsPage() {
           )) : <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验组" description="新建实验时设置 repeats > 1 会自动生成实验组。" />}
         </TabPanel>
       </Tabs>
+
+      <Modal isOpen={deleteOpen} onOpenChange={(open) => { if (!open && !deleting) setDeleteOpen(false); }}>
+        <ModalHeader title="删除实验记录" description="删除后不可恢复" />
+        <ModalBody>
+          <div className="flex flex-col gap-2 text-body-regular text-text-secondary">
+            <p>
+              将删除选中的 <span className="font-mono text-text-primary">{selectedIds.size}</span> 条实验记录，以及对应的指标、日志和权重文件。
+            </p>
+            <p className="text-caption-1-medium text-text-tertiary">
+              已生成模型资产的实验会被跳过，需要先在模型资产页删除资产；运行中或排队中的实验也不会被删除。
+            </p>
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" onClick={() => setDeleteOpen(false)} disabled={deleting}>取消</Button>
+          <Button
+            variant={deleteCountdown > 0 ? "secondary" : "primary"}
+            disabled={deleteCountdown > 0 || deleting}
+            onClick={confirmDelete}
+          >
+            {deleting ? "删除中…" : deleteCountdown > 0 ? `确认删除（${deleteCountdown}s）` : "确认删除"}
+          </Button>
+        </ModalFooter>
+      </Modal>
     </AppFrame>
   );
 }

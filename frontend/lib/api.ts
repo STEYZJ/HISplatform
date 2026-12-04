@@ -11,6 +11,7 @@ import type {
   SearchResults,
   TmuxSession,
   ModelInfo,
+  RunDeleteResult,
   RunDetail,
   RunSummary,
   Split,
@@ -127,6 +128,11 @@ export const api = {
   cancelRun: (id: number) => request<{ ok: boolean; status: string }>(`/runs/${id}/cancel`, { method: "POST" }),
   retryRun: (id: number) => request<RunSummary>(`/runs/${id}/retry`, { method: "POST" }),
   deleteRun: (id: number) => request(`/runs/${id}`, { method: "DELETE" }),
+  deleteRuns: (ids: number[]) =>
+    request<RunDeleteResult>("/runs/batch-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
   runLogs: (id: number, tail = 40000) =>
     request<{ run_id: number; text: string; status: string }>(`/runs/${id}/logs?tail=${tail}`),
   runMetrics: (id: number) =>

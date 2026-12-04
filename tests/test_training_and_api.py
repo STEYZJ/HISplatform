@@ -164,3 +164,53 @@ def test_api_upload_and_queue(isolated_platform, synthetic_dataset):
         )
         assert comparison.status_code == 200
         assert comparison.json()["summary_table"][0]["run_id"] == run["id"]
+
+        second_run = second.json()["runs"][0]
+        from hsi_platform.db import session_scope
+        from hsi_platform.models import ModelAsset, Run
+
+        with session_scope() as session:
+            session.get(Run, run["id"]).status = "completed"
+            session.get(Run, second_run["id"]).status = "failed"
+            blocked = Run(
+                name="active run",
+                kind="train",
+                dataset_version_id=version_id,
+                split_id=split_id,
+                model_id=mlp["id"],
+                seed=44,
+                device="cpu",
+                status="queued",
+            )
+            protected = Run(
+                name="protected run",
+                kind="train",
+                dataset_version_id=version_id,
+                split_id=split_id,
+                model_id=mlp["id"],
+                seed=45,
+                device="cpu",
+                status="completed",
+            )
+            session.add_all([blocked, protected])
+            session.flush()
+            session.add(ModelAsset(
+                name="protected asset",
+                run_id=protected.id,
+                model_id=mlp["id"],
+                dataset_version_id=version_id,
+            ))
+            blocked_id = blocked.id
+            protected_id = protected.id
+
+        response = client.post(
+            "/api/runs/batch-delete",
+            json={"ids": [run["id"], second_run["id"], blocked_id, protected_id]},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert set(result["deleted"]) == {run["id"], second_run["id"]}
+        assert result["blocked_active"] == [blocked_id]
+        assert [item["run_id"] for item in result["blocked_assets"]] == [protected_id]
+        assert client.get(f"/api/runs/{run['id']}").status_code == 404
+        assert client.get(f"/api/runs/{second_run['id']}").status_code == 404

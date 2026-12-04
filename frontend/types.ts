@@ -202,6 +202,13 @@ export interface RunSummary {
   split: Split | null;
 }
 
+export interface RunDeleteResult {
+  deleted: number[];
+  blocked_assets: { run_id: number; asset_id: number; asset_name: string }[];
+  blocked_active: number[];
+  missing: number[];
+}
+
 export interface MetricPoint {
   epoch: number;
   loss: number | null;

@@ -458,7 +458,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 | 系统 | `GET /api/health`、`GET /api/system`、`GET /api/gpus`、`GET /api/storage`、`GET /api/meta/training-schema`、`GET /api/dashboard` |
 | 数据集 | `GET /api/datasets`、`POST /api/datasets/ingest`、`POST /api/datasets/upload`、`GET/PATCH/DELETE /api/datasets/{id}`、`GET /api/datasets/{id}/versions`、`GET /api/dataset-versions/{id}`、`GET /api/dataset-versions/{id}/files`、`GET/POST /api/dataset-versions/{id}/splits`、`DELETE /api/splits/{id}` |
 | 模型 | `GET /api/models`、`POST /api/models/sync`、`GET /api/models/{id}`、`POST /api/models/{id}/doctor` |
-| 实验 | `GET/POST /api/runs`、`GET /api/runs/{id}`、`GET /api/runs/{id}/metrics`、`POST /api/runs/{id}/cancel`、`POST /api/runs/{id}/retry`、`DELETE /api/runs/{id}`、`GET /api/runs/{id}/logs`、`GET /api/runs/{id}/events`、`POST /api/runs/{id}/inference` |
+| 实验 | `GET/POST /api/runs`、`GET /api/runs/{id}`、`GET /api/runs/{id}/metrics`、`POST /api/runs/{id}/cancel`、`POST /api/runs/{id}/retry`、`DELETE /api/runs/{id}`、`POST /api/runs/batch-delete`（删除接口仅管理员）、`GET /api/runs/{id}/logs`、`GET /api/runs/{id}/events`、`POST /api/runs/{id}/inference` |
 | 实验组 | `GET /api/groups`、`GET/DELETE /api/groups/{id}` |
 | 对比 | `GET/POST /api/comparisons`、`POST /api/comparisons/preview`、`GET /api/comparisons/{id}`、`GET /api/comparisons/{id}/export`、`DELETE /api/comparisons/{id}` |
 | 文件 | `GET /api/files/{id}`、`GET /api/files/{id}/download`、`GET /api/files/{id}/meta` |

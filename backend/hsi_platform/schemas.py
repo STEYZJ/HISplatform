@@ -68,6 +68,10 @@ class RunBatchCreate(BaseModel):
     runs: list[RunCreate]
 
 
+class RunBatchDelete(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class InferenceRequest(BaseModel):
     dataset_version_id: int | None = None
     checkpoint_id: int | None = None

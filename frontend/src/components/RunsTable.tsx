@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { RiArrowDownLine, RiArrowUpDownLine, RiArrowUpLine } from "@remixicon/react";
 import type { RunSummary } from "@/types";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { StatusChip } from "./ui";
 import { ColumnPicker } from "./ColumnPicker";
@@ -135,13 +136,21 @@ export function RunsTable({
   compact = false,
   sort,
   onSortChange,
+  selectable = false,
+  selectedIds,
+  onSelectionChange,
 }: {
   runs: RunSummary[];
   compact?: boolean;
   sort?: RunsSort;
   onSortChange?: (key: RunsSortKey) => void;
+  selectable?: boolean;
+  selectedIds?: Set<number>;
+  onSelectionChange?: (ids: Set<number>) => void;
 }) {
   const [visible, setVisible] = useState<Record<ColumnKey, boolean>>(loadVisible);
+  const selected = selectedIds ?? new Set<number>();
+  const selectedKeys = new Set([...selected].map(String));
 
   useEffect(() => {
     try {
@@ -169,8 +178,26 @@ export function RunsTable({
           />
         </div>
       )}
-      <Table aria-label="实验列表" size={compact ? "md" : "sm"} containerClassName="w-full">
+      <Table
+        aria-label="实验列表"
+        size={compact ? "md" : "sm"}
+        containerClassName="w-full"
+        selectionMode={selectable && !compact ? "multiple" : "none"}
+        selectedKeys={selectedKeys}
+        onSelectionChange={(keys) => {
+          if (!onSelectionChange) return;
+          const next = keys === "all"
+            ? new Set(runs.map((run) => run.id))
+            : new Set([...keys].map(Number));
+          onSelectionChange(next);
+        }}
+      >
         <TableHeader>
+          {selectable && !compact && (
+            <TableColumn className="w-10">
+              <Checkbox slot="selection" size="sm" aria-label="全选当前页实验" />
+            </TableColumn>
+          )}
           <TableColumn isRowHeader>{header("name", "实验")}</TableColumn>
           {shownColumns.map((column) => (
             <TableColumn key={column.key} className={column.align === "right" ? "text-right" : undefined}>
@@ -181,6 +208,11 @@ export function RunsTable({
         <TableBody>
           {runs.map((run) => (
             <TableRow key={run.id} id={String(run.id)}>
+              {selectable && !compact && (
+                <TableCell>
+                  <Checkbox slot="selection" size="sm" aria-label={`选择实验 #${run.id}`} />
+                </TableCell>
+              )}
               <TableCell>
                 <Link to={`/runs/${run.id}`} className="flex min-w-0 flex-col">
                   <span className="truncate text-body-medium text-text-primary hover:text-accent-400">

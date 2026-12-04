@@ -17,7 +17,6 @@ from ..models import (
     Checkpoint,
     Dataset,
     DatasetVersion,
-    ModelAsset,
     ModelRegistry,
     Run,
     RunGroup,
@@ -28,11 +27,11 @@ from ..models import (
     User,
     utcnow,
 )
-from ..schemas import InferenceRequest, RunCreate
+from ..schemas import InferenceRequest, RunBatchDelete, RunCreate
 from ..services.adapters import load_adapter
-from ..services.auth import require_user
-from ..services.files import cleanup_orphan_files
+from ..services.auth import require_admin, require_user
 from ..services.object_store import get_object_store
+from ..services.run_deletion import delete_run_records
 from ..services.run_queue import get_scheduler
 from ..services.splits import create_split_record
 from ..services.records import set_run_params, set_run_tags
@@ -385,35 +384,28 @@ def retry_run(run_id: int, session: Session = Depends(get_db)):
 
 
 @router.delete("/runs/{run_id}")
-def delete_run(run_id: int, session: Session = Depends(get_db)):
-    run = session.get(Run, run_id)
-    if run is None:
-        raise HTTPException(404, "Run not found")
-    asset = session.scalar(select(ModelAsset).where(ModelAsset.run_id == run.id))
-    if asset is not None:
+def delete_run(run_id: int, session: Session = Depends(get_db), user=Depends(require_admin)):
+    result = delete_run_records(session, [run_id])
+    if result["deleted"]:
+        return {"ok": True}
+    if result["blocked_assets"]:
+        asset = result["blocked_assets"][0]
         raise HTTPException(
             409,
-            f"该实验已生成模型资产「{asset.name}」（#{asset.id}），请先删除模型资产再删除实验",
+            f"该实验已生成模型资产「{asset['asset_name']}」（#{asset['asset_id']}），请先删除模型资产再删除实验",
         )
-    store = get_object_store()
-    file_ids: list[int] = []
-    for artifact in session.scalars(select(Artifact).where(Artifact.run_id == run.id)).all():
-        file_ids.append(artifact.file_id)
-        try:
-            store.delete(artifact.file.object_key)
-        except Exception:
-            pass
-    for checkpoint in session.scalars(select(Checkpoint).where(Checkpoint.run_id == run.id)).all():
-        file_ids.append(checkpoint.file_id)
-        try:
-            store.delete(checkpoint.file.object_key)
-        except Exception:
-            pass
-    session.delete(run)
-    session.flush()
-    cleanup_orphan_files(session, file_ids)
-    session.commit()
-    return {"ok": True}
+    if result["blocked_active"]:
+        raise HTTPException(409, "运行中或排队中的实验不能删除")
+    raise HTTPException(404, "Run not found")
+
+
+@router.post("/runs/batch-delete")
+def batch_delete_runs(
+    payload: RunBatchDelete,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    return delete_run_records(session, payload.ids)
 
 
 @router.get("/runs/{run_id}/logs")
