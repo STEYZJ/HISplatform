@@ -233,7 +233,7 @@ License:        GNU AGPLv3
    横向溢出、移动端导航和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
-   tests/ 有 47 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压、5 GB 上限）、split 指纹、
+   tests/ 有 49 个 pytest 用例，覆盖统一 5 GB 上传上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、
    原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库和知识图谱。
 
 7) 外部模型环境
@@ -313,7 +313,7 @@ License:        GNU AGPLv3
    - POST /api/papers/inspect 识别单个 PDF 的标题/作者/期刊/年份/DOI，供上传
      弹窗自动填写；POST /api/papers/upload-archive 解压 ZIP/TAR（含 .tar.gz、
      .tar.bz2、.tar.xz），对包内每个 PDF 自动识别元数据后入库，支持统一标签和
-     阅读状态；带路径穿越、200 MB/PDF、1 GB 压缩包、2 GB 解压上限保护。
+     阅读状态；带路径穿越、5 GB/PDF、5 GB 压缩包、20 GB 解压上限保护。
    - POST /api/papers/import-local 可把 data/literature/ 中尚未入库的 PDF
      导入；标题/作者/期刊/DOI 优先取 model_literature.json、dataset_literature.json
      的 pdf 字段，其次读取 PDF 内嵌元数据（pdfinfo），再按 Zotero / 下载文件名

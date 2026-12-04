@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { RiAddLine, RiDatabase2Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
-import { api, MAX_DATASET_ARCHIVE_BYTES, toast, uploadDataset } from "@/lib/api";
+import { api, MAX_UPLOAD_BYTES, UPLOAD_LIMIT_LABEL, toast, uploadDataset } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
@@ -130,7 +130,6 @@ const DATASET_UPLOAD_ACCEPT =
   ".mat,.npy,.npz,.tif,.tiff,.hdr,.img,.txt,.csv,.json,.zip,.tar,.gz,.tgz,.bz2,.tbz2,.xz,.txz";
 
 const ARCHIVE_PATTERN = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i;
-const ARCHIVE_LIMIT_LABEL = `${MAX_DATASET_ARCHIVE_BYTES / 1024 ** 3} GB`;
 
 function formatFileSize(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -150,11 +149,9 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
       toast("请填写名称并选择文件");
       return;
     }
-    const oversized = files.find(
-      (file) => ARCHIVE_PATTERN.test(file.name) && file.size > MAX_DATASET_ARCHIVE_BYTES,
-    );
+    const oversized = files.find((file) => file.size > MAX_UPLOAD_BYTES);
     if (oversized) {
-      toast(`压缩包 ${oversized.name} 超过 ${ARCHIVE_LIMIT_LABEL} 上限`);
+      toast(`文件 ${oversized.name} 超过 ${UPLOAD_LIMIT_LABEL} 上限`);
       return;
     }
     setLoading(true);
@@ -200,7 +197,7 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
             ))}
             {archiveCount > 0 && (
               <div className="mt-1 text-caption-2-regular text-text-tertiary">
-                {archiveCount} 个压缩包将在上传后自动解压，并识别其中的 cube 与 GT（单个最大 {ARCHIVE_LIMIT_LABEL}）。
+                {archiveCount} 个压缩包将在上传后自动解压，并识别其中的 cube 与 GT（单个最大 {UPLOAD_LIMIT_LABEL}）。
               </div>
             )}
           </div>

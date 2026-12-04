@@ -41,6 +41,7 @@ export interface FileUploadProps {
 }
 
 export function formatFileSize(bytes: number) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 * 1024) {
     const mb = bytes / (1024 * 1024);
     return `${mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10} MB`;

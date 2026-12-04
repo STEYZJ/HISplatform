@@ -38,6 +38,7 @@ from ..services.papers import (
     venue_facets,
     year_facets,
 )
+from ..services.upload_limits import limit_label
 from .serializers import paper_summary
 
 router = APIRouter(prefix="/api", tags=["papers"])
@@ -103,7 +104,7 @@ def _save_upload(upload: UploadFile, target: Path, max_bytes: int, label: str) -
         while chunk := upload.file.read(1024 * 1024):
             size += len(chunk)
             if size > max_bytes:
-                raise HTTPException(400, f"{label}超过大小上限")
+                raise HTTPException(400, f"{label}超过 {limit_label(max_bytes)} 上限")
             handle.write(chunk)
     if size == 0:
         raise HTTPException(400, f"{label}为空")

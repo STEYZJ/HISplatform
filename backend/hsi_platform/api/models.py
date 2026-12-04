@@ -13,6 +13,7 @@ from ..services.app_settings import get_app_settings
 from ..services.auth import require_admin, require_user
 from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.model_registry import sync_all_models
+from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
 from .serializers import model_summary
 
 router = APIRouter(prefix="/api", tags=["models"])
@@ -120,10 +121,19 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
     temp_dir = Path(tempfile.mkdtemp(prefix="model_package_"))
     archive = temp_dir / "package.zip"
     try:
+        if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                400, f"模型包超过 {limit_label(MAX_UPLOAD_BYTES)} 上限"
+            )
+        written = 0
         with open(archive, "wb") as handle:
-            shutil.copyfileobj(file.file, handle, length=1024 * 1024)
-        if archive.stat().st_size > 1024 * 1024 * 1024:
-            raise HTTPException(400, "模型包超过 1GB")
+            while chunk := file.file.read(1024 * 1024):
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        400, f"模型包超过 {limit_label(MAX_UPLOAD_BYTES)} 上限"
+                    )
+                handle.write(chunk)
         with zipfile.ZipFile(archive) as zf:
             members = zf.infolist()
             if len(members) > 20000:

@@ -8,6 +8,7 @@ from typing import BinaryIO
 
 from ..utils import ensure_within
 from .dataset_reader import DATA_SUFFIXES
+from .upload_limits import MAX_EXTRACTED_BYTES, MAX_UPLOAD_BYTES, limit_label
 
 logger = logging.getLogger(__name__)
 
@@ -22,14 +23,8 @@ ARCHIVE_SUFFIXES = (
     ".txz",
 )
 
-MAX_ARCHIVE_BYTES = 5 * 1024 * 1024 * 1024
-MAX_EXTRACTED_BYTES = 20 * 1024 * 1024 * 1024
+MAX_ARCHIVE_BYTES = MAX_UPLOAD_BYTES
 MAX_ARCHIVE_FILES = 20000
-
-
-def limit_label(byte_count: int) -> str:
-    """Render a byte limit as a whole-GB label for user-facing errors."""
-    return f"{byte_count // (1024**3)} GB"
 
 
 def is_dataset_archive(filename: str) -> bool:

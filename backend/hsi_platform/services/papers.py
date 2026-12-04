@@ -21,9 +21,10 @@ from .knowledge import paper_keyword_map
 from .literature import pdf_catalog
 from .object_store import get_object_store
 from .paper_rank import PAPER_PARTITIONS, cas_partition, normalize_venue
+from .upload_limits import MAX_UPLOAD_BYTES, limit_label
 
 PAPER_STATUSES = ("unread", "reading", "read")
-MAX_PAPER_BYTES = 200 * 1024 * 1024
+MAX_PAPER_BYTES = MAX_UPLOAD_BYTES
 MAX_CONTENT_CHARS = 300_000
 MAX_TAGS = 20
 MAX_TAG_LENGTH = 64
@@ -566,7 +567,7 @@ def create_paper_from_stream(
             while chunk := stream.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_PAPER_BYTES:
-                    raise ValueError("PDF 超过 200 MB 上限")
+                    raise ValueError(f"PDF 超过 {limit_label(MAX_PAPER_BYTES)} 上限")
                 handle.write(chunk)
         if size == 0:
             raise ValueError("PDF 文件为空")

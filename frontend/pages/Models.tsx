@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RiAddLine, RiBox3Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
-import { api, toast, uploadModelPackage } from "@/lib/api";
+import { api, MAX_UPLOAD_BYTES, toast, uploadModelPackage } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
@@ -247,7 +247,7 @@ export default function ModelsPage() {
         <ModalBody>
           <FileUpload
             allowedExtensions={["zip"]}
-            maxBytes={1024 * 1024 * 1024}
+            maxBytes={MAX_UPLOAD_BYTES}
             onUploadComplete={async (file) => {
               try {
                 const model = await uploadModelPackage(file);

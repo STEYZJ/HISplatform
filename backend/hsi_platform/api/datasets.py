@@ -21,12 +21,12 @@ from ..services.dataset_archives import (
     MAX_ARCHIVE_BYTES,
     extract_dataset_archive,
     is_dataset_archive,
-    limit_label,
 )
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
 from ..services.object_store import get_object_store
 from ..services.splits import create_split_record
 from ..services.records import fill_dataset_classes
+from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
 from .serializers import dataset_summary, dataset_version_summary, file_url, split_summary
 
 router = APIRouter(prefix="/api", tags=["datasets"])
@@ -152,15 +152,23 @@ def upload_dataset(
             filename = Path(upload.filename or "file.bin").name
             if not filename:
                 continue
-            if is_dataset_archive(filename):
-                size = getattr(upload, "size", None)
-                if size is not None and size > MAX_ARCHIVE_BYTES:
-                    raise HTTPException(
-                        400, f"压缩包 {filename} 超过 {limit_label(MAX_ARCHIVE_BYTES)} 上限"
-                    )
+            size = getattr(upload, "size", None)
+            if size is not None and size > MAX_UPLOAD_BYTES:
+                label = "压缩包" if is_dataset_archive(filename) else "文件"
+                raise HTTPException(
+                    400, f"{label} {filename} 超过 {limit_label(MAX_UPLOAD_BYTES)} 上限"
+                )
             target = _unique_upload_path(temp_dir, filename)
+            written = 0
             with open(target, "wb") as handle:
-                shutil.copyfileobj(upload.file, handle, length=1024 * 1024)
+                while chunk := upload.file.read(1024 * 1024):
+                    written += len(chunk)
+                    if written > MAX_UPLOAD_BYTES:
+                        raise HTTPException(
+                            400,
+                            f"文件 {filename} 超过 {limit_label(MAX_UPLOAD_BYTES)} 上限",
+                        )
+                    handle.write(chunk)
             if not is_dataset_archive(filename):
                 continue
             extract_dir = temp_dir / f"_extract_{index}"

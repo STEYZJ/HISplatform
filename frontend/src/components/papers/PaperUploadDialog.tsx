@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { RiFilePdf2Line, RiFileZipLine, RiUploadCloud2Line } from "@remixicon/react";
-import { inspectPaper, uploadPaper, uploadPaperArchive, toast } from "@/lib/api";
+import { inspectPaper, MAX_UPLOAD_BYTES, UPLOAD_LIMIT_LABEL, uploadPaper, uploadPaperArchive, toast } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
@@ -54,6 +54,10 @@ export function PaperUploadDialog({
     const archiveFile = ARCHIVE_PATTERN.test(next.name);
     if (!pdfFile && !archiveFile) {
       toast("请选择 PDF 或 .zip / .tar 压缩包");
+      return;
+    }
+    if (next.size > MAX_UPLOAD_BYTES) {
+      toast(`文件超过 ${UPLOAD_LIMIT_LABEL} 上限`);
       return;
     }
     setFile(next);
@@ -144,7 +148,7 @@ export function PaperUploadDialog({
             {file ? "点击可重新选择文件" : "拖拽 PDF 或压缩包到这里，或点击选择"}
           </span>
           <span className="mt-1 text-body-regular text-text-tertiary">
-            {file ? formatBytes(file.size) : "单个 PDF 最大 200 MB，压缩包最大 1 GB"}
+            {file ? formatBytes(file.size) : `单个 PDF 或压缩包最大 ${UPLOAD_LIMIT_LABEL}`}
           </span>
           <input
             ref={inputRef}
