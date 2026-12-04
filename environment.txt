@@ -334,7 +334,11 @@ License:        GNU AGPLv3
      当前库内 94 篇无文件哈希、正文指纹、DOI 或标题重复。
    - 论文库列表每页 18 篇，底部显示“第 X–Y 篇，共 N 篇”和分页控件；搜索/筛选变化
      自动回到第 1 页，删除当前页最后一篇时会回退一页。
-   - tests/test_papers.py 16 项通过；全量 pytest 33 项通过；前端 tsc + vite
+   - 关键词：复用知识图谱的 TF-IDF 提取结果（paper_keyword_map 缓存），论文列表
+     返回每篇的 keywords 和关键词 facets（当前 371 个）；GET /api/papers?keyword=…
+     按关键词精确筛选；卡片显示 3 个关键词，点击即筛选；详情页显示全部关键词。
+     关键词与标签分开：标签是用户维护的，关键词是从标题/摘要/正文自动提取的。
+   - tests/test_papers.py 17 项通过；全量 pytest 37 项通过；前端 tsc + vite
      build 通过。
 
 16) 论文知识图谱与 Obsidian 导出
@@ -353,9 +357,7 @@ License:        GNU AGPLv3
    - GET /api/knowledge/obsidian 导出 Obsidian 兼容仓库：Papers/、Authors/、
      Venues/、Keywords/、Tags/、Years/、Partitions/、知识库.md、README.md；
      YAML frontmatter + [[wikilink]] + Obsidian 标签；不包含 PDF 附件。
-   - tests/test_knowledge.py 2 项通过；本次全量 pytest 32 通过 / 1 失败：
-     并发 agent 改动把 model package 无 manifest 的行为从 422 改成自动适配，
-     tests/test_model_import.py 的旧断言尚未同步，与知识图谱无关。
+   - tests/test_knowledge.py 2 项通过；全量 pytest 37 项通过。
    - 顺带修复：并发开发中的 agent_messages 模型同时使用 session_id index=True
      和同名复合索引，导致 create_all 报 duplicate index；已移除列上的 index=True。
 
@@ -370,3 +372,28 @@ Docker 镜像:    hsi-model-runner:cu118（15.9GB，已构建；容器内 torch 
 运行方式:       HISPLATFORM_MODEL_RUNTIME=docker（本地 .env 已启用；GCN 适配器 runtime=host）
 注意:           lzj 已执行 usermod；旧 shell 需要重新登录或使用 sg docker。
                 GCN 的 TF1 环境不在该镜像中，适配器显式 runtime=host。
+
+--------------------------------------------------------------------
+AI Agent / OCRA（2026-12-04 验证）
+--------------------------------------------------------------------
+
+内置路由:       OCRA（平台后端 services/agent）
+原生模型:       通过 HISPLATFORM_AGENT_API_BASE / API_KEY / MODEL 配置 OpenAI 兼容接口
+               当前未配置原生模型 key，因此默认路由到本机 CLI
+
+本机可用 agent CLI:
+  Claude Code   2.1.302  /home/lzj/.local/bin/claude
+  Codex CLI     0.160.1  /usr/local/bin/codex
+  ZCode         4.1.2    /home/lzj/.zcode/server/bin/zcode
+  OpenCode      v2.2.5   /home/lzj/.npm-global/bin/opencode
+  Orca          1.4.269  /home/lzj/.local/bin/orca（桌面运行时已运行）
+
+Orca 集成:
+  - 已用 `orca repo add --path .` 注册当前仓库，工作区 selector 为 path:<repo>
+  - 平台通过 `orca agent launch --agent <id> --prompt ... --surface chat --json`
+    启动会话，再轮询 `orca agent read <session-id> --json` 读取回复
+  - 可用 agent: claude, claude-agent-teams, codex, opencode, opencode2
+
+说明:
+  - 以上 CLI 版本由程序自动探测；路径可用 HISPLATFORM_AGENT_*_BIN 覆盖。
+  - 不记录任何 API key、token 或账号凭据。
