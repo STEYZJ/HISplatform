@@ -1,17 +1,29 @@
 from __future__ import annotations
 
+import shutil
+import uuid
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..db import get_db
 from ..models import Paper
 from ..schemas import PaperUpdate
 from ..services.auth import require_user
+from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is_pdf_archive
 from ..services.papers import (
+    MAX_PAPER_BYTES,
+    PAPER_STATUSES,
     apply_update,
+    catalog_index,
     create_paper_from_stream,
     delete_paper,
     import_local_papers,
+    import_pdf_path,
+    inspect_pdf_metadata,
+    paper_dedupe_keys,
     paper_stats,
     query_papers,
     tag_facets,
@@ -43,6 +55,19 @@ def _parse_year(value: str) -> int | None:
     if not 1900 <= year <= 2100:
         raise HTTPException(400, "年份需在 1900–2100 之间")
     return year
+
+
+def _save_upload(upload: UploadFile, target: Path, max_bytes: int, label: str) -> int:
+    size = 0
+    with open(target, "wb") as handle:
+        while chunk := upload.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > max_bytes:
+                raise HTTPException(400, f"{label}超过大小上限")
+            handle.write(chunk)
+    if size == 0:
+        raise HTTPException(400, f"{label}为空")
+    return size
 
 
 @router.get("/papers")
@@ -121,6 +146,98 @@ def upload_paper(
         session.rollback()
         raise HTTPException(400, f"上传失败：{exc}") from exc
     return paper_summary(session, paper)
+
+
+@router.post("/papers/inspect")
+def inspect_paper(
+    file: UploadFile = File(...),
+    user=Depends(require_user),
+):
+    filename = Path(file.filename or "paper.pdf").name
+    if not filename.lower().endswith(".pdf"):
+        raise HTTPException(400, "仅支持识别 PDF 文件")
+    settings = get_settings()
+    temp_dir = settings.data_dir / "tmp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = temp_dir / f"inspect_{uuid.uuid4().hex}.pdf"
+    try:
+        _save_upload(file, temp_path, MAX_PAPER_BYTES, "PDF ")
+        return inspect_pdf_metadata(temp_path, filename)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, f"识别失败：{exc}") from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+@router.post("/papers/upload-archive")
+def upload_paper_archive(
+    file: UploadFile = File(...),
+    status: str = Form("unread"),
+    tags: str = Form(""),
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    filename = Path(file.filename or "papers.zip").name
+    if not is_pdf_archive(filename):
+        raise HTTPException(400, "请上传 .zip、.tar、.tar.gz 或 .tgz 压缩包")
+    if status not in PAPER_STATUSES:
+        raise HTTPException(400, "无效的阅读状态")
+
+    settings = get_settings()
+    temp_root = settings.data_dir / "tmp"
+    temp_dir = temp_root / f"paper_archive_{uuid.uuid4().hex}"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    archive_path = temp_dir / filename
+    try:
+        _save_upload(file, archive_path, MAX_ARCHIVE_BYTES, "压缩包")
+        extracted = extract_pdf_archive(archive_path, temp_dir / "extracted")
+        if not extracted:
+            raise HTTPException(400, "压缩包中没有 PDF 文件")
+
+        catalog, catalog_by_title = catalog_index()
+        hashes, titles = paper_dedupe_keys(session)
+        imported: list[dict] = []
+        skipped = 0
+        errors: list[dict] = []
+        for path in extracted:
+            try:
+                paper = import_pdf_path(
+                    session,
+                    path,
+                    owner=user,
+                    status=status,
+                    tags=_parse_tags(tags),
+                    hashes=hashes,
+                    titles=titles,
+                    catalog=catalog,
+                    catalog_by_title=catalog_by_title,
+                )
+                if paper is None:
+                    skipped += 1
+                else:
+                    imported.append(paper_summary(session, paper))
+            except Exception as exc:  # noqa: BLE001 - one bad PDF must not stop the batch
+                errors.append({"file": path.name, "error": str(exc)})
+        session.commit()
+        return {
+            "imported": len(imported),
+            "skipped": skipped,
+            "errors": errors,
+            "papers": imported,
+        }
+    except HTTPException:
+        session.rollback()
+        raise
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise HTTPException(400, f"压缩包导入失败：{exc}") from exc
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @router.post("/papers/import-local")

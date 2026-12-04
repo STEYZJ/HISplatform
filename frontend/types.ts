@@ -132,6 +132,23 @@ export interface Paper {
   updated_at: string | null;
 }
 
+export interface PaperMetadata {
+  filename: string;
+  title: string;
+  authors: string;
+  venue: string;
+  year: number | null;
+  doi: string;
+  url: string;
+}
+
+export interface PaperArchiveResult {
+  imported: number;
+  skipped: number;
+  errors: { file: string; error: string }[];
+  papers: Paper[];
+}
+
 export interface PaperTagFacet {
   name: string;
   count: number;

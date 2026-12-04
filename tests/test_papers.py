@@ -1,8 +1,19 @@
 from __future__ import annotations
 
+import io
+import tarfile
+import zipfile
 from types import SimpleNamespace
 
 PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+
+
+def _zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries:
+            archive.writestr(name, data)
+    return buffer.getvalue()
 
 
 def test_paper_library_upload_and_manage(isolated_platform):
@@ -144,3 +155,134 @@ def test_import_local_parses_filename_and_dedupes_title(isolated_platform, monke
         assert items[0]["title"] == "A Novel Hyperspectral Method for Testing"
         assert items[0]["authors"] == "Smith et al."
         assert items[0]["year"] == 2021
+
+
+def test_inspect_paper_metadata(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/inspect",
+            files={
+                "file": (
+                    "Smith 等 - 2021 - A Novel Hyperspectral Method for Testing.pdf",
+                    PDF_BYTES,
+                    "application/pdf",
+                )
+            },
+        )
+        assert response.status_code == 200, response.text
+        meta = response.json()
+        assert meta["title"] == "A Novel Hyperspectral Method for Testing"
+        assert meta["authors"] == "Smith et al."
+        assert meta["year"] == 2021
+
+
+def test_archive_upload_extracts_and_autofills(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        existing = client.post(
+            "/api/papers/upload",
+            data={"title": "Existing Paper", "authors": "A. Author", "year": "2020"},
+            files={"file": ("existing.pdf", PDF_BYTES, "application/pdf")},
+        )
+        assert existing.status_code == 200, existing.text
+
+        archive = _zip_bytes([
+            ("papers/Smith 等 - 2021 - A Novel Hyperspectral Method for Testing.pdf", PDF_BYTES + b"smith"),
+            ("papers/2025_ICML_Predictive_Dynamic_Fusion.pdf", PDF_BYTES + b"fusion"),
+            ("notes/readme.txt", b"ignore me"),
+            ("papers/duplicate.pdf", PDF_BYTES),
+        ])
+        response = client.post(
+            "/api/papers/upload-archive",
+            data={"tags": "lab, HSI", "status": "reading"},
+            files={"file": ("papers.zip", archive, "application/zip")},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["imported"] == 2
+        assert result["skipped"] == 1
+        assert result["errors"] == []
+
+        titles = {paper["title"] for paper in result["papers"]}
+        assert "A Novel Hyperspectral Method for Testing" in titles
+        assert "Predictive Dynamic Fusion" in titles
+        for paper in result["papers"]:
+            assert paper["status"] == "reading"
+            assert set(paper["tags"]) == {"lab", "HSI"}
+
+        stats = client.get("/api/papers").json()["stats"]
+        assert stats["total"] == 3
+        assert stats["reading"] == 2
+
+
+def test_archive_upload_supports_targz(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        info = tarfile.TarInfo("folder/Smith 等 - 2021 - A Novel Hyperspectral Method for Testing.pdf")
+        info.size = len(PDF_BYTES)
+        archive.addfile(info, io.BytesIO(PDF_BYTES))
+    payload = buffer.getvalue()
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/upload-archive",
+            files={"file": ("papers.tar.gz", payload, "application/gzip")},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["imported"] == 1
+        assert result["papers"][0]["title"] == "A Novel Hyperspectral Method for Testing"
+
+
+def test_archive_upload_rejects_path_traversal(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    archive = _zip_bytes([("../evil.pdf", PDF_BYTES)])
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/upload-archive",
+            files={"file": ("bad.zip", archive, "application/zip")},
+        )
+        assert response.status_code == 400
+        assert "非法" in response.json()["detail"]
+
+
+def test_single_upload_autofills_blank_metadata(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/upload",
+            files={
+                "file": (
+                    "Smith 等 - 2021 - A Novel Hyperspectral Method for Testing.pdf",
+                    PDF_BYTES,
+                    "application/pdf",
+                )
+            },
+        )
+        assert response.status_code == 200, response.text
+        paper = response.json()
+        assert paper["title"] == "A Novel Hyperspectral Method for Testing"
+        assert paper["authors"] == "Smith et al."
+        assert paper["year"] == 2021

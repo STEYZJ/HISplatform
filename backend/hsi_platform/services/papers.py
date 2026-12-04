@@ -221,9 +221,12 @@ def _pdfinfo_metadata(path: Path) -> dict[str, Any]:
     }
 
 
-def _resolve_paper_metadata(path: Path, catalog_entry: dict | None) -> dict[str, Any]:
+def _resolve_paper_metadata(
+    path: Path, catalog_entry: dict | None, filename: str | None = None
+) -> dict[str, Any]:
+    name = filename or path.name
     embedded = _pdfinfo_metadata(path)
-    parsed = parse_filename_metadata(path.name)
+    parsed = parse_filename_metadata(name)
     sources = [catalog_entry or {}, embedded, parsed]
 
     def pick(key: str, default: Any = "") -> Any:
@@ -233,7 +236,7 @@ def _resolve_paper_metadata(path: Path, catalog_entry: dict | None) -> dict[str,
                 return value
         return default
 
-    title = _clean_text(pick("title")) or _title_from_filename(path.name)
+    title = _clean_text(pick("title")) or _title_from_filename(name)
     doi = _clean_text(pick("doi"))
     url = _clean_text(pick("url"))
     if not url and doi:
@@ -246,6 +249,109 @@ def _resolve_paper_metadata(path: Path, catalog_entry: dict | None) -> dict[str,
         "doi": doi,
         "url": url,
     }
+
+
+def catalog_index() -> tuple[dict[str, dict], dict[str, dict]]:
+    catalog = pdf_catalog()
+    by_title = {
+        _normalize_title_key(entry.get("title", "")): entry
+        for entry in catalog.values()
+        if entry.get("title")
+    }
+    return catalog, by_title
+
+
+def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str]]:
+    hashes = {
+        row[0]
+        for row in session.execute(
+            select(FileRecord.sha256).join(Paper, Paper.file_id == FileRecord.id)
+        ).all()
+        if row[0]
+    }
+    titles = {
+        _normalize_title_key(title)
+        for (title,) in session.execute(select(Paper.title)).all()
+    }
+    return hashes, titles
+
+
+def inspect_pdf_metadata(path: Path, filename: str | None = None) -> dict[str, Any]:
+    catalog, by_title = catalog_index()
+    name = filename or path.name
+    entry = catalog.get(name)
+    if entry is None:
+        entry = by_title.get(_normalize_title_key(parse_filename_metadata(name)["title"]))
+    resolved = _resolve_paper_metadata(path, entry, name)
+    resolved["filename"] = name
+    return resolved
+
+
+def import_pdf_path(
+    session: Session,
+    path: Path,
+    *,
+    owner: Any = None,
+    status: str = "unread",
+    tags: Iterable[str] | None = None,
+    hashes: set[str] | None = None,
+    titles: set[str] | None = None,
+    catalog: dict[str, dict] | None = None,
+    catalog_by_title: dict[str, dict] | None = None,
+) -> Paper | None:
+    """Import one PDF file; returns None when it duplicates an existing paper."""
+    if status not in PAPER_STATUSES:
+        raise ValueError("无效的阅读状态")
+    catalog = catalog if catalog is not None else pdf_catalog()
+    if catalog_by_title is None:
+        catalog_by_title = {
+            _normalize_title_key(entry.get("title", "")): entry
+            for entry in catalog.values()
+            if entry.get("title")
+        }
+    if hashes is None or titles is None:
+        known_hashes, known_titles = paper_dedupe_keys(session)
+        hashes = known_hashes if hashes is None else hashes
+        titles = known_titles if titles is None else titles
+
+    digest = sha256_file(path)
+    if digest in hashes:
+        return None
+    entry = catalog.get(path.name)
+    if entry is None:
+        entry = catalog_by_title.get(
+            _normalize_title_key(parse_filename_metadata(path.name)["title"])
+        )
+    resolved = _resolve_paper_metadata(path, entry)
+    title_key = _normalize_title_key(resolved["title"])
+    if title_key and title_key in titles:
+        return None
+
+    record = put_path_as_file(
+        session,
+        f"papers/{uuid.uuid4().hex}.pdf",
+        path,
+        filename=path.name,
+        content_type="application/pdf",
+    )
+    paper = Paper(
+        title=resolved["title"],
+        authors=resolved["authors"],
+        venue=resolved["venue"],
+        year=resolved["year"],
+        doi=resolved["doi"],
+        url=resolved["url"],
+        status=status,
+        file_id=record.id,
+        owner_id=getattr(owner, "id", None),
+    )
+    paper.tags = [PaperTag(name=name) for name in normalize_tags(tags)]
+    session.add(paper)
+    session.flush()
+    hashes.add(digest)
+    if title_key:
+        titles.add(title_key)
+    return paper
 
 
 def create_paper_from_stream(
@@ -285,6 +391,7 @@ def create_paper_from_stream(
                 handle.write(chunk)
         if size == 0:
             raise ValueError("PDF 文件为空")
+        auto = _resolve_paper_metadata(temp_path, pdf_catalog().get(filename), filename)
         record = put_path_as_file(
             session,
             f"papers/{uuid.uuid4().hex}.pdf",
@@ -296,12 +403,12 @@ def create_paper_from_stream(
         temp_path.unlink(missing_ok=True)
 
     paper = Paper(
-        title=(title or "").strip() or _title_from_filename(filename),
-        authors=(authors or "").strip(),
-        venue=(venue or "").strip(),
-        year=_safe_year(year),
-        doi=(doi or "").strip(),
-        url=(url or "").strip(),
+        title=(title or "").strip() or auto["title"],
+        authors=(authors or "").strip() or auto["authors"],
+        venue=(venue or "").strip() or auto["venue"],
+        year=_safe_year(year) or auto["year"],
+        doi=(doi or "").strip() or auto["doi"],
+        url=(url or "").strip() or auto["url"],
         abstract=abstract or "",
         notes=notes or "",
         status=status,
@@ -320,59 +427,25 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
     result: dict[str, Any] = {"imported": 0, "skipped": 0, "errors": [], "directory": str(directory)}
     if not directory.is_dir():
         return result
-    catalog = pdf_catalog()
-    catalog_by_title = {
-        _normalize_title_key(entry.get("title", "")): entry
-        for entry in catalog.values()
-        if entry.get("title")
-    }
-    existing_titles = {
-        _normalize_title_key(title)
-        for (title,) in session.execute(select(Paper.title)).all()
-    }
+    catalog, catalog_by_title = catalog_index()
+    hashes, titles = paper_dedupe_keys(session)
     for path in sorted(directory.iterdir()):
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
         try:
-            digest = sha256_file(path)
-            exists = session.scalar(
-                select(Paper.id)
-                .join(FileRecord, Paper.file_id == FileRecord.id)
-                .where(FileRecord.sha256 == digest)
-                .limit(1)
-            )
-            if exists is not None:
-                result["skipped"] += 1
-                continue
-            meta = catalog.get(path.name)
-            if meta is None:
-                parsed_title = parse_filename_metadata(path.name)["title"]
-                meta = catalog_by_title.get(_normalize_title_key(parsed_title))
-            resolved = _resolve_paper_metadata(path, meta)
-            title_key = _normalize_title_key(resolved["title"])
-            if title_key and title_key in existing_titles:
-                result["skipped"] += 1
-                continue
-            record = put_path_as_file(
+            paper = import_pdf_path(
                 session,
-                f"papers/{uuid.uuid4().hex}.pdf",
                 path,
-                filename=path.name,
-                content_type="application/pdf",
+                owner=owner,
+                hashes=hashes,
+                titles=titles,
+                catalog=catalog,
+                catalog_by_title=catalog_by_title,
             )
-            paper = Paper(
-                title=resolved["title"],
-                authors=resolved["authors"],
-                venue=resolved["venue"],
-                year=resolved["year"],
-                doi=resolved["doi"],
-                url=resolved["url"],
-                file_id=record.id,
-                owner_id=getattr(owner, "id", None),
-            )
-            session.add(paper)
-            existing_titles.add(title_key)
-            result["imported"] += 1
+            if paper is None:
+                result["skipped"] += 1
+            else:
+                result["imported"] += 1
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the import
             result["errors"].append({"file": path.name, "error": str(exc)})
     session.flush()

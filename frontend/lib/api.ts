@@ -10,7 +10,9 @@ import type {
   ModelAssetGroup,
   GroupInfo,
   Paper,
+  PaperArchiveResult,
   PaperList,
+  PaperMetadata,
   SearchResults,
   TmuxSession,
   ModelInfo,
@@ -253,6 +255,55 @@ export function uploadDataset(
 }
 
 
+function postFormWithProgress<T>(
+  path: string,
+  form: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}${path}`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(new Error("Invalid response"));
+        }
+      } else {
+        try {
+          const detail = JSON.parse(xhr.responseText);
+          reject(new Error(detail.detail || xhr.statusText));
+        } catch {
+          reject(new Error(xhr.statusText));
+        }
+      }
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.send(form);
+  });
+}
+
+export async function inspectPaper(file: File): Promise<PaperMetadata> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch(`${BASE}/papers/inspect`, { method: "POST", body: form });
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const payload = await response.json();
+      detail = payload.detail || detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as PaperMetadata;
+}
+
 export function uploadPaper(
   payload: {
     file: File;
@@ -269,36 +320,23 @@ export function uploadPaper(
   },
   onProgress?: (percent: number) => void,
 ): Promise<Paper> {
-  return new Promise((resolve, reject) => {
-    const form = new FormData();
-    form.append("file", payload.file, payload.file.name);
-    Object.entries(payload).forEach(([key, value]) => {
-      if (key !== "file" && value) form.append(key, String(value));
-    });
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${BASE}/papers/upload`);
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as Paper);
-        } catch {
-          reject(new Error("Invalid response"));
-        }
-      } else {
-        try {
-          const detail = JSON.parse(xhr.responseText);
-          reject(new Error(detail.detail || xhr.statusText));
-        } catch {
-          reject(new Error(xhr.statusText));
-        }
-      }
-    };
-    xhr.onerror = () => reject(new Error("Upload failed"));
-    xhr.send(form);
+  const form = new FormData();
+  form.append("file", payload.file, payload.file.name);
+  Object.entries(payload).forEach(([key, value]) => {
+    if (key !== "file" && value) form.append(key, String(value));
   });
+  return postFormWithProgress<Paper>("/papers/upload", form, onProgress);
+}
+
+export function uploadPaperArchive(
+  payload: { file: File; status?: string; tags?: string },
+  onProgress?: (percent: number) => void,
+): Promise<PaperArchiveResult> {
+  const form = new FormData();
+  form.append("file", payload.file, payload.file.name);
+  if (payload.status) form.append("status", payload.status);
+  if (payload.tags) form.append("tags", payload.tags);
+  return postFormWithProgress<PaperArchiveResult>("/papers/upload-archive", form, onProgress);
 }
 
 
