@@ -1,12 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine, RiSettings4Line } from "@remixicon/react";
+import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
-import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
 
@@ -20,7 +18,6 @@ const PATH_LABELS: Record<string, string> = {
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const { canEdit } = useAuth();
-  const [selectedGpu, setSelectedGpu] = useState<number | null>(null);
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
   return (
@@ -79,31 +76,11 @@ export default function SettingsPage() {
       </div>
 
       <Surface>
-        <SectionHeader title={<span className="inline-flex items-center gap-2"><RiSettings4Line className="size-5 text-accent-400" />GPU</span>} subtitle={`${data.gpus.length} 张设备`} />
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          {data.gpus.map((gpu) => (
-            <button
-              key={gpu.index}
-              type="button"
-              onClick={() => setSelectedGpu(gpu.index)}
-              className="rounded-xl bg-background-primary-default p-3 text-left transition hover:bg-background-secondary-hover"
-            >
-              <div className="flex items-center justify-between text-body-regular text-text-primary"><span>GPU {gpu.index} · {gpu.name}</span><span className="font-mono text-caption-1-medium text-text-tertiary">{gpu.utilization}%</span></div>
-              <ProgressBar aria-label={`GPU ${gpu.index}`} value={gpu.memory_used_mb} minValue={0} maxValue={gpu.memory_total_mb} showValueLabel={false} className="mt-2" />
-              <div className="mt-1 flex justify-between font-mono text-caption-2-regular text-text-tertiary"><span>{Math.round(gpu.memory_used_mb / 1024)} / {Math.round(gpu.memory_total_mb / 1024)} GB</span></div>
-              <div className="mt-1 text-caption-2-regular text-text-tertiary">点击查看进程与所属用户</div>
-            </button>
-          ))}
-        </div>
-      </Surface>
-
-      <Surface>
         <SectionHeader title={<span className="inline-flex items-center gap-2"><RiDatabase2Line className="size-5 text-accent-400" />数据维护</span>} />
         <p className="mt-3 text-body-regular text-text-tertiary">所有数据集、权重文件、分类图、日志和划分都保存在对象存储中；SQLite 只保存元数据、指标和索引。</p>
         <pre className="mt-3 rounded-xl bg-background-primary-default p-3 font-mono text-caption-1-medium text-text-secondary">{`source ~/miniconda3/etc/profile.d/conda.sh\nconda activate hsi-platform\npython scripts/ingest_all_datasets.py`}</pre>
       </Surface>
 
-      <GpuDetailModal gpuIndex={selectedGpu} onClose={() => setSelectedGpu(null)} />
     </AppFrame>
   );
 }

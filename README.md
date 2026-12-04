@@ -291,7 +291,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | My account | `/account` | Current user profile: display name and password |
 | Users & permissions | `/users` | Admin only: account list, add users, roles/status, password reset |
 | Audit logs | `/audit-logs` | Admin only: login/logout, page reads and write-operation audit trail with user/method/result/time filters |
-| Settings | `/settings` | System info, storage, GPU cards (click for processes, owners, memory and commands), model sync |
+| Settings | `/settings` | System info, storage, model sync |
 
 ## Workflow (dataset → split → run → compare)
 
