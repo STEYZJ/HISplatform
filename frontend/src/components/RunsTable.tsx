@@ -139,6 +139,7 @@ export function RunsTable({
   selectable = false,
   selectedIds,
   onSelectionChange,
+  toolbar,
 }: {
   runs: RunSummary[];
   compact?: boolean;
@@ -147,6 +148,7 @@ export function RunsTable({
   selectable?: boolean;
   selectedIds?: Set<number>;
   onSelectionChange?: (ids: Set<number>) => void;
+  toolbar?: ReactNode;
 }) {
   const [visible, setVisible] = useState<Record<ColumnKey, boolean>>(loadVisible);
   const selected = selectedIds ?? new Set<number>();
@@ -170,7 +172,8 @@ export function RunsTable({
   return (
     <div className="flex flex-col gap-2">
       {!compact && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">{toolbar}</div>
           <ColumnPicker
             options={COLUMNS.map(({ key, label }) => ({ key, label }))}
             visible={visible}

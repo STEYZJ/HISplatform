@@ -101,19 +101,6 @@ export default function RunsPage() {
             <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); setSelectedIds(new Set()); }} />
           </Surface>
           <Surface>
-            {isAdmin && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-caption-1-medium text-text-tertiary">已选 {selectedIds.size} 条</span>
-                <Button
-                  variant="danger"
-                  leadingIcon={RiDeleteBinLine}
-                  disabled={!selectedIds.size}
-                  onClick={openDelete}
-                >
-                  删除所选
-                </Button>
-              </div>
-            )}
             {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? (
               <RunsTable
                 runs={data.items}
@@ -122,6 +109,20 @@ export default function RunsPage() {
                 selectable={isAdmin}
                 selectedIds={selectedIds}
                 onSelectionChange={setSelectedIds}
+                toolbar={isAdmin ? (
+                  <>
+                    <span className="text-caption-1-medium text-text-tertiary">已选 {selectedIds.size} 条</span>
+                    <Button
+                      size="small"
+                      variant="danger"
+                      leadingIcon={RiDeleteBinLine}
+                      disabled={!selectedIds.size}
+                      onClick={openDelete}
+                    >
+                      删除所选
+                    </Button>
+                  </>
+                ) : undefined}
               />
             ) : (
               <EmptyState icon={<RiFlaskLine className="size-6" />} title="还没有实验" description="创建实验后，训练与推理记录会出现在这里。" action={canEdit ? <Button onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined} />
@@ -177,7 +178,7 @@ export default function RunsPage() {
         <ModalFooter>
           <Button variant="secondary" onClick={() => setDeleteOpen(false)} disabled={deleting}>取消</Button>
           <Button
-            variant={deleteCountdown > 0 ? "secondary" : "primary"}
+            variant={deleteCountdown > 0 ? "secondary" : "danger"}
             disabled={deleteCountdown > 0 || deleting}
             onClick={confirmDelete}
           >
