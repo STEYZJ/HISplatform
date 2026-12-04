@@ -26,7 +26,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 ## 功能特性
 
-- **数据集入库**：扫描本地目录或通过页面上传 `.mat`、`.npy`、`.npz`、`.tif/.tiff`、官方 split 掩膜等文件；自动识别三维 cube 和二维 GT，统计类别与标注像素数，生成 RGB/GT 预览图。
+- **数据集入库**：扫描本地目录或通过页面上传 `.mat`、`.npy`、`.npz`、`.tif/.tiff`、官方 split 掩膜等文件，也支持直接上传 `.zip`、`.tar`、`.tar.gz` 等压缩包（自动解压并做路径安全校验）；自动识别三维 cube 和二维 GT，统计类别与标注像素数，生成 RGB/GT 预览图。
 - **版本化数据集**：同一数据集可保留多个版本；每个版本有形状、波段数、数据类型、类别表、文件清单和警告信息。
 - **多数据集实验**：先选模型，再多选该模型支持的数据集；同一套参数和划分方式会分别在每个数据集上创建实验。
 - **数据划分**：支持自动默认、逐类比例、每类固定数量、手动填写每类 train/val/test，以及已有划分和数据集参考协议。
@@ -68,7 +68,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 37 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。
+- **自动化测试**：已有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -239,7 +239,7 @@ python scripts/ingest_all_datasets.py --only Indian_pines PaviaU
 python scripts/ingest_all_datasets.py --force
 ```
 
-也可以直接使用页面“数据集 → 从源目录入库”，或上传文件。
+也可以直接使用页面“数据集 → 从源目录入库”，或上传文件 / 压缩包。
 
 ### 5. 启动平台
 
@@ -320,7 +320,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 页面 | 路径 | 主要功能 |
 | --- | --- | --- |
 | 仪表盘 | `/` | 数据集/模型/实验计数，对象存储与 GPU 状态，最近/运行中/OA 最高的实验，按用户切换的贡献热力图，当前队列（可点击切换调度队列 / tmux 会话，含所属用户） |
-| 数据集 | `/datasets` | 搜索、从源目录入库、上传文件、预览缩略图；卡片显示数据集发布时间；管理员可在详情页删除数据集 |
+| 数据集 | `/datasets` | 搜索、从源目录入库、上传文件或 ZIP/TAR 压缩包（自动解压）、预览缩略图；卡片显示数据集发布时间；管理员可在详情页删除数据集 |
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、发布时间、RGB/GT 预览、来源论文、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor）；管理员可删除模型（从库移除，历史保留） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
@@ -343,7 +343,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 
 ### 1. 数据集
 
-- 小数据量或零散文件：页面“数据集 → 上传数据集”，选择 `name`、可选 `slug` 和文件。
+- 小数据量或零散文件：页面“数据集 → 上传数据集”，选择 `name`、可选 `slug` 和文件；也可以直接选择 `.zip` / `.tar.gz` 等压缩包，平台会先解压、去掉压缩包顶层的单一目录，再识别其中的 cube/GT。
 - 批量本地数据：把数据集目录放在 `HISPLATFORM_DATASET_SOURCE_ROOT` 下，执行 `python scripts/ingest_all_datasets.py`，或页面“从源目录入库”。
 - 每个目录会成为一个数据集；目录内自动识别 cube/GT；支持的文件后缀见架构文档。
 - 原始数据已复制到项目内 `data/dataset/`（由 `HISPLATFORM_DATASET_SOURCE_ROOT` 指定，已 gitignore）；入库时文件被上传到对象存储，训练缓存放在 `var/cache`。外部原始数据集不会再被写入。
@@ -612,7 +612,7 @@ doctor:
 
 ## 测试与验证
 
-已有 37 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。已有验证包括：
+已有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。

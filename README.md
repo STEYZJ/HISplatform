@@ -23,12 +23,12 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: thirty-seven pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, the paper library (archives, deduplication, partition/keyword filters, full-text and fuzzy search), and the knowledge graph/Obsidian export.
+- **Automated tests**: forty-two pytest tests cover ingestion (including ZIP/TAR dataset uploads), split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, the paper library (archives, deduplication, partition/keyword filters, full-text and fuzzy search), and the knowledge graph/Obsidian export.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
 
-- **Dataset ingestion**: scan a local directory or upload `.mat`, `.npy`, `.npz`, `.tif/.tiff`, and official split masks; auto-detect the 3-D cube and 2-D ground truth; compute class counts and labeled pixels; generate RGB/GT previews.
+- **Dataset ingestion**: scan a local directory or upload `.mat`, `.npy`, `.npz`, `.tif/.tiff`, and official split masks; ZIP/TAR archives (`.zip`, `.tar`, `.tar.gz`, ...) are also accepted, safely extracted, and unwrapped from a single top-level folder. Auto-detect the 3-D cube and 2-D ground truth; compute class counts and labeled pixels; generate RGB/GT previews.
 - **Versioned datasets**: each dataset can have multiple versions with shape, bands, dtype, class table, file list, and warnings.
 - **Multi-dataset runs**: choose a model first, then select one or more compatible datasets; the same parameters and split policy are applied to each dataset as separate runs.
 - **Splits**: automatic defaults, per-class ratios, per-class fixed counts, manual per-class train/val/test counts, existing splits, reference protocols, and predefined masks.
@@ -282,7 +282,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Page | Path | Main functions |
 | --- | --- | --- |
 | Dashboard | `/` | Dataset/model/run counts, storage and GPU status, recent/running/best runs, contribution heatmap switchable by user, current queue with click-switch between scheduler queue and tmux sessions plus owning users |
-| Datasets | `/datasets` | Search, ingest from source, upload, previews; cards show the dataset publish time; admins can delete a dataset from its detail page |
+| Datasets | `/datasets` | Search, ingest from source, upload files or ZIP/TAR archives (auto-extracted), previews; cards show the dataset publish time; admins can delete a dataset from its detail page |
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, publish time, RGB/GT preview, source paper, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor; admins can delete a model (hidden from the library, history kept) |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
@@ -302,7 +302,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 
 ## Workflow (dataset → split → run → compare)
 
-1. **Dataset**: upload files or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
+1. **Dataset**: upload files or archives, or ingest a local dataset directory. Raw datasets are copied into the project at `data/dataset/` (`HISPLATFORM_DATASET_SOURCE_ROOT`, gitignored); files are copied into object storage, and rebuildable materialized caches remain under `var/cache`. Check shape, class count, labeled pixels, previews, and warnings.
 2. **Split**: create a per-class fixed-count, per-class ratio, manual per-class train/val/test, reference-protocol, or predefined-mask split. In manual mode, leaving the test count blank assigns the class remainder to test. Without an independent validation set, the platform can reuse the training set as validation, but records `val_is_train=True` and does not select epochs on the test set.
 3. **Run**: choose a model (optional family filter), then one or more compatible datasets; selecting several datasets creates one experiment set per dataset. Then choose the split; model architecture parameters stay in section 3, while training parameters, seed/repeats, device, notes are grouped in section 4 (Experiment settings). If no split is selected, the backend creates/reuses one: reference protocol for Botswana, KSC, PaviaU, and WHU-Hi-LongKou; 10% train / 10% validation stratified ratio for other datasets. The run is queued and executed by the scheduler in a dedicated tmux session; closing the browser or SSH does not interrupt it. Multi-seed runs are grouped automatically. The dashboard “Current queue” switches by click between the scheduler queue and all tmux sessions, showing the owning user.
 4. **Inspect**: watch live logs and per-epoch metrics; after completion, inspect checkpoints, confusion matrix, classification map, and configuration. Cancel, retry, or delete as needed.
@@ -509,7 +509,7 @@ Caveats:
 
 ## Testing and verification
 
-There are thirty-seven committed pytest tests. Existing verification:
+There are forty-two committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).

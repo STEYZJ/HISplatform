@@ -233,8 +233,8 @@ License:        GNU AGPLv3
    横向溢出、移动端导航和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
-   tests/ 有 10 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、
-   Docker 命令构造和模型包导入。
+   tests/ 有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、
+   原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库和知识图谱。
 
 7) 外部模型环境
    当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），

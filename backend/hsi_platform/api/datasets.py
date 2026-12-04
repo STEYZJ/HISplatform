@@ -15,6 +15,11 @@ from ..db import get_db
 from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Run, Split, utcnow
 from ..schemas import DatasetIngestRequest, DatasetPatch, SplitCreate
 from ..services.auth import require_admin
+from ..services.dataset_archives import (
+    MAX_ARCHIVE_BYTES,
+    extract_dataset_archive,
+    is_dataset_archive,
+)
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
 from ..services.object_store import get_object_store
 from ..services.splits import create_split_record
@@ -57,6 +62,37 @@ def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(ge
     return {"results": results}
 
 
+def _unique_upload_path(root: Path, filename: str) -> Path:
+    target = root / filename
+    stem, suffix = target.stem, target.suffix
+    index = 2
+    while target.exists():
+        target = root / f"{stem}_{index}{suffix}"
+        index += 1
+    return target
+
+
+def _merge_extracted(source_root: Path, target_root: Path) -> None:
+    for path in sorted(source_root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(source_root)
+        target = target_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target = _unique_upload_path(target.parent, target.name)
+        shutil.move(str(path), target)
+
+
+def _resolve_upload_root(temp_dir: Path) -> Path:
+    """Unwrap a single top-level folder so stored paths stay relative to the dataset."""
+    root = temp_dir
+    while True:
+        entries = [entry for entry in root.iterdir() if not entry.name.startswith(".")]
+        if len(entries) != 1 or not entries[0].is_dir():
+            return root
+        root = entries[0]
+
+
 @router.post("/datasets/upload")
 def upload_dataset(
     name: str = Form(...),
@@ -72,14 +108,32 @@ def upload_dataset(
     temp_dir = temp_root / f"upload_{uuid.uuid4().hex}"
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
-        for upload in files:
+        for index, upload in enumerate(files):
             filename = Path(upload.filename or "file.bin").name
             if not filename:
                 continue
-            target = temp_dir / filename
+            if is_dataset_archive(filename):
+                size = getattr(upload, "size", None)
+                if size is not None and size > MAX_ARCHIVE_BYTES:
+                    raise HTTPException(400, f"压缩包 {filename} 超过 2 GB 上限")
+            target = _unique_upload_path(temp_dir, filename)
             with open(target, "wb") as handle:
                 shutil.copyfileobj(upload.file, handle, length=1024 * 1024)
-        version = ingest_dataset_dir(session, temp_dir, slug=slug or name, name=name)
+            if not is_dataset_archive(filename):
+                continue
+            extract_dir = temp_dir / f"_extract_{index}"
+            try:
+                extracted = extract_dataset_archive(target, extract_dir)
+                if extracted == 0:
+                    raise HTTPException(400, f"压缩包 {filename} 内没有可识别的数据文件")
+                _merge_extracted(extract_dir, temp_dir)
+            finally:
+                shutil.rmtree(extract_dir, ignore_errors=True)
+                target.unlink(missing_ok=True)
+        source_root = _resolve_upload_root(temp_dir)
+        if not source_root.is_dir():
+            raise HTTPException(400, "无法确定数据集目录")
+        version = ingest_dataset_dir(session, source_root, slug=slug or name, name=name)
         session.commit()
         dataset = _get_dataset(session, version.dataset_id)
         return dataset_summary(session, dataset, include_versions=True)

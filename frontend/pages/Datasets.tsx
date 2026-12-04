@@ -116,7 +116,7 @@ export default function DatasetsPage() {
         <EmptyState
           icon={<RiDatabase2Line className="size-6" />}
           title={query ? "没有匹配的数据集" : "还没有数据集"}
-          description="扫描源目录或上传 .mat / .npy / .tif 数据集。"
+          description="扫描源目录或上传 .mat / .npy / .tif 数据集，也可上传压缩包。"
           action={<Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传数据集</Button>}
         />
       )}
@@ -126,12 +126,18 @@ export default function DatasetsPage() {
   );
 }
 
+const DATASET_UPLOAD_ACCEPT =
+  ".mat,.npy,.npz,.tif,.tiff,.hdr,.img,.txt,.csv,.json,.zip,.tar,.gz,.tgz,.bz2,.tbz2,.xz,.txz";
+
+const ARCHIVE_PATTERN = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i;
+
 function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const archiveCount = files.filter((file) => ARCHIVE_PATTERN.test(file.name)).length;
 
   const submit = async () => {
     if (!name.trim() || !files.length) {
@@ -156,7 +162,7 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
 
   return (
     <Modal isOpen={open} onOpenChange={(value) => { if (!value) onClose(); }} size="lg">
-      <ModalHeader title="上传数据集" description="支持 .mat、.npy、.npz、.tif 和官方 split 掩膜；平台自动识别 cube 与 GT。" />
+      <ModalHeader title="上传数据集" description="支持 .mat、.npy、.npz、.tif 和官方 split 掩膜，也支持 .zip / .tar.gz 等压缩包；平台自动解压并识别 cube 与 GT。" />
       <ModalBody className="flex flex-col gap-4">
         <Input label="数据集名称" placeholder="例如 WHU-Hi-HanChuan" value={name} onChange={setName} />
         <button
@@ -168,8 +174,8 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
         >
           <RiUploadCloud2Line className="mb-2 size-7 text-accent-400" />
           <span className="text-body-large-medium text-text-primary">拖拽文件到这里，或点击选择</span>
-          <span className="mt-1 text-body-regular text-text-tertiary">可多选 cube、GT、split 文件</span>
-          <input ref={inputRef} type="file" multiple className="hidden" onChange={(event) => setFiles(Array.from(event.target.files || []))} />
+          <span className="mt-1 text-body-regular text-text-tertiary">可多选 cube、GT、split 文件，也可直接拖入压缩包</span>
+          <input ref={inputRef} type="file" accept={DATASET_UPLOAD_ACCEPT} multiple className="hidden" onChange={(event) => setFiles(Array.from(event.target.files || []))} />
         </button>
         {files.length > 0 && (
           <div className="flex flex-col gap-1 rounded-xl bg-background-primary-default p-3">
@@ -179,6 +185,11 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
                 <span className="shrink-0 font-mono text-text-tertiary">{(file.size / 1024 / 1024).toFixed(1)} MB</span>
               </div>
             ))}
+            {archiveCount > 0 && (
+              <div className="mt-1 text-caption-2-regular text-text-tertiary">
+                {archiveCount} 个压缩包将在上传后自动解压，并识别其中的 cube 与 GT。
+              </div>
+            )}
           </div>
         )}
         {loading && <div className="text-body-regular text-text-tertiary">上传中… {progress}%</div>}
