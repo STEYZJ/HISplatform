@@ -289,6 +289,16 @@ License:        GNU AGPLv3
    当前测试账号已清理，数据库处于“首次创建管理员”状态。
    tests/conftest.py 通过 HISPLATFORM_AUTH_DISABLED=1 保留原有 API 测试。
 
+14) AI 设计技能（Impeccable）
+   版本：skill 4.13.2 / engine 0.1.36，用户级安装，不在仓库内。
+   - 技能目录：~/.agents/skills/impeccable（~/.zcode/skills 与之为同一目录）；
+   - 引擎缓存：~/.impeccable/bin/0.1.36/impeccable（sha256 与技能内
+     engine-checksums.txt 一致）；
+   - 安装方式：npx impeccable install --providers=agents --scope=global --no-hooks；
+     本机直连 GitHub Releases 超时，bundle 通过镜像下载后用
+     IMPECCABLE_BUNDLE_PATH 安装；
+   - 使用：在 AI 编码工具对话中输入 /impeccable 或 /impeccable init。
+
 --------------------------------------------------------------------
 8. 容器化运行时（可选）
 --------------------------------------------------------------------
