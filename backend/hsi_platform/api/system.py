@@ -195,8 +195,7 @@ def _storage(session: Session) -> dict:
     }
 
 
-@router.get("/system/tmux")
-def tmux_sessions(session: Session = Depends(get_db)):
+def _tmux_sessions(session: Session) -> dict:
     available = bool(shutil.which("tmux"))
     sessions = []
     if available:
@@ -222,6 +221,7 @@ def tmux_sessions(session: Session = Depends(get_db)):
                 continue
             name = parts[0]
             run = runs.get(name)
+            owner = session.get(User, run.owner_id) if run and run.owner_id else None
             sessions.append({
                 "name": name,
                 "created_at": int(parts[1]) if parts[1].isdigit() else None,
@@ -230,8 +230,18 @@ def tmux_sessions(session: Session = Depends(get_db)):
                 "run_id": run.id if run else None,
                 "run_name": run.name if run else None,
                 "run_status": run.status if run else None,
+                "owner": {
+                    "id": owner.id,
+                    "username": owner.username,
+                    "display_name": owner.display_name,
+                } if owner else None,
             })
     return {"available": available, "sessions": sorted(sessions, key=lambda item: item["name"])}
+
+
+@router.get("/system/tmux")
+def tmux_sessions(session: Session = Depends(get_db)):
+    return _tmux_sessions(session)
 
 
 @router.get("/system")
@@ -377,7 +387,7 @@ def _activity_users(session: Session) -> list[dict]:
 def dashboard(session: Session = Depends(get_db)):
     recent = session.scalars(select(Run).order_by(Run.id.desc()).limit(8)).all()
     running = session.scalars(
-        select(Run).where(Run.status.in_(["starting", "running", "cancelling"])).order_by(Run.id)
+        select(Run).where(Run.status.in_(["queued", "starting", "running", "cancelling"])).order_by(Run.id)
     ).all()
     completed = session.scalars(
         select(Run).where(Run.status == "completed").order_by(Run.id.desc()).limit(200)
@@ -393,6 +403,7 @@ def dashboard(session: Session = Depends(get_db)):
         "activity_users": _activity_users(session),
         "storage": _storage(session),
         "gpus": gpu_info(),
+        "tmux": _tmux_sessions(session),
         "recent_runs": [run_summary(session, run) for run in recent],
         "running_runs": [run_summary(session, run) for run in running],
         "best_runs": [run_summary(session, run) for run in best],

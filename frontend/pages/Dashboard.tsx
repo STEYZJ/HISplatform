@@ -15,7 +15,8 @@ import { StatCards, type Stat } from "@/components/application/dashboard/stat-ca
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { RunsTable } from "@/src/components/RunsTable";
-import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { Tag } from "@/src/components/Tag";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
 import { useAuth } from "@/src/auth/AuthContext";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
@@ -66,6 +67,9 @@ export default function DashboardPage() {
     { icon: RiFlaskLine, label: "实验", value: String(data.counts.runs), delta: "", deltaColor: "neutral", href: "/runs", onClick: () => navigate("/runs") },
     { icon: RiContrastLine, label: "运行中 / 排队", value: `${data.counts.running} / ${data.counts.queued}`, delta: "实时", deltaColor: "neutral", href: "/runs?status=running", onClick: () => navigate("/runs?status=running") },
   ];
+  const tmuxSessions = data.tmux?.sessions || [];
+  const activeRunIds = new Set(data.running_runs.map((run) => run.id));
+  const extraSessions = tmuxSessions.filter((session) => !session.run_id || !activeRunIds.has(session.run_id));
 
   return (
     <AppFrame
@@ -202,15 +206,46 @@ export default function DashboardPage() {
         </Surface>
 
         <Surface>
-          <SectionHeader title="当前队列" subtitle="调度器按顺序执行" actions={<Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => queryClient.invalidateQueries({ queryKey: ["dashboard"] })}>刷新</Button>} />
+          <SectionHeader title="当前队列" subtitle="调度队列与 tmux 会话" actions={<Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => queryClient.invalidateQueries({ queryKey: ["dashboard"] })}>刷新</Button>} />
           <div className="mt-3 flex flex-col gap-1">
-            {data.running_runs.length ? data.running_runs.map((run) => (
-              <button key={run.id} className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-background-secondary-hover" onClick={() => navigate(`/runs/${run.id}`)}>
-                <RiServerLine className="size-4 text-accent-400" />
-                <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{run.name}</span>
-                <span className="font-mono text-caption-1-medium text-text-tertiary">{run.tmux_session || run.device}</span>
-              </button>
-            )) : <EmptyState icon={<RiServerLine className="size-6" />} title="队列空闲" description="新建实验后会自动进入调度队列。" />}
+            {data.running_runs.length || extraSessions.length ? (
+              <>
+                {data.running_runs.map((run) => {
+                  const session = tmuxSessions.find((item) => item.run_id === run.id);
+                  return (
+                    <button key={`run-${run.id}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-background-secondary-hover" onClick={() => navigate(`/runs/${run.id}`)}>
+                      <RiServerLine className="size-4 shrink-0 text-accent-400" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body-medium text-text-primary">{run.name}</span>
+                        <span className="block truncate text-caption-2-regular text-text-tertiary">
+                          {run.model?.name || "—"} · {run.dataset?.slug || "—"} · seed {run.seed}
+                          {session ? ` · ${session.name}` : ` · ${run.device}`}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-caption-1-medium text-text-tertiary">
+                        {run.owner?.username ? `@${run.owner.username}` : "—"}
+                      </span>
+                      <StatusChip domain="run_status" status={run.status} />
+                    </button>
+                  );
+                })}
+                {extraSessions.map((session) => (
+                  <div key={`session-${session.name}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5">
+                    <RiServerLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body-medium text-text-primary">{session.run_name || session.name}</span>
+                      <span className="block truncate text-caption-2-regular text-text-tertiary">
+                        {session.windows} 个窗口 · {session.name}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-caption-1-medium text-text-tertiary">
+                      {session.owner?.username ? `@${session.owner.username}` : "非平台"}
+                    </span>
+                    <Tag domain="tmux_status" value={session.attached ? "attached" : "detached"} />
+                  </div>
+                ))}
+              </>
+            ) : <EmptyState icon={<RiServerLine className="size-6" />} title="队列空闲" description="新建实验后会自动进入调度队列。" />}
           </div>
         </Surface>
       </div>

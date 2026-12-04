@@ -315,7 +315,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 
 | 页面 | 路径 | 主要功能 |
 | --- | --- | --- |
-| 仪表盘 | `/` | 数据集/模型/实验计数，对象存储与 GPU 状态，最近/运行中/OA 最高的实验，按用户切换的贡献热力图 |
+| 仪表盘 | `/` | 数据集/模型/实验计数，对象存储与 GPU 状态，最近/运行中/OA 最高的实验，按用户切换的贡献热力图，当前队列与 tmux 会话（含所属用户） |
 | 数据集 | `/datasets` | 搜索、从源目录入库、上传文件、预览缩略图；卡片显示数据集发布时间；管理员可在详情页删除数据集 |
 | 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、发布时间、RGB/GT 预览、来源论文、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor）；管理员可删除模型（从库移除，历史保留） |
@@ -329,7 +329,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 我的账号 | `/account` | 当前用户资料：显示名称、修改密码 |
 | 用户与权限 | `/users` | 仅管理员：账号列表、添加用户、角色/状态、重置密码 |
 | 操作日志 | `/audit-logs` | 仅管理员：登录/退出、页面读取与写操作日志，按用户、方法、结果、时间筛选 |
-| 系统设置 | `/settings` | 平台信息、API/路径、存储用量、GPU（点击卡片查看进程、所属用户、显存和命令）、tmux 会话、同步模型库 |
+| 系统设置 | `/settings` | 平台信息、API/路径、存储用量、GPU（点击卡片查看进程、所属用户、显存和命令）、同步模型库 |
 
 ## 典型工作流
 
@@ -363,7 +363,7 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 4. 调整模型结构参数；训练参数（epochs、batch size、lr、weight decay、scheduler、patience、label smoothing、patch size、PCA、AMP、test_every、map_after_train、deterministic）统一放在“4 · 实验设置”区，与 seed、设备、备注一起配置。
 5. 设置基础 seed、重复次数、设备、stage、tags、notes。
 6. 提交后 run 进入 `queued`，调度器按顺序执行，并在独立 tmux 会话中启动 runner；多 seed 自动创建实验组，多数据集会按数据集分别创建实验组。
-7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。设置页可以查看所有 tmux 会话和对应 run。
+7. 训练期间可以关闭浏览器或断开 SSH；tmux 会话继续运行。仪表盘“当前队列”会合并调度队列和所有 tmux 会话，并显示对应用户。
 
 运行中可查看实时日志和指标；可取消（先 SIGTERM，后 SIGKILL）；失败后可重试（创建新 run，保留 `parent_run_id`）；完成后可删除（删除对象和数据库记录）。
 

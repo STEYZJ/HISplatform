@@ -1,16 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiServerLine, RiSettings4Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
-import { Tag } from "@/src/components/Tag";
 import { formatBytes } from "@/lib/format";
 
 const PATH_LABELS: Record<string, string> = {
@@ -25,7 +22,6 @@ export default function SettingsPage() {
   const { canEdit } = useAuth();
   const [selectedGpu, setSelectedGpu] = useState<number | null>(null);
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
-  const { data: tmux } = useQuery({ queryKey: ["tmux"], queryFn: api.tmuxSessions, refetchInterval: 5000 });
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
   return (
     <AppFrame title="系统设置" eyebrow="系统" actions={canEdit ? <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { await api.syncModels(); toast("模型库已同步"); queryClient.invalidateQueries(); }}>同步模型库</Button> : undefined}>
@@ -100,44 +96,6 @@ export default function SettingsPage() {
           ))}
         </div>
       </Surface>
-
-      <Surface>
-        <SectionHeader
-          title={<span className="inline-flex items-center gap-2"><RiServerLine className="size-5 text-accent-400" />tmux 会话</span>}
-          subtitle={tmux?.available ? `${tmux.sessions.length} 个会话；断线不会中断实验` : "未检测到 tmux"}
-        />
-        {(tmux?.sessions || []).length ? (
-          <Table aria-label="tmux 会话" size="sm" containerClassName="mt-4 w-full">
-            <TableHeader>
-              <TableColumn isRowHeader>会话</TableColumn>
-              <TableColumn>状态</TableColumn>
-              <TableColumn className="text-right">窗口</TableColumn>
-              <TableColumn>平台实验</TableColumn>
-            </TableHeader>
-            <TableBody>
-              {(tmux?.sessions || []).map((item: any) => (
-                <TableRow key={item.name} id={item.name}>
-                  <TableCell className="font-mono text-body-medium text-text-primary">{item.name}</TableCell>
-                  <TableCell><Tag domain="tmux_status" value={item.attached ? "attached" : "detached"} /></TableCell>
-                  <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.windows}</TableCell>
-                  <TableCell className="text-caption-1-medium">
-                    {item.run_id ? (
-                      <Link to={`/runs/${item.run_id}`} className="text-accent-400 hover:underline">
-                        run #{item.run_id} · {item.run_status}
-                      </Link>
-                    ) : <span className="text-text-tertiary">非平台会话</span>}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <div className="py-6 text-center text-body-regular text-text-tertiary">
-            {tmux?.available ? "当前没有 tmux 会话。" : "tmux 不可用。"}
-          </div>
-        )}
-      </Surface>
-
 
       <Surface>
         <SectionHeader title={<span className="inline-flex items-center gap-2"><RiDatabase2Line className="size-5 text-accent-400" />数据维护</span>} />

@@ -146,6 +146,7 @@ export interface TmuxSession {
   run_id: number | null;
   run_name: string | null;
   run_status: string | null;
+  owner?: { id: number; username: string; display_name: string } | null;
 }
 
 export interface RunSummary {
@@ -436,6 +437,7 @@ export interface Dashboard {
   activity_users: ActivityUser[];
   storage: StorageInfo;
   gpus: GpuInfo[];
+  tmux: { available: boolean; sessions: TmuxSession[] };
   recent_runs: RunSummary[];
   running_runs: RunSummary[];
   best_runs: RunSummary[];
