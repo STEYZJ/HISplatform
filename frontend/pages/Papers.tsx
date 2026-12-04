@@ -208,25 +208,30 @@ export default function PapersPage() {
             ))}
           </Select>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <SegmentedControl
-              aria-label="阅读状态筛选"
-              selectedKeys={new Set([status])}
-              onSelectionChange={(keys) => {
-                const next = [...keys][0];
-                if (next !== undefined) setStatus(String(next) as PaperStatus | "all");
-              }}
-            >
-              <SegmentedControlItem id="all">
-                全部 <span className="text-caption-2-regular text-text-tertiary">{stats.total}</span>
-              </SegmentedControlItem>
-              {PAPER_STATUS_OPTIONS.map((option) => (
-                <SegmentedControlItem key={option.id} id={option.id}>
-                  {option.label} <span className="text-caption-2-regular text-text-tertiary">{stats[option.id]}</span>
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-body-medium text-text-primary">阅读状态</span>
+              <div className="flex h-[38px] items-center">
+                <SegmentedControl
+                  aria-label="阅读状态筛选"
+                  selectedKeys={new Set([status])}
+                  onSelectionChange={(keys) => {
+                    const next = [...keys][0];
+                    if (next !== undefined) setStatus(String(next) as PaperStatus | "all");
+                  }}
+                >
+                  <SegmentedControlItem id="all">
+                    全部 <span className="ms-1 text-caption-2-regular text-text-tertiary">{stats.total}</span>
+                  </SegmentedControlItem>
+                  {PAPER_STATUS_OPTIONS.map((option) => (
+                    <SegmentedControlItem key={option.id} id={option.id}>
+                      {option.label} <span className="ms-1 text-caption-2-regular text-text-tertiary">{stats[option.id]}</span>
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+              </div>
+            </div>
             <Select
               label="标签"
               selectedKey={tag || "all"}
@@ -248,7 +253,7 @@ export default function PapersPage() {
                 <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
               ))}
             </Select>
-            <div className="flex h-9 items-center">
+            <div className="flex h-[38px] items-center">
               <Switch size="sm" isSelected={favoriteOnly} onChange={setFavoriteOnly}>
                 只看收藏
               </Switch>
