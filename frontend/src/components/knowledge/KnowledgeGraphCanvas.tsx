@@ -559,7 +559,7 @@ export function KnowledgeGraphCanvas({
         </span>
       </div>
 
-      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-xl border border-border-secondary bg-background-secondary-default p-1 shadow-xs">
+      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-xl border border-separator-border bg-background-secondary-default p-1 shadow-xs">
         <IconButton
           size="small"
           icon={RiSubtractLine}

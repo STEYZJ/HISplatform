@@ -206,7 +206,7 @@ export default function PaperDetailPage() {
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
-            <div className="flex items-center justify-between gap-3 border-t border-border-secondary pt-3">
+            <div className="flex items-center justify-between gap-3 border-t border-separator-border pt-3">
               <span className="text-body-regular text-text-secondary">收藏这篇论文</span>
               <Switch
                 size="sm"
@@ -271,7 +271,7 @@ export default function PaperDetailPage() {
               ]}
             />
             {paper.abstract && (
-              <div className="border-t border-border-secondary pt-3">
+              <div className="border-t border-separator-border pt-3">
                 <div className="text-caption-2-medium uppercase text-text-tertiary">摘要</div>
                 <p className="mt-1 whitespace-pre-line text-body-regular text-text-secondary">{paper.abstract}</p>
               </div>

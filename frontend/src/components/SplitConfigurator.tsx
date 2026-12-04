@@ -179,7 +179,7 @@ export function SplitConfigurator({
             aria-label="手动每类划分"
             size="sm"
             className="min-w-[640px] table-fixed"
-            containerClassName="w-full overflow-x-auto rounded-xl border border-border-secondary"
+            containerClassName="w-full overflow-x-auto rounded-xl border border-separator-border"
           >
             <TableHeader>
               <TableColumn isRowHeader className="w-[46%]">类别</TableColumn>

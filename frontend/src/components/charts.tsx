@@ -150,7 +150,7 @@ export function Heatmap({
           ))}
           {rows.map((row) => (
             <div key={row.run_id} className="contents">
-              <div className="sticky left-0 z-10 truncate border-t border-border-secondary bg-background-secondary-default px-2 py-1.5 text-caption-1-medium text-text-secondary" title={row.label}>
+              <div className="sticky left-0 z-10 truncate border-t border-separator-border bg-background-secondary-default px-2 py-1.5 text-caption-1-medium text-text-secondary" title={row.label}>
                 {row.label}
               </div>
               {classes.map((item) => {
@@ -159,7 +159,7 @@ export function Heatmap({
                 return (
                   <div
                     key={`${row.run_id}-${item.id}`}
-                    className="border-t border-border-secondary px-1 py-1.5 text-center text-caption-1-medium text-text-primary"
+                    className="border-t border-separator-border px-1 py-1.5 text-center text-caption-1-medium text-text-primary"
                     style={{ background: `color-mix(in srgb, var(--color-chart-1) ${alpha * 100}%, transparent)` }}
                     title={`${item.name}: ${value == null ? "—" : value.toFixed(2)}`}
                   >

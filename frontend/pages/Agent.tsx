@@ -170,7 +170,7 @@ export default function AgentPage() {
         </Surface>
       ) : (
         <Surface className="overflow-hidden p-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-secondary px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-separator-border px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
               <RiRobot2Line className="size-4 shrink-0 text-status-purple-text" />
               <span className="text-caption-1-medium text-text-primary">Orca Web 客户端</span>

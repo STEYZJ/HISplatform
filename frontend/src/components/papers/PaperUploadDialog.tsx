@@ -131,7 +131,7 @@ export function PaperUploadDialog({
       <ModalBody className="flex flex-col gap-4">
         <button
           type="button"
-          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-secondary bg-background-primary-default px-6 py-9 text-center outline-none transition hover:bg-background-secondary-hover"
+          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-separator-border bg-background-primary-default px-6 py-9 text-center outline-none transition hover:bg-background-secondary-hover"
           onClick={() => inputRef.current?.click()}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {

@@ -96,7 +96,7 @@ export function PaperCard({
         <p className="line-clamp-2 text-caption-1-medium text-text-tertiary">{paper.notes}</p>
       )}
 
-      <div className="mt-auto flex items-end justify-between gap-2 border-t border-border-secondary pt-3">
+      <div className="mt-auto flex items-end justify-between gap-2 border-t border-separator-border pt-3">
         <span className="min-w-0 truncate text-caption-2-regular text-text-tertiary">
           {source || "未填写出处"} · {formatBytes(paper.size)}
         </span>
