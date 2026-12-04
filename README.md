@@ -23,7 +23,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: forty-two pytest tests cover ingestion (including ZIP/TAR dataset uploads), split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, the paper library (archives, deduplication, partition/keyword filters, full-text and fuzzy search), and the knowledge graph/Obsidian export.
+- **Automated tests**: forty-six pytest tests cover ingestion (including ZIP/TAR dataset uploads and nested-directory extraction), split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, the paper library (archives, deduplication, partition/keyword filters, full-text and fuzzy search), and the knowledge graph/Obsidian export.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
@@ -509,7 +509,7 @@ Caveats:
 
 ## Testing and verification
 
-There are forty-two committed pytest tests. Existing verification:
+There are forty-six committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).

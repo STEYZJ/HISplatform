@@ -68,7 +68,7 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。
+- **自动化测试**：已有 46 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -612,7 +612,7 @@ doctor:
 
 ## 测试与验证
 
-已有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。已有验证包括：
+已有 46 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）和知识图谱/Obsidian 导出。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。

@@ -233,7 +233,7 @@ License:        GNU AGPLv3
    横向溢出、移动端导航和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
-   tests/ 有 42 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传）、split 指纹、
+   tests/ 有 46 个 pytest 用例，覆盖入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、
    原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库和知识图谱。
 
 7) 外部模型环境

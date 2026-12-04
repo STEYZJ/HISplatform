@@ -78,6 +78,31 @@ def test_targz_upload_extracts(isolated_platform, synthetic_dataset):
         assert response.json()["latest_version"]["classes"] == 4
 
 
+def test_zip_upload_keeps_nested_directories(isolated_platform, synthetic_dataset):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    payload = _zip_bytes(
+        {
+            "Big/level1/level2/train/toy_cube.mat": (synthetic_dataset / "toy_cube.mat").read_bytes(),
+            "Big/level1/level2/test/toy_gt.mat": (synthetic_dataset / "toy_gt.mat").read_bytes(),
+        }
+    )
+    with TestClient(create_app(start_scheduler=False)) as client:
+        response = _upload(client, "Nested Zip", "nested-zip", "nested.zip", payload, "application/zip")
+        assert response.status_code == 200, response.text
+        version = response.json()["latest_version"]
+        assert version["classes"] == 4
+        assert version["shape"] == [24, 24, 20]
+
+        files = client.get(f"/api/dataset-versions/{version['id']}/files").json()
+        roles = {item["relative_path"]: item["role"] for item in files}
+        # The single top-level folder chain is unwrapped, deeper branches stay.
+        assert roles["train/toy_cube.mat"] == "cube"
+        assert roles["test/toy_gt.mat"] == "gt"
+
+
 def test_zip_upload_rejects_path_traversal(isolated_platform, synthetic_dataset):
     from fastapi.testclient import TestClient
 
