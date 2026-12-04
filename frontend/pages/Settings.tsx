@@ -6,7 +6,6 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
-import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
 import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
@@ -152,25 +151,9 @@ export default function SettingsPage() {
                 </Select>
               </div>
             ))}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5">
-              <div>
-                <div className="text-body-medium text-text-primary">ZCode 模型</div>
-                <div className="text-caption-1-medium text-text-tertiary">留空沿用 ZCode 当前 DeepSeek 配置。</div>
-              </div>
-              <Input
-                aria-label="ZCode 模型"
-                value={String(draft["autopilot.zcode_model"] ?? "")}
-                onChange={(value) => setDraft((current) => ({ ...current, "autopilot.zcode_model": value }))}
-                className="w-[220px]"
-                placeholder="deepseek-chat"
-              />
-            </div>
             {settingsQuery.data.schema.filter((item) => item.group === "orca").map((item) => (
               <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5">
-                <div>
-                  <div className="text-body-medium text-text-primary">{item.label}</div>
-                  <div className="text-caption-1-medium text-text-tertiary">{item.description}</div>
-                </div>
+                <div className="text-body-medium text-text-primary">{item.label}</div>
                 <Switch
                   size="sm"
                   isSelected={Boolean(draft[item.key] ?? item.default)}
