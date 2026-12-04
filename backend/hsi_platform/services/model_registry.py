@@ -85,6 +85,8 @@ def _upsert_model(
         record = ModelRegistry(slug=slug, name=name, family=family, status=status)
         session.add(record)
         session.flush()
+    elif record.deleted_at is not None:
+        return record
     record.name = name
     record.family = family
     record.base_model = base_model or name
@@ -141,8 +143,9 @@ def sync_native_models(session: Session) -> list[ModelRegistry]:
             meta={},
             status="ready",
         )
-        record.status = "ready"
-        record.status_detail = ""
+        if record.deleted_at is None:
+            record.status = "ready"
+            record.status_detail = ""
         records.append(record)
     session.flush()
     return records

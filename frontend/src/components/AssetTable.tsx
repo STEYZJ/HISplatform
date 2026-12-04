@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { RiDownload2Line, RiEditLine, RiStackLine } from "@remixicon/react";
+import { RiDeleteBinLine, RiDownload2Line, RiEditLine, RiStackLine } from "@remixicon/react";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { Button } from "@/components/base/buttons/button";
 import { formatDateTime, formatMetric, metricTone } from "@/lib/format";
@@ -22,15 +22,19 @@ function formatParams(params: Record<string, unknown> | undefined): string {
 export function AssetTable({
   assets,
   onRename,
+  onDelete,
   compact = false,
   grouped = false,
   canManage = true,
+  canDelete = false,
 }: {
   assets: ModelAsset[];
   onRename: (asset: ModelAsset) => void;
+  onDelete?: (asset: ModelAsset) => void;
   compact?: boolean;
   grouped?: boolean;
   canManage?: boolean;
+  canDelete?: boolean;
 }) {
   return (
     <Table aria-label="实验记录" containerClassName="w-full">
@@ -76,6 +80,16 @@ export function AssetTable({
             <TableCell>
               <div className="flex items-center gap-1">
                 {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}
+                {canDelete && onDelete && (
+                  <Button
+                    size="small"
+                    variant="danger"
+                    aria-label={`删除资产 ${asset.name}`}
+                    onClick={() => onDelete(asset)}
+                  >
+                    <RiDeleteBinLine className="size-4" />
+                  </Button>
+                )}
                 {asset.checkpoint ? (
                   <a href={asset.checkpoint.download_url} aria-label="下载权重" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-foreground-icon-secondary hover:bg-background-primary-hover"><RiDownload2Line className="size-4" /></a>
                 ) : <span className="inline-flex size-8 shrink-0" aria-hidden />}

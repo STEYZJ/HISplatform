@@ -73,6 +73,7 @@ export interface Dataset {
   versions?: DatasetVersion[];
   created_at: string | null;
   updated_at: string | null;
+  deleted_at?: string | null;
 }
 
 export type UserRole = "admin" | "researcher" | "viewer";
@@ -125,6 +126,7 @@ export interface ModelInfo {
   last_run?: RunSummary | null;
   literature?: ModelLiterature[];
   updated_at: string | null;
+  deleted_at?: string | null;
 }
 
 

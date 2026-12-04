@@ -116,6 +116,7 @@ export const api = {
   syncModels: () => request<{ models: ModelInfo[] }>("/models/sync", { method: "POST" }),
   doctorModel: (id: number) =>
     request<{ ok: boolean; status: string; checks: any[] }>(`/models/${id}/doctor`, { method: "POST" }),
+  deleteModel: (id: number) => request(`/models/${id}`, { method: "DELETE" }),
 
   runs: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<{ items: RunSummary[]; total: number }>(`/runs${qs(params)}`),

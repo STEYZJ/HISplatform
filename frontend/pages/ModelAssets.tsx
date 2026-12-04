@@ -12,6 +12,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/mo
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { AssetTable } from "@/src/components/AssetTable";
+import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { EMPTY_MODEL_ASSET_FILTERS, ModelAssetFilterBar, modelAssetFilterParams, type ModelAssetFilterState } from "@/src/components/ModelAssetFilterBar";
 import { EmptyState, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
@@ -21,7 +22,21 @@ import type { ModelAsset, ModelAssetGroup } from "@/types";
 const PAGE_SIZE = 50;
 const RECORD_PAGE_SIZE = 25;
 
-function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: string; filters: ModelAssetFilterState; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
+function RecordTable({
+  baseModel,
+  filters,
+  onRename,
+  onDelete,
+  canManage,
+  canDelete,
+}: {
+  baseModel: string;
+  filters: ModelAssetFilterState;
+  onRename: (asset: ModelAsset) => void;
+  onDelete: (asset: ModelAsset) => void;
+  canManage: boolean;
+  canDelete: boolean;
+}) {
   const [page, setPage] = useState(0);
   const params = modelAssetFilterParams(filters);
   const { data, isLoading } = useQuery({
@@ -35,7 +50,7 @@ function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: s
   if (!assets.length) return <EmptyState title="这个模型还没有实验记录" description="训练完成后会自动生成。 " />;
   return (
     <div>
-      <AssetTable assets={assets} onRename={onRename} compact grouped canManage={canManage} />
+      <AssetTable assets={assets} onRename={onRename} onDelete={onDelete} compact grouped canManage={canManage} canDelete={canDelete} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
           第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 条，共 {total} 条实验记录
@@ -50,7 +65,21 @@ function RecordTable({ baseModel, filters, onRename, canManage }: { baseModel: s
   );
 }
 
-function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAssetGroup; filters: ModelAssetFilterState; onRename: (asset: ModelAsset) => void; canManage: boolean }) {
+function ModelGroup({
+  group,
+  filters,
+  onRename,
+  onDelete,
+  canManage,
+  canDelete,
+}: {
+  group: ModelAssetGroup;
+  filters: ModelAssetFilterState;
+  onRename: (asset: ModelAsset) => void;
+  onDelete: (asset: ModelAsset) => void;
+  canManage: boolean;
+  canDelete: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   return (
     <Accordion variant="contained" className="gap-3 rounded-none bg-transparent p-0">
@@ -106,7 +135,7 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
               ))}
             </div>
           </div>
-          <RecordTable baseModel={group.base_model} filters={filters} onRename={onRename} canManage={canManage} />
+          <RecordTable baseModel={group.base_model} filters={filters} onRename={onRename} onDelete={onDelete} canManage={canManage} canDelete={canDelete} />
         </div>
         )}
       </AccordionItem>
@@ -116,12 +145,14 @@ function ModelGroup({ group, filters, onRename, canManage }: { group: ModelAsset
 
 export default function ModelAssetsPage() {
   const queryClient = useQueryClient();
-  const { canEdit } = useAuth();
+  const { canEdit, isAdmin } = useAuth();
   const [view, setView] = useState<"groups" | "all">("groups");
   const [filters, setFilters] = useState<ModelAssetFilterState>({ ...EMPTY_MODEL_ASSET_FILTERS });
   const [page, setPage] = useState(0);
   const [renameTarget, setRenameTarget] = useState<ModelAsset | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ModelAsset | null>(null);
   const [name, setName] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const filterParams = modelAssetFilterParams(filters);
   const groupsQuery = useQuery({
@@ -153,6 +184,22 @@ export default function ModelAssetsPage() {
       toast(`重命名失败：${(error as Error).message}`);
     }
   };
+  const removeAsset = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.deleteModelAsset(deleteTarget.id);
+      toast("模型资产已删除");
+      setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ["model-assets"] });
+      queryClient.invalidateQueries({ queryKey: ["model-asset-groups"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <AppFrame title="模型资产" eyebrow="模型资产" actions={canEdit ? <Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link> : undefined}>
@@ -173,7 +220,17 @@ export default function ModelAssetsPage() {
           {groupsQuery.isLoading ? (
             <Surface><div className="py-16 text-center text-text-tertiary">加载模型分组…</div></Surface>
           ) : groups.length ? (
-            groups.map((group) => <ModelGroup key={group.model.id} group={group} filters={filters} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />)
+            groups.map((group) => (
+              <ModelGroup
+                key={group.model.id}
+                group={group}
+                filters={filters}
+                onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }}
+                onDelete={setDeleteTarget}
+                canManage={canEdit}
+                canDelete={isAdmin}
+              />
+            ))
           ) : (
             <Surface><EmptyState icon={<RiSparkling2Line className="size-6" />} title="没有匹配的模型" description="换个关键词，或先完成一次训练。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} /></Surface>
           )}
@@ -186,7 +243,13 @@ export default function ModelAssetsPage() {
         <TabPanel id="all" className="flex flex-col gap-4">
           <Surface>
             {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验记录…</div> : assets.length ? (
-              <AssetTable assets={assets} onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }} canManage={canEdit} />
+              <AssetTable
+                assets={assets}
+                onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }}
+                onDelete={setDeleteTarget}
+                canManage={canEdit}
+                canDelete={isAdmin}
+              />
             ) : (
               <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有实验记录" description="每次训练完成都会生成一条实验记录；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
             )}
@@ -214,6 +277,20 @@ export default function ModelAssetsPage() {
           <Button onClick={rename} disabled={!name.trim()}>保存名称</Button>
         </ModalFooter>
       </Modal>
+
+      <DeleteConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除模型资产"
+        description={(
+          <p>
+            将删除模型资产「{deleteTarget?.name || ""}」。对应的实验记录、指标和权重文件会保留。
+          </p>
+        )}
+        confirmLabel="删除资产"
+        busy={deleting}
+        onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }}
+        onConfirm={removeAsset}
+      />
     </AppFrame>
   );
 }

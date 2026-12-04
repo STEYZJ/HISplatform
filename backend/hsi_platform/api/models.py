@@ -7,8 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import ModelRegistry
+from ..models import ModelRegistry, utcnow
 from ..services.adapters import doctor, load_adapter
+from ..services.auth import require_admin
 from ..services.model_registry import sync_all_models
 from .serializers import model_summary
 
@@ -17,7 +18,11 @@ router = APIRouter(prefix="/api", tags=["models"])
 
 @router.get("/models")
 def list_models(session: Session = Depends(get_db)):
-    records = session.scalars(select(ModelRegistry).order_by(ModelRegistry.family, ModelRegistry.name)).all()
+    records = session.scalars(
+        select(ModelRegistry)
+        .where(ModelRegistry.deleted_at.is_(None))
+        .order_by(ModelRegistry.family, ModelRegistry.name)
+    ).all()
     return [model_summary(session, record) for record in records]
 
 
@@ -34,6 +39,21 @@ def get_model(model_id: int, session: Session = Depends(get_db)):
     if record is None:
         raise HTTPException(404, "Model not found")
     return model_summary(session, record)
+
+
+@router.delete("/models/{model_id}")
+def delete_model(
+    model_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    record = session.get(ModelRegistry, model_id)
+    if record is None:
+        raise HTTPException(404, "Model not found")
+    record.deleted_at = utcnow()
+    record.updated_at = utcnow()
+    session.commit()
+    return {"ok": True, "mode": "hidden"}
 
 
 @router.post("/models/{model_id}/doctor")

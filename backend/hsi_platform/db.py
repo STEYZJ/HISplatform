@@ -94,6 +94,8 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
         }
         if "owner_id" not in dataset_columns:
             connection.exec_driver_sql("ALTER TABLE datasets ADD COLUMN owner_id INTEGER")
+        if "deleted_at" not in dataset_columns:
+            connection.exec_driver_sql("ALTER TABLE datasets ADD COLUMN deleted_at DATETIME")
         model_columns = {
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(models)")
         }
@@ -109,6 +111,8 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE models ADD COLUMN code_availability VARCHAR(32) DEFAULT 'reproduction'"
             )
+        if "deleted_at" not in model_columns:
+            connection.exec_driver_sql("ALTER TABLE models ADD COLUMN deleted_at DATETIME")
 
 
 def reset_database_state() -> None:

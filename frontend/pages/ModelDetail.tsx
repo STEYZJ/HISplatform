@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { RiArrowLeftLine, RiAddLine } from "@remixicon/react";
-import { api } from "@/lib/api";
+import { RiArrowLeftLine, RiAddLine, RiDeleteBinLine } from "@remixicon/react";
+import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
@@ -11,6 +12,7 @@ import { formatDate } from "@/lib/format";
 import type { ParamSpec } from "@/types";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
+import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { tagLabel } from "@/lib/tags";
 
 function paramDefault(value: unknown) {
@@ -54,7 +56,10 @@ function ParamCard({ param }: { param: ParamSpec }) {
 export default function ModelDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { canEdit } = useAuth();
+  const queryClient = useQueryClient();
+  const { canEdit, isAdmin } = useAuth();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const { data: model } = useQuery({ queryKey: ["model", Number(id)], queryFn: () => api.model(Number(id)) });
   const { data: models } = useQuery({ queryKey: ["models"], queryFn: api.models, enabled: Boolean(model) });
   const { data: recentRuns } = useQuery({
@@ -75,11 +80,36 @@ export default function ModelDetailPage() {
       seed: run.seed,
       OA: Number(run.metrics.oa),
     }));
+  const removeModel = async () => {
+    setDeleting(true);
+    try {
+      await api.deleteModel(model.id);
+      toast("模型已从模型库移除，历史实验记录保留");
+      setDeleteOpen(false);
+      queryClient.removeQueries({ queryKey: ["model", model.id] });
+      queryClient.removeQueries({ queryKey: ["model-recent-runs", model.id] });
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+      queryClient.invalidateQueries({ queryKey: ["model-asset-groups"] });
+      queryClient.invalidateQueries({ queryKey: ["model-assets"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      navigate("/models");
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
   return (
     <AppFrame
       title={model.name}
       eyebrow="模型详情"
-      actions={<><Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/models")}>返回</Button>{canEdit && <Button leadingIcon={RiAddLine} onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button>}</>}
+      actions={(
+        <>
+          <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/models")}>返回</Button>
+          {isAdmin && <Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={() => setDeleteOpen(true)}>删除模型</Button>}
+          {canEdit && <Button leadingIcon={RiAddLine} onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button>}
+        </>
+      )}
     >
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Surface>
@@ -184,6 +214,20 @@ export default function ModelDetailPage() {
         <SectionHeader title="文献" subtitle="模型对应的论文与出处" />
         <LiteratureList items={model.literature} />
       </Surface>
+
+      <DeleteConfirmDialog
+        open={deleteOpen}
+        title="删除模型"
+        description={(
+          <p>
+            将模型「{model.name}」从模型库移除。历史实验记录和模型资产会保留，但不能再用于创建新实验。
+          </p>
+        )}
+        confirmLabel="删除模型"
+        busy={deleting}
+        onOpenChange={setDeleteOpen}
+        onConfirm={removeModel}
+      />
     </AppFrame>
   );
 }

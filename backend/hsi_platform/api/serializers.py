@@ -100,6 +100,7 @@ def dataset_summary(session: Session, dataset: Dataset, include_versions: bool =
         "latest_version": dataset_version_summary(session, latest) if latest else None,
         "created_at": dataset.created_at.isoformat() if dataset.created_at else None,
         "updated_at": dataset.updated_at.isoformat() if dataset.updated_at else None,
+        "deleted_at": dataset.deleted_at.isoformat() if dataset.deleted_at else None,
     }
     if include_versions:
         payload["versions"] = [dataset_version_summary(session, v) for v in versions]
@@ -130,6 +131,7 @@ def model_summary(session: Session, model: ModelRegistry, include_counts: bool =
         "meta": model.meta,
         "literature": model_literature(model.slug),
         "updated_at": model.updated_at.isoformat() if model.updated_at else None,
+        "deleted_at": model.deleted_at.isoformat() if model.deleted_at else None,
     }
     if include_counts:
         payload["run_count"] = int(

@@ -38,17 +38,23 @@ def global_search(
     ).all()
     models = session.scalars(
         select(ModelRegistry)
-        .where(or_(
-            ModelRegistry.name.ilike(pattern),
-            ModelRegistry.slug.ilike(pattern),
-            ModelRegistry.family.ilike(pattern),
-        ))
+        .where(
+            ModelRegistry.deleted_at.is_(None),
+            or_(
+                ModelRegistry.name.ilike(pattern),
+                ModelRegistry.slug.ilike(pattern),
+                ModelRegistry.family.ilike(pattern),
+            ),
+        )
         .order_by(ModelRegistry.name)
         .limit(limit)
     ).all()
     datasets = session.scalars(
         select(Dataset)
-        .where(or_(Dataset.name.ilike(pattern), Dataset.slug.ilike(pattern)))
+        .where(
+            Dataset.deleted_at.is_(None),
+            or_(Dataset.name.ilike(pattern), Dataset.slug.ilike(pattern)),
+        )
         .order_by(Dataset.name)
         .limit(limit)
     ).all()

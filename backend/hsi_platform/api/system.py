@@ -132,9 +132,17 @@ def gpu_detail(index: int, session: Session) -> dict:
 
 def _counts(session: Session) -> dict:
     return {
-        "datasets": int(session.scalar(select(func.count(Dataset.id))) or 0),
-        "dataset_versions": int(session.scalar(select(func.count(DatasetVersion.id))) or 0),
-        "models": int(session.scalar(select(func.count(ModelRegistry.id))) or 0),
+        "datasets": int(session.scalar(
+            select(func.count(Dataset.id)).where(Dataset.deleted_at.is_(None))
+        ) or 0),
+        "dataset_versions": int(session.scalar(
+            select(func.count(DatasetVersion.id))
+            .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+            .where(Dataset.deleted_at.is_(None))
+        ) or 0),
+        "models": int(session.scalar(
+            select(func.count(ModelRegistry.id)).where(ModelRegistry.deleted_at.is_(None))
+        ) or 0),
         "model_assets": int(session.scalar(select(func.count(ModelAsset.id))) or 0),
         "runs": int(session.scalar(select(func.count(Run.id))) or 0),
         "running": int(

@@ -279,9 +279,9 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Page | Path | Main functions |
 | --- | --- | --- |
 | Dashboard | `/` | Dataset/model/run counts, storage and GPU status, recent/running/best runs, contribution heatmap switchable by user |
-| Datasets | `/datasets` | Search, ingest from source, upload, previews; cards show the dataset publish time |
+| Datasets | `/datasets` | Search, ingest from source, upload, previews; cards show the dataset publish time; admins can delete a dataset from its detail page |
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, publish time, RGB/GT preview, source paper, files, splits, class name display (rename via PATCH API only) |
-| Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor |
+| Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor; admins can delete a model (hidden from the library, history kept) |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
 | Runs | `/runs` | Model-first filters by dataset/date/status; search covers name, model, dataset and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and notes are separate columns, with a multi-select column picker remembered locally; admins can multi-select and batch delete, with a 5-second confirmation countdown |
 | New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, notes |

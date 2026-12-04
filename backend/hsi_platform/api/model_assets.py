@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Dataset, DatasetVersion, ModelAsset, ModelRegistry, Run, RunMetric, RunTag
 from ..schemas import ModelAssetPatch
+from ..services.auth import require_admin
 from .serializers import model_asset_summary
 
 router = APIRouter(prefix="/api", tags=["model-assets"])
@@ -247,7 +248,11 @@ def patch_model_asset(asset_id: int, payload: ModelAssetPatch, session: Session 
 
 
 @router.delete("/model-assets/{asset_id}")
-def delete_model_asset(asset_id: int, session: Session = Depends(get_db)):
+def delete_model_asset(
+    asset_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
     asset = session.get(ModelAsset, asset_id)
     if asset is None:
         raise HTTPException(404, "Model asset not found")

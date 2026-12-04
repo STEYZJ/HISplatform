@@ -104,6 +104,7 @@ class Dataset(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     versions: Mapped[list["DatasetVersion"]] = relationship(
         back_populates="dataset", cascade="all, delete-orphan", order_by="DatasetVersion.version.desc()"
@@ -341,6 +342,7 @@ class ModelRegistry(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     dataset_rows: Mapped[list["ModelDataset"]] = relationship(
         back_populates="model", cascade="all, delete-orphan"

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { RiAddLine, RiArrowLeftLine, RiDownload2Line, RiFlaskLine, RiGitBranchLine } from "@remixicon/react";
+import { RiAddLine, RiArrowLeftLine, RiDeleteBinLine, RiDownload2Line, RiFlaskLine, RiGitBranchLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from 
 import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
+import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
 export default function DatasetDetailPage() {
@@ -20,7 +21,9 @@ export default function DatasetDetailPage() {
   const datasetId = Number(id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canEdit } = useAuth();
+  const { canEdit, isAdmin } = useAuth();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const { data: dataset } = useQuery({ queryKey: ["dataset", datasetId], queryFn: () => api.dataset(datasetId) });
   const { data: files } = useQuery({
     queryKey: ["dataset-files", dataset?.latest_version?.id],
@@ -41,6 +44,25 @@ export default function DatasetDetailPage() {
     val: split.val_count,
     test: split.test_count,
   }));
+  const removeDataset = async () => {
+    setDeleting(true);
+    try {
+      const result = await api.deleteDataset(datasetId) as { mode?: string; run_count?: number };
+      toast(result.mode === "hidden"
+        ? `数据集已从列表移除；${result.run_count ?? 0} 条历史实验记录保留`
+        : "数据集已删除");
+      setDeleteOpen(false);
+      queryClient.removeQueries({ queryKey: ["dataset", datasetId] });
+      queryClient.removeQueries({ queryKey: ["dataset-files"] });
+      queryClient.invalidateQueries({ queryKey: ["datasets"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      navigate("/datasets");
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <AppFrame
@@ -49,6 +71,7 @@ export default function DatasetDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/datasets")}>返回</Button>
+          {isAdmin && <Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={() => setDeleteOpen(true)}>删除数据集</Button>}
           {canEdit && <Button leadingIcon={RiFlaskLine} onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}`)}>用该版本训练</Button>}
         </>
       }
@@ -212,6 +235,20 @@ export default function DatasetDetailPage() {
           )}
         </Surface>
       </div>
+
+      <DeleteConfirmDialog
+        open={deleteOpen}
+        title="删除数据集"
+        description={(
+          <p>
+            将删除数据集「{dataset.name}」及其版本文件。若已有实验记录，数据集会从列表移除，历史实验记录保留。
+          </p>
+        )}
+        confirmLabel="删除数据集"
+        busy={deleting}
+        onOpenChange={setDeleteOpen}
+        onConfirm={removeDataset}
+      />
     </AppFrame>
   );
 }

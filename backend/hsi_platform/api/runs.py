@@ -50,6 +50,10 @@ def _default_split_config(version: DatasetVersion) -> dict:
 
 
 def _validate_model_dataset(session: Session, model: ModelRegistry, version: DatasetVersion) -> None:
+    if model.deleted_at is not None:
+        raise HTTPException(400, "模型已从模型库删除，不能创建新实验")
+    if version.dataset is not None and version.dataset.deleted_at is not None:
+        raise HTTPException(400, "数据集已删除，不能创建新实验")
     if model.source_type == "native":
         return
     spec = load_adapter(model.slug)

@@ -7,13 +7,14 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Split
+from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Run, Split, utcnow
 from ..schemas import DatasetIngestRequest, DatasetPatch, SplitCreate
+from ..services.auth import require_admin
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
 from ..services.object_store import get_object_store
 from ..services.splits import create_split_record
@@ -39,7 +40,9 @@ def _get_version(session: Session, version_id: int) -> DatasetVersion:
 
 @router.get("/datasets")
 def list_datasets(session: Session = Depends(get_db)):
-    datasets = session.scalars(select(Dataset).order_by(Dataset.name)).all()
+    datasets = session.scalars(
+        select(Dataset).where(Dataset.deleted_at.is_(None)).order_by(Dataset.name)
+    ).all()
     return [dataset_summary(session, item) for item in datasets]
 
 
@@ -121,12 +124,25 @@ def patch_dataset(dataset_id: int, payload: DatasetPatch, session: Session = Dep
 
 
 @router.delete("/datasets/{dataset_id}")
-def delete_dataset(dataset_id: int, session: Session = Depends(get_db)):
+def delete_dataset(
+    dataset_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
     dataset = _get_dataset(session, dataset_id)
-    store = get_object_store()
     versions = session.scalars(
         select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
     ).all()
+    version_ids = [version.id for version in versions]
+    run_count = int(session.scalar(
+        select(func.count(Run.id)).where(Run.dataset_version_id.in_(version_ids))
+    ) or 0) if version_ids else 0
+    if run_count:
+        dataset.deleted_at = utcnow()
+        dataset.updated_at = utcnow()
+        session.commit()
+        return {"ok": True, "mode": "hidden", "run_count": run_count}
+    store = get_object_store()
     for version in versions:
         for item in version.files:
             try:
@@ -143,7 +159,7 @@ def delete_dataset(dataset_id: int, session: Session = Depends(get_db)):
                         pass
     session.delete(dataset)
     session.commit()
-    return {"ok": True}
+    return {"ok": True, "mode": "deleted", "run_count": 0}
 
 
 @router.get("/datasets/{dataset_id}/versions")
