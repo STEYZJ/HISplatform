@@ -350,7 +350,7 @@ SQLite + 对象存储
 | --- | --- | --- |
 | `papers` | 论文元数据与阅读状态 | `id` PK；`title`、`authors`、`venue`、`year`、`doi`、`url`、`abstract`、`notes`；`status`（`unread`/`reading`/`read`）、`favorite`、`partition`（中科院分区/会议/预印本）；`file_id` FK files、`owner_id` FK users（SET NULL）；时间戳 |
 | `paper_tags` | 论文标签（多值） | `id` PK；`paper_id` FK CASCADE；`name`；UNIQUE(`paper_id`,`name`) |
-| `paper_contents` | PDF 正文全文（1:1） | `paper_id` PK/FK CASCADE；`content`（最多 30 万字符）、`char_count`、`extracted_at`；用于全文检索，不进入列表查询 |
+| `paper_contents` | PDF 正文全文（1:1） | `paper_id` PK/FK CASCADE；`content`（最多 30 万字符）、`char_count`、`text_hash`（规范化正文 SHA-256，用于识别不同字节但正文相同的文件）、`extracted_at`；用于全文检索和去重，不进入列表查询 |
 
 #### 用户与会话
 

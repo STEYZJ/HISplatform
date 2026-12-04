@@ -21,6 +21,7 @@ from ..services.papers import (
     catalog_index,
     create_paper_from_stream,
     delete_paper,
+    duplicate_groups,
     find_duplicate_paper,
     import_local_papers,
     import_pdf_path,
@@ -214,7 +215,7 @@ def upload_paper_archive(
             raise HTTPException(400, "压缩包中没有 PDF 文件")
 
         catalog, catalog_by_title = catalog_index()
-        hashes, titles, dois = paper_dedupe_keys(session)
+        hashes, text_hashes, titles, dois = paper_dedupe_keys(session)
         imported: list[dict] = []
         skipped = 0
         errors: list[dict] = []
@@ -227,6 +228,7 @@ def upload_paper_archive(
                     status=status,
                     tags=_parse_tags(tags),
                     hashes=hashes,
+                    text_hashes=text_hashes,
                     titles=titles,
                     dois=dois,
                     catalog=catalog,
@@ -270,6 +272,25 @@ def import_local(
         session.rollback()
         raise HTTPException(400, f"导入失败：{exc}") from exc
     return result
+
+
+@router.get("/papers/duplicates")
+def paper_duplicates(session: Session = Depends(get_db)):
+    groups = duplicate_groups(session)
+    paper_ids = {paper.id for group in groups for paper in group["papers"]}
+    return {
+        "groups": [
+            {
+                "kind": group["kind"],
+                "label": group["label"],
+                "key": group["key"],
+                "papers": [paper_summary(session, paper) for paper in group["papers"]],
+            }
+            for group in groups
+        ],
+        "group_count": len(groups),
+        "paper_count": len(paper_ids),
+    }
 
 
 @router.get("/papers/{paper_id}")

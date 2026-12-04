@@ -150,6 +150,21 @@ export interface PaperArchiveResult {
   papers: Paper[];
 }
 
+export type PaperDuplicateKind = "file" | "content" | "doi" | "title";
+
+export interface PaperDuplicateGroup {
+  kind: PaperDuplicateKind;
+  label: string;
+  key: string;
+  papers: Paper[];
+}
+
+export interface PaperDuplicateReport {
+  groups: PaperDuplicateGroup[];
+  group_count: number;
+  paper_count: number;
+}
+
 export interface PaperTagFacet {
   name: string;
   count: number;

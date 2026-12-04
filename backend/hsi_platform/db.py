@@ -120,6 +120,17 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE papers ADD COLUMN partition VARCHAR(16) DEFAULT ''"
             )
+        content_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(paper_contents)")
+        }
+        if content_columns and "text_hash" not in content_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE paper_contents ADD COLUMN text_hash VARCHAR(64) DEFAULT ''"
+            )
+        if content_columns:
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_paper_contents_text_hash ON paper_contents(text_hash)"
+            )
         audit_columns = {
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_events)")
         }

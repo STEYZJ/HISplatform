@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import html
 import re
 import subprocess
 import uuid
+from collections import defaultdict
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable
 
@@ -253,6 +255,14 @@ def extract_pdf_text(path: Path, max_chars: int = MAX_CONTENT_CHARS) -> str:
     return text[:max_chars]
 
 
+def text_fingerprint(text: str) -> str:
+    """Hash normalized PDF text so re-saved copies of the same paper collide."""
+    normalized = re.sub(r"\s+", " ", str(text or "").casefold()).strip()
+    if len(normalized) < 200:
+        return ""
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
 def attach_paper_content(session: Session, paper: Paper, text: str) -> None:
     if not text:
         return
@@ -262,6 +272,7 @@ def attach_paper_content(session: Session, paper: Paper, text: str) -> None:
         session.add(record)
     record.content = text
     record.char_count = len(text)
+    record.text_hash = text_fingerprint(text)
     session.flush()
 
 
@@ -340,16 +351,29 @@ def find_duplicate_paper(
     session: Session,
     *,
     digest: str | None = None,
+    text_hash: str | None = None,
     title: str | None = None,
     doi: str | None = None,
     exclude_id: int | None = None,
 ) -> Paper | None:
-    """Return an existing paper matching content, DOI or (fuzzy) normalized title."""
+    """Return an existing paper matching file bytes, PDF text, DOI or (fuzzy) title."""
     if digest:
         stmt = (
             select(Paper)
             .join(FileRecord, Paper.file_id == FileRecord.id)
             .where(FileRecord.sha256 == digest)
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(Paper.id != exclude_id)
+        paper = session.scalar(stmt.limit(1))
+        if paper is not None:
+            return paper
+
+    if text_hash:
+        stmt = (
+            select(Paper)
+            .join(PaperContent, PaperContent.paper_id == Paper.id)
+            .where(PaperContent.text_hash == text_hash)
         )
         if exclude_id is not None:
             stmt = stmt.where(Paper.id != exclude_id)
@@ -386,11 +410,20 @@ def find_duplicate_paper(
     return None
 
 
-def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str], set[str]]:
+def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Return existing file hashes, PDF text hashes, normalized titles and DOIs."""
     hashes = {
         row[0]
         for row in session.execute(
             select(FileRecord.sha256).join(Paper, Paper.file_id == FileRecord.id)
+        ).all()
+        if row[0]
+    }
+    text_hashes = {
+        row[0]
+        for row in session.execute(
+            select(PaperContent.text_hash)
+            .join(Paper, PaperContent.paper_id == Paper.id)
         ).all()
         if row[0]
     }
@@ -401,7 +434,7 @@ def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str], set[str]]:
         doi_key = normalize_doi(doi)
         if doi_key:
             dois.add(doi_key)
-    return hashes, titles, dois
+    return hashes, text_hashes, titles, dois
 
 
 def inspect_pdf_metadata(path: Path, filename: str | None = None) -> dict[str, Any]:
@@ -423,6 +456,7 @@ def import_pdf_path(
     status: str = "unread",
     tags: Iterable[str] | None = None,
     hashes: set[str] | None = None,
+    text_hashes: set[str] | None = None,
     titles: set[str] | None = None,
     dois: set[str] | None = None,
     catalog: dict[str, dict] | None = None,
@@ -438,14 +472,19 @@ def import_pdf_path(
             for entry in catalog.values()
             if entry.get("title")
         }
-    if hashes is None or titles is None or dois is None:
-        known_hashes, known_titles, known_dois = paper_dedupe_keys(session)
+    if hashes is None or text_hashes is None or titles is None or dois is None:
+        known_hashes, known_text_hashes, known_titles, known_dois = paper_dedupe_keys(session)
         hashes = known_hashes if hashes is None else hashes
+        text_hashes = known_text_hashes if text_hashes is None else text_hashes
         titles = known_titles if titles is None else titles
         dois = known_dois if dois is None else dois
 
     digest = sha256_file(path)
     if digest in hashes:
+        return None
+    text = extract_pdf_text(path)
+    text_hash = text_fingerprint(text)
+    if text_hash and text_hash in text_hashes:
         return None
     entry = catalog.get(path.name)
     if entry is None:
@@ -482,8 +521,10 @@ def import_pdf_path(
     paper.tags = [PaperTag(name=name) for name in normalize_tags(tags)]
     session.add(paper)
     session.flush()
-    attach_paper_content(session, paper, extract_pdf_text(path))
+    attach_paper_content(session, paper, text)
     hashes.add(digest)
+    if text_hash:
+        text_hashes.add(text_hash)
     if title_key:
         titles.add(title_key)
     if doi_key:
@@ -531,15 +572,17 @@ def create_paper_from_stream(
         auto = _resolve_paper_metadata(temp_path, pdf_catalog().get(filename), filename)
         final_title = (title or "").strip() or auto["title"]
         final_doi = (doi or "").strip() or auto["doi"]
+        text = extract_pdf_text(temp_path)
+        text_hash = text_fingerprint(text)
         duplicate = find_duplicate_paper(
             session,
             digest=sha256_file(temp_path),
+            text_hash=text_hash,
             title=final_title,
             doi=final_doi,
         )
         if duplicate is not None:
             raise DuplicatePaperError(duplicate)
-        text = extract_pdf_text(temp_path)
         record = put_path_as_file(
             session,
             f"papers/{uuid.uuid4().hex}.pdf",
@@ -579,7 +622,7 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
     if not directory.is_dir():
         return result
     catalog, catalog_by_title = catalog_index()
-    hashes, titles, dois = paper_dedupe_keys(session)
+    hashes, text_hashes, titles, dois = paper_dedupe_keys(session)
     for path in sorted(directory.iterdir()):
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
@@ -589,6 +632,7 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
                 path,
                 owner=owner,
                 hashes=hashes,
+                text_hashes=text_hashes,
                 titles=titles,
                 dois=dois,
                 catalog=catalog,
@@ -823,3 +867,54 @@ def partition_facets(session: Session) -> list[dict[str, Any]]:
     ]
     items.sort(key=lambda item: order.get("" if item["value"] == "none" else item["value"], 9))
     return items
+
+
+def duplicate_groups(session: Session) -> list[dict[str, Any]]:
+    """Check the whole library for identical files, text, DOI or titles."""
+    groups: list[dict[str, Any]] = []
+
+    file_bucket: dict[str, list[Paper]] = defaultdict(list)
+    file_rows = session.execute(
+        select(FileRecord.sha256, Paper)
+        .join(Paper, Paper.file_id == FileRecord.id)
+        .where(FileRecord.sha256 != "")
+    ).all()
+    for digest, paper in file_rows:
+        file_bucket[digest].append(paper)
+    for digest, papers in file_bucket.items():
+        if len(papers) > 1:
+            groups.append({"kind": "file", "label": "文件完全相同", "key": digest, "papers": papers})
+
+    text_bucket: dict[str, list[Paper]] = defaultdict(list)
+    text_rows = session.execute(
+        select(PaperContent.text_hash, Paper)
+        .join(Paper, PaperContent.paper_id == Paper.id)
+        .where(PaperContent.text_hash != "")
+    ).all()
+    for text_hash, paper in text_rows:
+        text_bucket[text_hash].append(paper)
+    for text_hash, papers in text_bucket.items():
+        if len(papers) > 1:
+            groups.append({"kind": "content", "label": "PDF 正文相同", "key": text_hash, "papers": papers})
+
+    doi_bucket: dict[str, list[Paper]] = defaultdict(list)
+    for paper in session.scalars(select(Paper).where(Paper.doi != "")).all():
+        doi_key = normalize_doi(paper.doi)
+        if doi_key:
+            doi_bucket[doi_key].append(paper)
+    for doi_key, papers in doi_bucket.items():
+        if len(papers) > 1:
+            groups.append({"kind": "doi", "label": "DOI 相同", "key": doi_key, "papers": papers})
+
+    title_bucket: dict[str, list[Paper]] = defaultdict(list)
+    for paper in session.scalars(select(Paper)).all():
+        title_key = _normalize_title_key(paper.title)
+        if title_key:
+            title_bucket[title_key].append(paper)
+    for title_key, papers in title_bucket.items():
+        if len(papers) > 1:
+            groups.append({"kind": "title", "label": "规范化标题相同", "key": title_key, "papers": papers})
+
+    order = {"file": 0, "content": 1, "doi": 2, "title": 3}
+    groups.sort(key=lambda group: (order.get(group["kind"], 9), -len(group["papers"])))
+    return groups

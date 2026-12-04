@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   RiBookOpenLine,
+  RiFileSearchLine,
   RiFolderOpenLine,
   RiSearchLine,
   RiUploadCloud2Line,
@@ -18,6 +19,7 @@ import { Switch } from "@/components/base/switch/switch";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { EmptyState, Surface } from "@/src/components/ui";
 import { PaperCard } from "@/src/components/papers/PaperCard";
+import { PaperDuplicatesDialog } from "@/src/components/papers/PaperDuplicatesDialog";
 import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
 import { PaperUploadDialog } from "@/src/components/papers/PaperUploadDialog";
 import { PAPER_PARTITION_OPTIONS, PAPER_SORT_OPTIONS, PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
@@ -37,6 +39,7 @@ export default function PapersPage() {
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [sort, setSort] = useState("recent");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [editing, setEditing] = useState<Paper | null>(null);
   const [deleting, setDeleting] = useState<Paper | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -130,14 +133,21 @@ export default function PapersPage() {
     <AppFrame
       title="论文库"
       eyebrow="论文库"
-      actions={canEdit ? (
+      actions={(
         <>
-          <Button variant="secondary" leadingIcon={RiFolderOpenLine} onClick={importLocal} disabled={importing}>
-            {importing ? "导入中…" : "导入本地文献"}
+          <Button variant="secondary" leadingIcon={RiFileSearchLine} onClick={() => setDuplicatesOpen(true)}>
+            检查重复
           </Button>
-          <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传论文</Button>
+          {canEdit && (
+            <>
+              <Button variant="secondary" leadingIcon={RiFolderOpenLine} onClick={importLocal} disabled={importing}>
+                {importing ? "导入中…" : "导入本地文献"}
+              </Button>
+              <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传论文</Button>
+            </>
+          )}
         </>
-      ) : undefined}
+      )}
     >
       <Surface className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-3">
@@ -267,6 +277,7 @@ export default function PapersPage() {
       )}
 
       <PaperUploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />
+      <PaperDuplicatesDialog open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
       <PaperEditDialog
         key={editing ? `paper-edit-${editing.id}` : "paper-edit"}
         open={Boolean(editing)}

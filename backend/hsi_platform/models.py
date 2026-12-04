@@ -1061,6 +1061,7 @@ class PaperContent(Base):
     )
     content: Mapped[str] = mapped_column(Text, default="")
     char_count: Mapped[int] = mapped_column(Integer, default=0)
+    text_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     paper: Mapped["Paper"] = relationship(back_populates="content_record")

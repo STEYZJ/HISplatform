@@ -23,7 +23,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: twenty-eight pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, and the paper library (archives, deduplication, partition filters, full-text and fuzzy search).
+- **Automated tests**: thirty-one pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, and the paper library (archives, file/text deduplication, partition filters, full-text and fuzzy search).
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
@@ -41,7 +41,7 @@ In progress / not finished:
 - **Resource cost**: runs sample GPU memory/utilization, CPU and RAM peaks every 3 seconds; run detail shows the cost, and the scheduler uses the same model's historical GPU peak to avoid starting on a GPU without enough free memory.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
-- **Paper library**: a sidebar library for the literature you read. Upload a single PDF or a ZIP/TAR archive containing several PDFs; title, authors, venue, year, DOI and a coarse CAS partition are detected automatically. Uploads, archives and local imports are deduplicated by content hash, DOI, normalized title and near-identical titles, so the same paper is never stored twice. Filter by journal, year, partition, tags, reading status and favorites. Search covers title, authors, venue, abstract, notes and the PDF full text, with fuzzy matching for title/author/venue typos, and the PDF can be read on its detail page.
+- **Paper library**: a sidebar library for the literature you read. Upload a single PDF or a ZIP/TAR archive containing several PDFs; title, authors, venue, year, DOI and a coarse CAS partition are detected automatically. The platform verifies PDF file SHA-256, text fingerprints, DOI, normalized titles and near-identical titles, so identical files or identical document text are never stored twice; a "check duplicates" report lists any matches. Filter by journal, year, partition, tags, reading status and favorites. Search covers title, authors, venue, abstract, notes and the PDF full text, with fuzzy matching for title/author/venue typos, and the PDF can be read on its detail page.
 - **Model assets**: every successful training run creates an immutable model asset bound to its best checkpoint. Model assets are the trained weight products; experiment records are the execution history (including failed and inference runs). Groups are keyed by base model; code variants are listed first, followed by assets grouped by dataset/seed/parameters. Renaming never overwrites older assets.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
@@ -284,7 +284,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, publish time, RGB/GT preview, source paper, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor; admins can delete a model (hidden from the library, history kept) |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
-| Paper library | `/papers` | Upload a single PDF or a ZIP/TAR archive with automatic metadata and CAS partition detection; duplicates are skipped by content, DOI and title; import existing files from `data/literature/`; filter by journal, year, partition, tags, reading status and favorites; search title, authors, venue, abstract, notes and PDF full text with fuzzy matching; favorite, edit or delete from each card |
+| Paper library | `/papers` | Upload a single PDF or a ZIP/TAR archive with automatic metadata and CAS partition detection; the platform deduplicates by file SHA-256, text fingerprint, DOI and title and offers a duplicate report; import existing files from `data/literature/`; filter by journal, year, partition, tags, reading status and favorites; search title, authors, venue, abstract, notes and PDF full text with fuzzy matching; favorite, edit or delete from each card |
 | Paper detail | `/papers/:id` | Embedded PDF reader; switch reading status, favorite, edit metadata, edit/save reading notes; open the source, download the PDF, or delete |
 | Runs | `/runs` | Model-first filters by dataset/date/status; search covers name, model, dataset and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and notes are separate columns, with a multi-select column picker remembered locally; admins can multi-select and batch delete, with a 5-second confirmation countdown |
 | New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, notes |
@@ -505,7 +505,7 @@ Caveats:
 
 ## Testing and verification
 
-There are twenty-eight committed pytest tests. Existing verification:
+There are thirty-one committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).

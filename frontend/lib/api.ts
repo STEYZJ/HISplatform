@@ -11,6 +11,7 @@ import type {
   GroupInfo,
   Paper,
   PaperArchiveResult,
+  PaperDuplicateReport,
   PaperList,
   PaperMetadata,
   SearchResults,
@@ -128,6 +129,7 @@ export const api = {
   papers: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<PaperList>(`/papers${qs(params)}`),
   paper: (id: number) => request<Paper>(`/papers/${id}`),
+  paperDuplicates: () => request<PaperDuplicateReport>("/papers/duplicates"),
   updatePaper: (id: number, payload: Record<string, unknown>) =>
     request<Paper>(`/papers/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deletePaper: (id: number) => request<{ ok: boolean; id: number }>(`/papers/${id}`, { method: "DELETE" }),

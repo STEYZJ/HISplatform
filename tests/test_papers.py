@@ -16,6 +16,43 @@ def _zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
     return buffer.getvalue()
 
 
+def _text_pdf(text: str, marker: str = "") -> bytes:
+    """Small valid one-page PDF whose text can be extracted by pdftotext."""
+    lines = text.split("\n")
+    stream_lines = ["BT /F1 12 Tf 72 720 Td"]
+    for index, line in enumerate(lines):
+        if index:
+            stream_lines.append("0 -16 Td")
+        stream_lines.append(f"({line}) Tj")
+    stream_lines.append("ET")
+    stream = "\n".join(stream_lines)
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        "/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    output = bytearray(b"%PDF-1.4\n")
+    if marker:
+        output.extend(f"% {marker}\n".encode())
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(output))
+        output.extend(f"{index} 0 obj\n{obj}\nendobj\n".encode())
+    xref_position = len(output)
+    output.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+    output.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        output.extend(f"{offset:010d} 00000 n \n".encode())
+    output.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_position}\n%%EOF\n".encode()
+    )
+    return bytes(output)
+
+
 def test_paper_library_upload_and_manage(isolated_platform):
     from fastapi.testclient import TestClient
 
@@ -461,3 +498,78 @@ def test_archive_skips_fuzzy_duplicate(isolated_platform):
         assert result["imported"] == 0
         assert result["skipped"] == 1
         assert client.get("/api/papers").json()["total"] == 1
+
+
+def test_text_fingerprint_normalization():
+    from hsi_platform.services.papers import text_fingerprint
+
+    body = "This paper studies hyperspectral image classification with graph attention. " * 5
+    assert text_fingerprint(body) == text_fingerprint(body.upper())
+    assert text_fingerprint("too short") == ""
+
+
+def test_duplicate_by_pdf_text(isolated_platform):
+    import shutil
+
+    import pytest
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext is required")
+
+    text = "\n".join(["This paper studies hyperspectral image classification with graph attention."] * 5)
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            data={"title": "First Paper"},
+            files={"file": ("first.pdf", _text_pdf(text, "v1"), "application/pdf")},
+        )
+        assert first.status_code == 200, first.text
+
+        second = client.post(
+            "/api/papers/upload",
+            data={"title": "Completely Different Title"},
+            files={"file": ("second.pdf", _text_pdf(text, "v2"), "application/pdf")},
+        )
+        assert second.status_code == 409
+        assert "已在库中" in second.json()["detail"]
+        assert client.get("/api/papers").json()["total"] == 1
+
+
+def test_duplicate_report_checks_content_doi_and_title(isolated_platform):
+    import shutil
+
+    import pytest
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.db import session_scope
+    from hsi_platform.main import create_app
+    from hsi_platform.models import Paper
+    from hsi_platform.services.papers import attach_paper_content
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext is required")
+
+    text = "\n".join(["This paper studies hyperspectral image classification with graph attention."] * 5)
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            data={"title": "Shared Title", "doi": "10.1000/duplicate"},
+            files={"file": ("first.pdf", _text_pdf(text, "v1"), "application/pdf")},
+        )
+        assert first.status_code == 200, first.text
+
+        with session_scope() as session:
+            duplicate = Paper(title="Shared Title", doi="10.1000/duplicate", year=2024)
+            session.add(duplicate)
+            session.flush()
+            attach_paper_content(session, duplicate, text)
+
+        report = client.get("/api/papers/duplicates").json()
+        kinds = {group["kind"] for group in report["groups"]}
+        assert {"content", "doi", "title"} <= kinds
+        assert report["group_count"] >= 3

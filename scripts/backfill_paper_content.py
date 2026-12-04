@@ -13,7 +13,7 @@ from hsi_platform.db import get_session_factory, init_db
 from hsi_platform.models import FileRecord, Paper, PaperContent
 from hsi_platform.services.object_store import get_object_store
 from hsi_platform.services.paper_rank import cas_partition, normalize_venue
-from hsi_platform.services.papers import attach_paper_content, extract_pdf_text
+from hsi_platform.services.papers import attach_paper_content, extract_pdf_text, text_fingerprint
 
 
 def main() -> None:
@@ -30,7 +30,10 @@ def main() -> None:
                 paper.venue = normalized
             paper.partition = cas_partition(paper.venue)
 
-            if session.get(PaperContent, paper.id) is not None:
+            existing = session.get(PaperContent, paper.id)
+            if existing is not None:
+                if not existing.text_hash:
+                    existing.text_hash = text_fingerprint(existing.content)
                 skipped += 1
                 continue
             record = session.get(FileRecord, paper.file_id) if paper.file_id else None
