@@ -373,3 +373,91 @@ def test_content_search_and_fuzzy_title(isolated_platform):
         fuzzy = client.get("/api/papers", params={"q": "hyperspectrl"}).json()
         assert fuzzy["total"] == 1
         assert fuzzy["items"][0]["title"] == "Hyperspectral Graph Learning"
+
+
+def test_duplicate_papers_are_rejected(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            data={
+                "title": "Deep Learning for Hyperspectral Image Classification",
+                "doi": "10.1109/TGRS.2024.123",
+            },
+            files={"file": ("paper-a.pdf", PDF_BYTES + b"a", "application/pdf")},
+        )
+        assert first.status_code == 200, first.text
+
+        same_title = client.post(
+            "/api/papers/upload",
+            data={"title": "Deep Learning for Hyperspectral Image Classification"},
+            files={"file": ("paper-b.pdf", PDF_BYTES + b"b", "application/pdf")},
+        )
+        assert same_title.status_code == 409
+        assert "已在库中" in same_title.json()["detail"]
+
+        same_content = client.post(
+            "/api/papers/upload",
+            data={"title": "A Different Title"},
+            files={"file": ("paper-c.pdf", PDF_BYTES + b"a", "application/pdf")},
+        )
+        assert same_content.status_code == 409
+
+        same_doi = client.post(
+            "/api/papers/upload",
+            data={
+                "title": "Another Different Title",
+                "doi": "https://doi.org/10.1109/TGRS.2024.123",
+            },
+            files={"file": ("paper-d.pdf", PDF_BYTES + b"d", "application/pdf")},
+        )
+        assert same_doi.status_code == 409
+
+        assert client.get("/api/papers").json()["total"] == 1
+
+        second = client.post(
+            "/api/papers/upload",
+            data={"title": "Remote Sensing Review"},
+            files={"file": ("paper-e.pdf", PDF_BYTES + b"e", "application/pdf")},
+        )
+        assert second.status_code == 200
+        conflict = client.patch(
+            f"/api/papers/{second.json()['id']}",
+            json={"title": "Deep Learning for Hyperspectral Image Classification"},
+        )
+        assert conflict.status_code == 409
+
+
+def test_archive_skips_fuzzy_duplicate(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            data={"title": "A Novel Hyperspectral Method for Testing"},
+            files={"file": ("original.pdf", PDF_BYTES + b"original", "application/pdf")},
+        )
+        assert first.status_code == 200
+
+        archive = _zip_bytes([
+            (
+                "papers/Smith 等 - 2021 - A Novel Hyperspectral Method for Testin.pdf",
+                PDF_BYTES + b"near-duplicate",
+            )
+        ])
+        response = client.post(
+            "/api/papers/upload-archive",
+            files={"file": ("duplicates.zip", archive, "application/zip")},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["imported"] == 0
+        assert result["skipped"] == 1
+        assert client.get("/api/papers").json()["total"] == 1

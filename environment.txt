@@ -317,7 +317,7 @@ License:        GNU AGPLv3
    - POST /api/papers/import-local 可把 data/literature/ 中尚未入库的 PDF
      导入；标题/作者/期刊/DOI 优先取 model_literature.json、dataset_literature.json
      的 pdf 字段，其次读取 PDF 内嵌元数据（pdfinfo），再按 Zotero / 下载文件名
-     解析；按 SHA-256 和规范化标题去重。
+     解析；按 SHA-256、DOI、规范化标题和近似标题去重。
    - 已从 /data2/lzj/lab、/data2/lzj/lab2 的论文/参考文献/reference_pdf 目录
      扫描 126 个 PDF，按内容哈希、文件名和标题去重后复制 78 篇到
      data/literature/（加上原有 18 篇共 96 个文件），入库 95 篇并手工修正
@@ -325,7 +325,11 @@ License:        GNU AGPLv3
      FileRecord 和对象存储副本。元数据覆盖：期刊 82、年份 83、DOI 66、作者 41。
    - 94 篇已全部抽取正文（paper_contents 共约 725 万字符，平均 7.7 万字符/篇）；
      分区分布：1区 57、2区 10、3区 1、会议 11、预印本 3、未分区 12。
-   - tests/test_papers.py 11 项通过；全量 pytest 26 项通过；前端 tsc + vite
+   - 去重：单 PDF 上传、压缩包导入、本地导入统一检查内容 SHA-256、规范化 DOI、
+     规范化标题和近似标题（difflib >= 0.92）；单文件重复上传返回 409，
+     压缩包/本地导入重复项计入 skipped；编辑标题/DOI 时也会检查与其他论文
+     是否重复。当前库内 94 篇无哈希/DOI/标题重复。
+   - tests/test_papers.py 13 项通过；全量 pytest 28 项通过；前端 tsc + vite
      build 通过。
 
 --------------------------------------------------------------------

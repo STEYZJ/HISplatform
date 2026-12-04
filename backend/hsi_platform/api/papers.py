@@ -16,10 +16,12 @@ from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is
 from ..services.papers import (
     MAX_PAPER_BYTES,
     PAPER_STATUSES,
+    DuplicatePaperError,
     apply_update,
     catalog_index,
     create_paper_from_stream,
     delete_paper,
+    find_duplicate_paper,
     import_local_papers,
     import_pdf_path,
     inspect_pdf_metadata,
@@ -151,6 +153,9 @@ def upload_paper(
     except HTTPException:
         session.rollback()
         raise
+    except DuplicatePaperError as exc:
+        session.rollback()
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         session.rollback()
         raise HTTPException(400, str(exc)) from exc
@@ -209,7 +214,7 @@ def upload_paper_archive(
             raise HTTPException(400, "压缩包中没有 PDF 文件")
 
         catalog, catalog_by_title = catalog_index()
-        hashes, titles = paper_dedupe_keys(session)
+        hashes, titles, dois = paper_dedupe_keys(session)
         imported: list[dict] = []
         skipped = 0
         errors: list[dict] = []
@@ -223,6 +228,7 @@ def upload_paper_archive(
                     tags=_parse_tags(tags),
                     hashes=hashes,
                     titles=titles,
+                    dois=dois,
                     catalog=catalog,
                     catalog_by_title=catalog_by_title,
                 )
@@ -281,7 +287,16 @@ def update_paper(
     paper = _get_paper(session, paper_id)
     try:
         apply_update(paper, payload)
+        if payload.model_fields_set & {"title", "doi"}:
+            duplicate = find_duplicate_paper(
+                session, title=paper.title, doi=paper.doi, exclude_id=paper.id
+            )
+            if duplicate is not None:
+                session.rollback()
+                raise HTTPException(409, f"论文已在库中：{duplicate.title}")
         session.commit()
+    except HTTPException:
+        raise
     except ValueError as exc:
         session.rollback()
         raise HTTPException(400, str(exc)) from exc

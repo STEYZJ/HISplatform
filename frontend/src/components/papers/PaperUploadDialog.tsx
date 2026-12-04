@@ -110,7 +110,8 @@ export function PaperUploadDialog({
       onClose();
       reset();
     } catch (error) {
-      toast(`上传失败：${(error as Error).message}`);
+      const message = (error as Error).message;
+      toast(message.includes("已在库中") ? `${message}，未重复添加` : `上传失败：${message}`);
     } finally {
       setLoading(false);
     }

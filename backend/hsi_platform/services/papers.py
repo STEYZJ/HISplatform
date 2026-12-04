@@ -305,7 +305,88 @@ def catalog_index() -> tuple[dict[str, dict], dict[str, dict]]:
     return catalog, by_title
 
 
-def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str]]:
+class DuplicatePaperError(ValueError):
+    def __init__(self, paper: Paper, reason: str = ""):
+        super().__init__(f"论文已在库中：{paper.title}")
+        self.paper = paper
+        self.reason = reason
+
+
+def normalize_doi(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"^https?://(dx\.)?doi\.org/", "", text)
+    text = re.sub(r"^doi:\s*", "", text)
+    return text.rstrip(" .;,")
+
+
+def _title_matches(title_key: str, titles: set[str], threshold: float = 0.92) -> str | None:
+    if not title_key:
+        return None
+    if title_key in titles:
+        return title_key
+    if len(title_key) < 12:
+        return None
+    for existing in titles:
+        if not existing or len(existing) < 12:
+            continue
+        if abs(len(existing) - len(title_key)) > max(len(existing), len(title_key)) * 0.2:
+            continue
+        if difflib.SequenceMatcher(None, title_key, existing).ratio() >= threshold:
+            return existing
+    return None
+
+
+def find_duplicate_paper(
+    session: Session,
+    *,
+    digest: str | None = None,
+    title: str | None = None,
+    doi: str | None = None,
+    exclude_id: int | None = None,
+) -> Paper | None:
+    """Return an existing paper matching content, DOI or (fuzzy) normalized title."""
+    if digest:
+        stmt = (
+            select(Paper)
+            .join(FileRecord, Paper.file_id == FileRecord.id)
+            .where(FileRecord.sha256 == digest)
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(Paper.id != exclude_id)
+        paper = session.scalar(stmt.limit(1))
+        if paper is not None:
+            return paper
+
+    doi_key = normalize_doi(doi)
+    title_key = _normalize_title_key(title or "")
+    if not doi_key and not title_key:
+        return None
+
+    rows = session.execute(select(Paper.id, Paper.title, Paper.doi)).all()
+    if doi_key:
+        for paper_id, _paper_title, paper_doi in rows:
+            if exclude_id is not None and paper_id == exclude_id:
+                continue
+            if normalize_doi(paper_doi) == doi_key:
+                return session.get(Paper, paper_id)
+
+    if title_key:
+        title_keys = {
+            _normalize_title_key(paper_title)
+            for _paper_id, paper_title, _paper_doi in rows
+            if paper_title
+        }
+        matching = _title_matches(title_key, title_keys)
+        if matching:
+            for paper_id, paper_title, _paper_doi in rows:
+                if exclude_id is not None and paper_id == exclude_id:
+                    continue
+                if _normalize_title_key(paper_title) == matching:
+                    return session.get(Paper, paper_id)
+    return None
+
+
+def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str], set[str]]:
     hashes = {
         row[0]
         for row in session.execute(
@@ -313,11 +394,14 @@ def paper_dedupe_keys(session: Session) -> tuple[set[str], set[str]]:
         ).all()
         if row[0]
     }
-    titles = {
-        _normalize_title_key(title)
-        for (title,) in session.execute(select(Paper.title)).all()
-    }
-    return hashes, titles
+    titles: set[str] = set()
+    dois: set[str] = set()
+    for title, doi in session.execute(select(Paper.title, Paper.doi)).all():
+        titles.add(_normalize_title_key(title))
+        doi_key = normalize_doi(doi)
+        if doi_key:
+            dois.add(doi_key)
+    return hashes, titles, dois
 
 
 def inspect_pdf_metadata(path: Path, filename: str | None = None) -> dict[str, Any]:
@@ -340,6 +424,7 @@ def import_pdf_path(
     tags: Iterable[str] | None = None,
     hashes: set[str] | None = None,
     titles: set[str] | None = None,
+    dois: set[str] | None = None,
     catalog: dict[str, dict] | None = None,
     catalog_by_title: dict[str, dict] | None = None,
 ) -> Paper | None:
@@ -353,10 +438,11 @@ def import_pdf_path(
             for entry in catalog.values()
             if entry.get("title")
         }
-    if hashes is None or titles is None:
-        known_hashes, known_titles = paper_dedupe_keys(session)
+    if hashes is None or titles is None or dois is None:
+        known_hashes, known_titles, known_dois = paper_dedupe_keys(session)
         hashes = known_hashes if hashes is None else hashes
         titles = known_titles if titles is None else titles
+        dois = known_dois if dois is None else dois
 
     digest = sha256_file(path)
     if digest in hashes:
@@ -368,7 +454,10 @@ def import_pdf_path(
         )
     resolved = _resolve_paper_metadata(path, entry)
     title_key = _normalize_title_key(resolved["title"])
-    if title_key and title_key in titles:
+    doi_key = normalize_doi(resolved["doi"])
+    if doi_key and doi_key in dois:
+        return None
+    if title_key and _title_matches(title_key, titles):
         return None
 
     record = put_path_as_file(
@@ -397,6 +486,8 @@ def import_pdf_path(
     hashes.add(digest)
     if title_key:
         titles.add(title_key)
+    if doi_key:
+        dois.add(doi_key)
     return paper
 
 
@@ -438,6 +529,16 @@ def create_paper_from_stream(
         if size == 0:
             raise ValueError("PDF 文件为空")
         auto = _resolve_paper_metadata(temp_path, pdf_catalog().get(filename), filename)
+        final_title = (title or "").strip() or auto["title"]
+        final_doi = (doi or "").strip() or auto["doi"]
+        duplicate = find_duplicate_paper(
+            session,
+            digest=sha256_file(temp_path),
+            title=final_title,
+            doi=final_doi,
+        )
+        if duplicate is not None:
+            raise DuplicatePaperError(duplicate)
         text = extract_pdf_text(temp_path)
         record = put_path_as_file(
             session,
@@ -451,11 +552,11 @@ def create_paper_from_stream(
 
     final_venue = normalize_venue((venue or "").strip() or auto["venue"])
     paper = Paper(
-        title=(title or "").strip() or auto["title"],
+        title=final_title,
         authors=(authors or "").strip() or auto["authors"],
         venue=final_venue,
         year=_safe_year(year) or auto["year"],
-        doi=(doi or "").strip() or auto["doi"],
+        doi=final_doi,
         url=(url or "").strip() or auto["url"],
         abstract=abstract or "",
         notes=notes or "",
@@ -478,7 +579,7 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
     if not directory.is_dir():
         return result
     catalog, catalog_by_title = catalog_index()
-    hashes, titles = paper_dedupe_keys(session)
+    hashes, titles, dois = paper_dedupe_keys(session)
     for path in sorted(directory.iterdir()):
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
@@ -489,6 +590,7 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
                 owner=owner,
                 hashes=hashes,
                 titles=titles,
+                dois=dois,
                 catalog=catalog,
                 catalog_by_title=catalog_by_title,
             )
