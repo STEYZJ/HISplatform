@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, comparisons, datasets, files, groups, model_assets, models, runs, search, split_presets, system
+from .api import auth, audit, comparisons, datasets, files, groups, model_assets, models, runs, search, split_presets, system
 from .config import get_settings
 from .db import get_session_factory, init_db
+from .services.audit import WRITE_METHODS, record_request, request_meta
 from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
 from .services.split_presets import ensure_builtin_presets
@@ -70,6 +73,44 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def audit_writes(request: Request, call_next):
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            if request.method in WRITE_METHODS and request.url.path.startswith("/api/"):
+                meta = request_meta(request)
+                await asyncio.to_thread(
+                    record_request,
+                    method=meta["method"],
+                    path=meta["path"],
+                    query=meta["query"],
+                    status_code=500,
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    cookie_header=meta["cookie_header"],
+                    authorization=meta["authorization"],
+                    ip_address=meta["ip_address"],
+                    user_agent=meta["user_agent"],
+                )
+            raise
+        if request.method in WRITE_METHODS and request.url.path.startswith("/api/"):
+            meta = request_meta(request)
+            await asyncio.to_thread(
+                record_request,
+                method=meta["method"],
+                path=meta["path"],
+                query=meta["query"],
+                status_code=response.status_code,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                cookie_header=meta["cookie_header"],
+                authorization=meta["authorization"],
+                ip_address=meta["ip_address"],
+                user_agent=meta["user_agent"],
+            )
+        return response
+
     @app.get("/api/health", tags=["system"])
     def health():
         return {
@@ -90,6 +131,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         files.router,
         search.router,
         split_presets.router,
+        audit.router,
     ):
         app.include_router(router, dependencies=[Depends(require_editor_for_write)])
 

@@ -1,4 +1,5 @@
 import type {
+  AuditLog,
   AuthUser,
   ComparisonPayload,
   Dashboard,
@@ -72,6 +73,8 @@ export const api = {
     request<{ user: AuthUser }>("/users", { method: "POST", body: JSON.stringify(payload) }),
   updateUser: (id: number, payload: Record<string, unknown>) =>
     request<{ user: AuthUser }>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  auditLogs: (params: Record<string, string | number | undefined> = {}) =>
+    request<{ items: AuditLog[]; total: number }>(`/audit-logs${qs(params)}`),
   system: () => request<SystemInfo>("/system"),
   gpuDetail: (index: number) => request<GpuDetail>(`/gpus/${index}`),
   storage: () => request<StorageInfo>("/storage"),

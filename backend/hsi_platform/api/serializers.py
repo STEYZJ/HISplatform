@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -21,6 +22,30 @@ from ..models import (
     Split,
 )
 from ..services.literature import dataset_literature, model_literature
+
+
+def audit_event_summary(event) -> dict:
+    created_at = event.created_at
+    if created_at is not None and created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return {
+        "id": event.id,
+        "kind": event.kind,
+        "actor_id": event.actor_id,
+        "actor_username": event.actor_username,
+        "actor_role": event.actor_role,
+        "method": event.method,
+        "path": event.path,
+        "status_code": event.status_code,
+        "ip_address": event.ip_address,
+        "user_agent": event.user_agent,
+        "duration_ms": event.duration_ms,
+        "entity_type": event.entity_type,
+        "entity_id": event.entity_id,
+        "message": event.message,
+        "detail": event.detail,
+        "created_at": created_at.isoformat() if created_at else None,
+    }
 
 
 def file_url(file_id: int | None, download: bool = False) -> str | None:

@@ -449,3 +449,22 @@ export interface SystemInfo {
   gpus: GpuInfo[];
   settings: Record<string, unknown>;
 }
+
+export interface AuditLog {
+  id: number;
+  kind: string;
+  actor_id: number | null;
+  actor_username: string;
+  actor_role: string;
+  method: string;
+  path: string;
+  status_code: number | null;
+  ip_address: string;
+  user_agent: string;
+  duration_ms: number | null;
+  entity_type: string;
+  entity_id: number | null;
+  message: string;
+  detail: string;
+  created_at: string | null;
+}

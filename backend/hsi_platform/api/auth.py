@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..models import Dataset, Run, User, UserSession, utcnow
+from ..services.audit import record_auth_event
 from ..services.auth import (
     ROLES,
     create_session,
@@ -98,7 +99,7 @@ def auth_status(request: Request, session: Session = Depends(get_db)):
 
 
 @router.post("/auth/setup")
-def setup(payload: SetupPayload, response: Response, session: Session = Depends(get_db)):
+def setup(payload: SetupPayload, request: Request, response: Response, session: Session = Depends(get_db)):
     if get_settings().auth_disabled:
         raise HTTPException(400, "认证已禁用")
     if int(session.scalar(select(func.count(User.id))) or 0) > 0:
@@ -117,19 +118,28 @@ def setup(payload: SetupPayload, response: Response, session: Session = Depends(
     session.flush()
     token = create_session(session, user)
     session.commit()
+    record_auth_event(request, kind="setup", actor=user, status_code=200)
     _set_cookie(response, token)
     return {"user": user_payload(user)}
 
 
 @router.post("/auth/login")
-def login(payload: LoginPayload, response: Response, session: Session = Depends(get_db)):
+def login(payload: LoginPayload, request: Request, response: Response, session: Session = Depends(get_db)):
     if get_settings().auth_disabled:
         return {"user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True}}
     user = session.scalar(select(User).where(func.lower(User.username) == payload.username.strip().lower()))
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+        record_auth_event(
+            request,
+            kind="login_failed",
+            actor_username=payload.username.strip(),
+            status_code=401,
+            detail="用户名或密码错误",
+        )
         raise HTTPException(401, "用户名或密码错误")
     token = create_session(session, user)
     session.commit()
+    record_auth_event(request, kind="login", actor=user, status_code=200)
     _set_cookie(response, token)
     return {"user": user_payload(user)}
 
@@ -137,13 +147,16 @@ def login(payload: LoginPayload, response: Response, session: Session = Depends(
 @router.post("/auth/logout")
 def logout(request: Request, response: Response, session: Session = Depends(get_db)):
     token = request.cookies.get(get_settings().auth_cookie_name)
+    actor = None
     if token:
         record = session.scalar(
             select(UserSession).where(UserSession.token_hash == hashlib.sha256(token.encode()).hexdigest())
         )
         if record is not None:
+            actor = session.get(User, record.user_id)
             session.delete(record)
             session.commit()
+    record_auth_event(request, kind="logout", actor=actor, status_code=200)
     _clear_cookie(response)
     return {"ok": True}
 

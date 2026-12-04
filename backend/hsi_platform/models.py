@@ -1021,4 +1021,16 @@ class AuditEvent(Base):
     entity_type: Mapped[str] = mapped_column(String(64), default="")
     entity_id: Mapped[int | None] = mapped_column(Integer)
     message: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(128), default="", index=True)
+    actor_role: Mapped[str] = mapped_column(String(32), default="")
+    method: Mapped[str] = mapped_column(String(12), default="", index=True)
+    path: Mapped[str] = mapped_column(String(512), default="")
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    ip_address: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(512), default="")
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

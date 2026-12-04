@@ -14,6 +14,7 @@ import ComparePage from "@/pages/Compare";
 import GroupDetailPage from "@/pages/GroupDetail";
 import SettingsPage from "@/pages/Settings";
 import UsersPage from "@/pages/Users";
+import AuditLogsPage from "@/pages/AuditLogs";
 import AccountPage from "@/pages/Account";
 
 function NewRunGuard() {
@@ -42,6 +43,7 @@ export default function App() {
       <Route path="/compare" element={<ComparePage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/users" element={<UsersPage />} />
+      <Route path="/audit-logs" element={<AuditLogsPage />} />
       <Route path="/account" element={<AccountPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

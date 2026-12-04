@@ -113,6 +113,38 @@ def _ensure_sqlite_columns(engine: Engine) -> None:
             )
         if "deleted_at" not in model_columns:
             connection.exec_driver_sql("ALTER TABLE models ADD COLUMN deleted_at DATETIME")
+        audit_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_events)")
+        }
+        audit_additions = {
+            "actor_id": "INTEGER",
+            "actor_username": "VARCHAR(128) DEFAULT ''",
+            "actor_role": "VARCHAR(32) DEFAULT ''",
+            "method": "VARCHAR(12) DEFAULT ''",
+            "path": "VARCHAR(512) DEFAULT ''",
+            "status_code": "INTEGER",
+            "ip_address": "VARCHAR(64) DEFAULT ''",
+            "user_agent": "VARCHAR(512) DEFAULT ''",
+            "duration_ms": "INTEGER",
+            "detail": "TEXT DEFAULT ''",
+        }
+        for column, definition in audit_additions.items():
+            if column not in audit_columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE audit_events ADD COLUMN {column} {definition}"
+                )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_audit_events_created_at ON audit_events(created_at)"
+        )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_audit_events_actor_id ON audit_events(actor_id)"
+        )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_audit_events_actor_username ON audit_events(actor_username)"
+        )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_audit_events_method ON audit_events(method)"
+        )
 
 
 def reset_database_state() -> None:

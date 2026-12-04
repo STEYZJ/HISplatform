@@ -10,6 +10,7 @@ import {
   RiBankCardLine,
   RiBankLine,
   RiBox3Line,
+  RiFileListLine,
   RiFolder6Line,
   RiGroupLine,
   RiLogoutBoxRLine,
@@ -69,6 +70,7 @@ function buildGroups(navigate: (path: string) => void, logout: () => void, isAdm
       id: "workspace",
       items: [
         ...(isAdmin ? [{ icon: RiGroupLine, label: "用户与权限", onSelect: () => navigate("/users") }] : []),
+        ...(isAdmin ? [{ icon: RiFileListLine, label: "操作日志", onSelect: () => navigate("/audit-logs") }] : []),
         { icon: RiFolder6Line, label: "实验记录", onSelect: () => navigate("/runs") },
       ],
     },

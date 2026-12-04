@@ -26,7 +26,9 @@ export type TagDomain =
   | "split_method"
   | "param_type"
   | "asset_flag"
-  | "tmux_status";
+  | "tmux_status"
+  | "http_method"
+  | "audit_result";
 
 const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   run_status: {
@@ -125,6 +127,16 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   tmux_status: {
     attached: { label: "已附加", color: "lime" },
     detached: { label: "后台运行", color: "neutral" },
+  },
+  http_method: {
+    POST: { label: "POST", color: "blue" },
+    PUT: { label: "PUT", color: "purple" },
+    PATCH: { label: "PATCH", color: "orange" },
+    DELETE: { label: "DELETE", color: "rose" },
+  },
+  audit_result: {
+    success: { label: "成功", color: "lime" },
+    failed: { label: "失败", color: "rose" },
   },
   asset_flag: {
     no_weight: { label: "无权重", color: "yellow" },
