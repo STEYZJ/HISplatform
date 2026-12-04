@@ -9,6 +9,8 @@ import type {
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
+  Paper,
+  PaperList,
   SearchResults,
   TmuxSession,
   ModelInfo,
@@ -121,6 +123,18 @@ export const api = {
     request<{ ok: boolean; status: string; checks: any[] }>(`/models/${id}/doctor`, { method: "POST" }),
   deleteModel: (id: number) => request(`/models/${id}`, { method: "DELETE" }),
 
+  papers: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
+    request<PaperList>(`/papers${qs(params)}`),
+  paper: (id: number) => request<Paper>(`/papers/${id}`),
+  updatePaper: (id: number, payload: Record<string, unknown>) =>
+    request<Paper>(`/papers/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deletePaper: (id: number) => request<{ ok: boolean; id: number }>(`/papers/${id}`, { method: "DELETE" }),
+  importLocalPapers: () =>
+    request<{ imported: number; skipped: number; errors: { file: string; error: string }[]; directory: string }>(
+      "/papers/import-local",
+      { method: "POST" },
+    ),
+
   runs: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<{ items: RunSummary[]; total: number }>(`/runs${qs(params)}`),
   run: (id: number) => request<RunDetail>(`/runs/${id}`),
@@ -228,6 +242,55 @@ export function uploadDataset(
         try {
           const payload = JSON.parse(xhr.responseText);
           reject(new Error(payload.detail || xhr.statusText));
+        } catch {
+          reject(new Error(xhr.statusText));
+        }
+      }
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.send(form);
+  });
+}
+
+
+export function uploadPaper(
+  payload: {
+    file: File;
+    title?: string;
+    authors?: string;
+    venue?: string;
+    year?: string;
+    doi?: string;
+    url?: string;
+    tags?: string;
+    status?: string;
+    notes?: string;
+    abstract?: string;
+  },
+  onProgress?: (percent: number) => void,
+): Promise<Paper> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", payload.file, payload.file.name);
+    Object.entries(payload).forEach(([key, value]) => {
+      if (key !== "file" && value) form.append(key, String(value));
+    });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}/papers/upload`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as Paper);
+        } catch {
+          reject(new Error("Invalid response"));
+        }
+      } else {
+        try {
+          const detail = JSON.parse(xhr.responseText);
+          reject(new Error(detail.detail || xhr.statusText));
         } catch {
           reject(new Error(xhr.statusText));
         }

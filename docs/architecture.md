@@ -66,7 +66,7 @@ flowchart LR
 3. `sync_all_models()` 同步内置模型和 `adapters/` 下的外部适配器到 `models` 注册表。
 4. 启动 `RunScheduler` 后台线程（默认开启）。
 
-路由挂载：`system`、`datasets`、`models`、`runs`、`groups`、`comparisons`、`files`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
+路由挂载：`system`、`datasets`、`models`、`runs`、`groups`、`comparisons`、`papers`、`files`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
 
 默认配置来自 `backend/hsi_platform/config.py`，支持 `.env` 和 `HISPLATFORM_*` 环境变量。`scripts/start.sh` 会加载仓库根目录的 `.env`。当前本地 `.env` 使用 8010 端口；代码默认值是 8000，因此以 `.env` 为准。
 
@@ -87,6 +87,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - `LocalObjectStore`：把对象写到 `var/objects/`，用于 `HISPLATFORM_STORAGE_BACKEND=local` 或 MinIO 不可用时的回退。
 - 对象写入返回 `key`、`sha256`、`size`、`content_type`；`files` 表保存这些索引信息。
 - 读取通过 `GET /api/files/{file_id}` 流式返回，下载通过 `/api/files/{file_id}/download`。
+- 论文库 PDF 写入 `papers/{uuid}.pdf`，`papers.file_id` 指向对应的 `files` 行；`data/literature/` 中的既有 PDF 可通过 `POST /api/papers/import-local` 导入对象存储。
 
 ### 3.5 调度器与 runner
 
@@ -286,7 +287,7 @@ SQLite + 对象存储
 
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
-### 5.2 表清单（37 张）
+### 5.2 表清单（39 张）
 
 #### 文件与数据集
 
@@ -343,6 +344,13 @@ SQLite + 对象存储
 | `split_presets` | 可复用的划分配置 | `id` PK；`name` UNIQUE；`scope`、`method`、`dataset_slug`、`model_id`、`builtin`、`seed`、比例/每类数量、`created_by`、`created_at` |
 | `split_preset_classes` | 手动每类预设的逐类计数 | `id` PK；`preset_id` FK；`class_id`、`split`、`count`；UNIQUE(`preset_id`,`class_id`,`split`) |
 
+#### 论文库
+
+| 表 | 作用 | 关键字段与约束 |
+| --- | --- | --- |
+| `papers` | 论文元数据与阅读状态 | `id` PK；`title`、`authors`、`venue`、`year`、`doi`、`url`、`abstract`、`notes`；`status`（`unread`/`reading`/`read`）、`favorite`；`file_id` FK files、`owner_id` FK users（SET NULL）；时间戳 |
+| `paper_tags` | 论文标签（多值） | `id` PK；`paper_id` FK CASCADE；`name`；UNIQUE(`paper_id`,`name`) |
+
 #### 用户与会话
 
 | 表 | 作用 | 关键字段与约束 |
@@ -378,13 +386,14 @@ runs 1---N run_params / run_tags / run_metrics / run_confusion / artifacts / che
 runs 1---1 run_summaries
 runs 1---1 run_resources
 users 1---N user_sessions
-users 1---N datasets / runs（owner_id，可为空）
+users 1---N datasets / runs / papers（owner_id，可为空）
+papers 1---N paper_tags
 runs 1---1 model_assets（训练 run 完成后自动生成；有资产的 run 不能直接删除）
 run_metrics 1---N run_metric_classes
 comparisons 1---N comparison_runs N---1 runs
             1---N comparison_groups N---1 run_groups
             1---N comparison_options
-files 1---N dataset_files / splits / artifacts / checkpoints
+files 1---N dataset_files / splits / artifacts / checkpoints / papers
 ```
 
 ### 5.4 索引与完整性

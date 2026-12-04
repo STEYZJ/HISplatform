@@ -99,3 +99,20 @@ class ModelAssetPatch(BaseModel):
 class RunCancelResponse(BaseModel):
     ok: bool
     status: str
+
+
+PaperStatus = Literal["unread", "reading", "read"]
+
+
+class PaperUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=512)
+    authors: str | None = Field(default=None, max_length=1024)
+    venue: str | None = Field(default=None, max_length=256)
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    doi: str | None = Field(default=None, max_length=256)
+    url: str | None = Field(default=None, max_length=1024)
+    abstract: str | None = None
+    notes: str | None = None
+    status: PaperStatus | None = None
+    favorite: bool | None = None
+    tags: list[str] | None = None

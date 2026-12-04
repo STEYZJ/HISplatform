@@ -3,9 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { RiBox3Line, RiContrastLine, RiDatabase2Line, RiFlaskLine } from "@remixicon/react";
+import { RiBookOpenLine, RiBox3Line, RiContrastLine, RiDatabase2Line, RiFlaskLine } from "@remixicon/react";
 import { api } from "@/lib/api";
 import { formatMetric } from "@/lib/format";
+import { Tag } from "@/src/components/Tag";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,7 +33,9 @@ export function GlobalSearchResults({ query, onNavigate }: { query: string; onNa
   });
 
   if (!enabled) return null;
-  const total = data ? data.runs.length + data.models.length + data.datasets.length + data.assets.length : 0;
+  const total = data
+    ? data.runs.length + data.models.length + data.datasets.length + data.assets.length + (data.papers?.length || 0)
+    : 0;
 
   return (
     <div className="flex flex-col gap-3 px-1 pb-2">
@@ -82,6 +85,23 @@ export function GlobalSearchResults({ query, onNavigate }: { query: string; onNa
               <span className="min-w-0 flex-1 truncate text-caption-1-medium text-text-primary">{asset.name}</span>
             </Link>
           ))}
+        </Section>
+      ) : null}
+      {data?.papers?.length ? (
+        <Section title="论文库">
+          {data.papers.map((paper) => (
+            <Link key={paper.id} to={`/papers/${paper.id}`} onClick={onNavigate} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-background-secondary-hover">
+              <RiBookOpenLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-caption-1-medium text-text-primary">{paper.title}</span>
+                <span className="block truncate text-caption-2-regular text-text-tertiary">
+                  {paper.authors || "未填写作者"}{paper.year ? ` · ${paper.year}` : ""}
+                </span>
+              </span>
+              <Tag domain="paper_status" value={paper.status} />
+            </Link>
+          ))}
+          <Link to={`/papers?q=${encodeURIComponent(debounced)}`} onClick={onNavigate} className="px-2 py-1 text-caption-2-medium text-accent-400 hover:underline">查看全部论文</Link>
         </Section>
       ) : null}
     </div>

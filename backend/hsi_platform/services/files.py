@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Artifact, Checkpoint, DatasetFile, FileRecord, Split
+from ..models import Artifact, Checkpoint, DatasetFile, FileRecord, Paper, Split
 from ..utils import guess_content_type, sha256_file
 from .object_store import ObjectStore, StoredObject, get_object_store
 
@@ -100,7 +100,7 @@ def cleanup_orphan_files(session: Session, file_ids: list[int] | None = None) ->
     for file_id in session.scalars(stmt).all():
         referenced = any(
             session.scalar(select(model.id).where(model.file_id == file_id).limit(1)) is not None
-            for model in (Artifact, Checkpoint, DatasetFile, Split)
+            for model in (Artifact, Checkpoint, DatasetFile, Paper, Split)
         )
         if referenced:
             continue

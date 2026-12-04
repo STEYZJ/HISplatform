@@ -1,0 +1,226 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  RiBookOpenLine,
+  RiFolderOpenLine,
+  RiSearchLine,
+  RiUploadCloud2Line,
+} from "@remixicon/react";
+import { api, toast } from "@/lib/api";
+import { useAuth } from "@/src/auth/AuthContext";
+import { AppFrame } from "@/src/layout/AppFrame";
+import { Button } from "@/components/base/buttons/button";
+import { Input } from "@/components/base/input/input";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
+import { Switch } from "@/components/base/switch/switch";
+import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
+import { EmptyState, Surface } from "@/src/components/ui";
+import { PaperCard } from "@/src/components/papers/PaperCard";
+import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
+import { PaperUploadDialog } from "@/src/components/papers/PaperUploadDialog";
+import { PAPER_SORT_OPTIONS, PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
+import type { Paper, PaperStatus } from "@/types";
+
+export default function PapersPage() {
+  const queryClient = useQueryClient();
+  const { canEdit } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(searchParams.get("q") || "");
+  const [debounced, setDebounced] = useState("");
+  const [status, setStatus] = useState<PaperStatus | "all">("all");
+  const [tag, setTag] = useState("");
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [sort, setSort] = useState("recent");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [editing, setEditing] = useState<Paper | null>(null);
+  const [deleting, setDeleting] = useState<Paper | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    setQuery(searchParams.get("q") || "");
+  }, [searchParams]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["papers", debounced, status, tag, favoriteOnly, sort],
+    queryFn: () => api.papers({
+      q: debounced || undefined,
+      status: status === "all" ? undefined : status,
+      tag: tag || undefined,
+      favorite: favoriteOnly || undefined,
+      sort,
+    }),
+  });
+
+  const papers = data?.items || [];
+  const stats = data?.stats || { total: 0, unread: 0, reading: 0, read: 0, favorite: 0 };
+  const tagFacets = data?.tags || [];
+  const filtered = Boolean(debounced || status !== "all" || tag || favoriteOnly);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["papers"] });
+
+  const importLocal = async () => {
+    if (!window.confirm("扫描 data/literature 目录并导入尚未入库的 PDF？")) return;
+    setImporting(true);
+    try {
+      const result = await api.importLocalPapers();
+      toast(`导入完成：新增 ${result.imported} 篇，跳过 ${result.skipped} 篇`);
+      if (result.errors.length) toast(`有 ${result.errors.length} 个文件导入失败`);
+      refresh();
+    } catch (error) {
+      toast(`导入失败：${(error as Error).message}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const toggleFavorite = async (paper: Paper) => {
+    try {
+      await api.updatePaper(paper.id, { favorite: !paper.favorite });
+      refresh();
+    } catch (error) {
+      toast(`操作失败：${(error as Error).message}`);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await api.deletePaper(deleting.id);
+      toast("论文已删除");
+      setDeleting(null);
+      refresh();
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  return (
+    <AppFrame
+      title="论文库"
+      eyebrow="论文库"
+      actions={canEdit ? (
+        <>
+          <Button variant="secondary" leadingIcon={RiFolderOpenLine} onClick={importLocal} disabled={importing}>
+            {importing ? "导入中…" : "导入本地文献"}
+          </Button>
+          <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传论文</Button>
+        </>
+      ) : undefined}
+    >
+      <Surface className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Input
+            aria-label="搜索论文"
+            placeholder="搜索标题、作者、期刊、DOI 或笔记"
+            className="min-w-[240px] flex-1"
+            value={query}
+            onChange={setQuery}
+            leadingIcon={RiSearchLine}
+          />
+          <Select
+            label="标签"
+            selectedKey={tag || "all"}
+            onSelectionChange={(key) => setTag(String(key) === "all" ? "" : String(key))}
+            className="w-full sm:w-[180px]"
+          >
+            <SelectItem id="all">全部标签</SelectItem>
+            {tagFacets.map((item) => (
+              <SelectItem key={item.name} id={item.name}>{item.name} ({item.count})</SelectItem>
+            ))}
+          </Select>
+          <Select
+            label="排序"
+            selectedKey={sort}
+            onSelectionChange={(key) => setSort(String(key))}
+            className="w-full sm:w-[150px]"
+          >
+            {PAPER_SORT_OPTIONS.map((option) => (
+              <SelectItem key={option.id} id={option.id}>{option.label}</SelectItem>
+            ))}
+          </Select>
+          <div className="flex h-9 items-center">
+            <Switch size="sm" isSelected={favoriteOnly} onChange={setFavoriteOnly}>
+              只看收藏
+            </Switch>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SegmentedControl
+            aria-label="阅读状态筛选"
+            selectedKeys={new Set([status])}
+            onSelectionChange={(keys) => {
+              const next = [...keys][0];
+              if (next !== undefined) setStatus(String(next) as PaperStatus | "all");
+            }}
+          >
+            <SegmentedControlItem id="all">
+              全部 <span className="text-caption-2-regular text-text-tertiary">{stats.total}</span>
+            </SegmentedControlItem>
+            {PAPER_STATUS_OPTIONS.map((option) => (
+              <SegmentedControlItem key={option.id} id={option.id}>
+                {option.label} <span className="text-caption-2-regular text-text-tertiary">{stats[option.id]}</span>
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+          <span className="text-body-regular text-text-tertiary">
+            <span className="font-mono text-text-primary">{data?.total ?? 0}</span> 篇论文
+          </span>
+        </div>
+      </Surface>
+
+      {isLoading ? (
+        <Surface><div className="py-16 text-center text-body-regular text-text-tertiary">加载论文库…</div></Surface>
+      ) : papers.length ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {papers.map((paper) => (
+            <PaperCard
+              key={paper.id}
+              paper={paper}
+              canEdit={canEdit}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+              onToggleFavorite={toggleFavorite}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon={<RiBookOpenLine className="size-6" />}
+          title={filtered ? "没有匹配的论文" : "论文库还是空的"}
+          description={filtered ? "试试调整搜索关键词、标签或阅读状态。" : "上传 PDF，或从 data/literature 目录导入已有文献。"}
+          action={canEdit && !filtered ? (
+            <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传论文</Button>
+          ) : undefined}
+        />
+      )}
+
+      <PaperUploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />
+      <PaperEditDialog
+        key={editing ? `paper-edit-${editing.id}` : "paper-edit"}
+        open={Boolean(editing)}
+        paper={editing}
+        onClose={() => setEditing(null)}
+        onDone={refresh}
+      />
+      <DeleteConfirmDialog
+        open={Boolean(deleting)}
+        title="删除论文"
+        description={<>确定删除《{deleting?.title}》吗？PDF 文件也会从对象存储中移除。</>}
+        busy={deleteBusy}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onConfirm={confirmDelete}
+      />
+    </AppFrame>
+  );
+}

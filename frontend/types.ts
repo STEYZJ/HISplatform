@@ -101,6 +101,57 @@ export interface ModelLiterature {
   note?: string;
 }
 
+export type PaperStatus = "unread" | "reading" | "read";
+
+export interface PaperOwner {
+  id: number;
+  username: string;
+  display_name: string;
+}
+
+export interface Paper {
+  id: number;
+  title: string;
+  authors: string;
+  venue: string;
+  year: number | null;
+  doi: string;
+  url: string;
+  abstract: string;
+  notes: string;
+  status: PaperStatus;
+  favorite: boolean;
+  tags: string[];
+  file_id: number | null;
+  file_url: string | null;
+  download_url: string | null;
+  filename: string;
+  size: number;
+  owner: PaperOwner | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface PaperTagFacet {
+  name: string;
+  count: number;
+}
+
+export interface PaperStats {
+  total: number;
+  unread: number;
+  reading: number;
+  read: number;
+  favorite: number;
+}
+
+export interface PaperList {
+  items: Paper[];
+  total: number;
+  stats: PaperStats;
+  tags: PaperTagFacet[];
+}
+
 export interface ModelInfo {
   id: number;
   slug: string;
@@ -136,6 +187,7 @@ export interface SearchResults {
   models: { id: number; name: string; slug: string; family: string }[];
   datasets: { id: number; name: string; slug: string }[];
   assets: { id: number; name: string; run_id: number }[];
+  papers: { id: number; title: string; authors: string; year: number | null; status: PaperStatus }[];
 }
 
 export interface TmuxSession {

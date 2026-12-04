@@ -14,6 +14,7 @@ from ..models import (
     DatasetVersion,
     FileRecord,
     ModelRegistry,
+    Paper,
     Run,
     RunGroup,
     User,
@@ -53,6 +54,41 @@ def file_url(file_id: int | None, download: bool = False) -> str | None:
         return None
     suffix = "/download" if download else ""
     return f"/api/files/{file_id}{suffix}"
+
+
+def paper_summary(session: Session, paper: Paper) -> dict:
+    record = session.get(FileRecord, paper.file_id) if paper.file_id else None
+    owner = paper.owner
+    return {
+        "id": paper.id,
+        "title": paper.title,
+        "authors": paper.authors,
+        "venue": paper.venue,
+        "year": paper.year,
+        "doi": paper.doi,
+        "url": paper.url,
+        "abstract": paper.abstract,
+        "notes": paper.notes,
+        "status": paper.status,
+        "favorite": paper.favorite,
+        "tags": [tag.name for tag in paper.tags],
+        "file_id": paper.file_id,
+        "file_url": file_url(paper.file_id),
+        "download_url": file_url(paper.file_id, download=True),
+        "filename": record.filename if record else "",
+        "size": record.size if record else 0,
+        "owner": (
+            {
+                "id": owner.id,
+                "username": owner.username,
+                "display_name": owner.display_name or owner.username,
+            }
+            if owner is not None
+            else None
+        ),
+        "created_at": paper.created_at.isoformat() if paper.created_at else None,
+        "updated_at": paper.updated_at.isoformat() if paper.updated_at else None,
+    }
 
 
 def split_summary(split: Split) -> dict:

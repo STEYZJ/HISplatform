@@ -299,6 +299,19 @@ License:        GNU AGPLv3
      IMPECCABLE_BUNDLE_PATH 安装；
    - 使用：在 AI 编码工具对话中输入 /impeccable 或 /impeccable init。
 
+15) 论文库（Paper Library）
+   - 新增 papers / paper_tags 两张表（ORM 共 39 张表）；PDF 存对象存储，
+     键为 papers/{uuid}.pdf，元数据由 files 表索引；SQLite 不存二进制。
+   - 侧栏「论文库」路径 /papers，详情页 /papers/:id；支持上传 PDF、编辑
+     标题/作者/期刊/年份/DOI/链接/摘要、标签、阅读状态（unread/reading/read）、
+     收藏、阅读笔记、关键词搜索、标签与状态筛选、删除。
+   - POST /api/papers/import-local 可把 data/literature/ 中尚未入库的 PDF
+     导入；标题/作者/期刊/DOI 按 model_literature.json、dataset_literature.json
+     的 pdf 字段补齐，按 SHA-256 去重。
+   - 本机实测：data/literature/ 18 篇全部可导入（17 新增 + 1 已上传跳过）；
+     tests/test_papers.py 3 项通过；全量 pytest 18 项通过；前端 tsc + vite
+     build 通过。
+
 --------------------------------------------------------------------
 8. 容器化运行时（可选）
 --------------------------------------------------------------------

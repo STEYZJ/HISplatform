@@ -1013,6 +1013,53 @@ class ModelAsset(Base):
     dataset_version: Mapped["DatasetVersion | None"] = relationship()
 
 
+class Paper(Base):
+    """A paper in the shared literature library."""
+
+    __tablename__ = "papers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(512))
+    authors: Mapped[str] = mapped_column(String(1024), default="")
+    venue: Mapped[str] = mapped_column(String(256), default="")
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    doi: Mapped[str] = mapped_column(String(256), default="")
+    url: Mapped[str] = mapped_column(String(1024), default="")
+    abstract: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default="unread", index=True)
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("files.id", ondelete="SET NULL"), index=True
+    )
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    file: Mapped["FileRecord | None"] = relationship()
+    owner: Mapped["User | None"] = relationship()
+    tags: Mapped[list["PaperTag"]] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", order_by="PaperTag.name"
+    )
+
+
+class PaperTag(Base):
+    __tablename__ = "paper_tags"
+    __table_args__ = (UniqueConstraint("paper_id", "name", name="uq_paper_tag"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    paper_id: Mapped[int] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(64), index=True)
+
+    paper: Mapped["Paper"] = relationship(back_populates="tags")
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

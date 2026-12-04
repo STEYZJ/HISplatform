@@ -28,7 +28,8 @@ export type TagDomain =
   | "asset_flag"
   | "tmux_status"
   | "http_method"
-  | "audit_result";
+  | "audit_result"
+  | "paper_status";
 
 const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   run_status: {
@@ -138,6 +139,11 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   audit_result: {
     success: { label: "成功", color: "lime" },
     failed: { label: "失败", color: "rose" },
+  },
+  paper_status: {
+    unread: { label: "待读", color: "yellow" },
+    reading: { label: "在读", color: "blue" },
+    read: { label: "已读", color: "lime" },
   },
   asset_flag: {
     no_weight: { label: "无权重", color: "yellow" },

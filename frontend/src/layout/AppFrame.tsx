@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
-  RiAddLine,
+  RiBookOpenLine,
   RiBox3Line,
   RiCloseLine,
   RiContrastLine,
@@ -11,13 +11,11 @@ import {
   RiFlaskLine,
   RiMenuLine,
   RiPlayListLine,
-  RiSettings4Line,
 } from "@remixicon/react";
 import { DashboardSidebar, type DashboardNavItem } from "@/components/application/dashboard/dashboard-sidebar";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
 import { IconButton } from "@/components/base/buttons/icon-button";
-import { Counter } from "@/components/base/badges/counter";
 import { cx } from "@/utils/cx";
 
 const NAV: DashboardNavItem[] = [
@@ -26,6 +24,7 @@ const NAV: DashboardNavItem[] = [
   { key: "datasets", label: "数据集", icon: RiDatabase2Line, href: "/datasets" },
   { key: "models", label: "模型库", icon: RiBox3Line, href: "/models" },
   { key: "assets", label: "模型资产", icon: RiContrastLine, href: "/model-assets" },
+  { key: "papers", label: "论文库", icon: RiBookOpenLine, href: "/papers" },
   { key: "compare", label: "对比中心", icon: RiPlayListLine, href: "/compare" },
 ];
 
@@ -37,6 +36,7 @@ function selectedKey(path: string): string {
     return path.startsWith("/model-assets") ? "assets" : "models";
   }
   if (path.startsWith("/compare")) return "compare";
+  if (path.startsWith("/papers")) return "papers";
   if (path.startsWith("/settings")) return "settings";
   return "";
 }

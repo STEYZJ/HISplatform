@@ -32,6 +32,19 @@ def _dataset_catalog() -> dict[str, list[dict]]:
     return _read_catalog(DATASET_CATALOG_PATH)
 
 
+@lru_cache
+def pdf_catalog() -> dict[str, dict]:
+    """Map PDF filename -> catalog entry, used to seed the paper library."""
+    result: dict[str, dict] = {}
+    for catalog in (_model_catalog(), _dataset_catalog()):
+        for entries in catalog.values():
+            for entry in entries:
+                pdf = entry.get("pdf")
+                if pdf and pdf not in result:
+                    result[pdf] = entry
+    return result
+
+
 def _hydrate(entries: list[dict]) -> list[dict]:
     literature_dir = get_settings().data_dir / "literature"
     result = []

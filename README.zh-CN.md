@@ -37,12 +37,13 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **实验管理**：单 run 或多 seed 实验组；stage、tags、notes；排队、GPU 选择、取消、重试、删除。
 - **对比中心**：按 run 或实验组比较最终指标、训练曲线、逐类精度、混淆矩阵、分类图和配置差异；提示 split/数据集不一致；支持 JSON/CSV/Markdown 导出。
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表、登录卡等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
-- **侧栏全局搜索**：搜索实验（名称、模型、数据集、备注）、模型、数据集和模型资产，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
+- **侧栏全局搜索**：搜索实验（名称、模型、数据集、备注）、模型、数据集、模型资产和论文库，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
 - **多用户与权限**：管理员、研究员、只读三种角色；首次访问创建管理员；支持添加用户、调整角色、停用账号和重置密码；实验记录显示创建者，只读用户不能修改平台数据。
 - **操作日志**：管理员可从团队菜单进入「操作日志」，查看登录、退出、页面数据读取（GET）和所有写操作（POST/PUT/PATCH/DELETE）的用户、角色、路径、结果、IP、耗时和时间；相同用户对同一路径/查询的 GET 在 5 分钟内合并，避免轮询刷屏；支持按用户、方法、结果和时间筛选。
 - **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
 - **模型注册表**：原生模型和外部模型统一登记；外部模型通过 YAML 适配器描述入口、参数、日志和结果格式；每个模型详情附对应论文的标题、作者、期刊、DOI 和可用时的本地 PDF。
+- **论文库**：侧栏「论文库」集中管理阅读文献；上传 PDF 到对象存储，维护标题、作者、期刊/会议、年份、DOI、原文链接、标签、摘要和阅读笔记；按待读/在读/已读和收藏筛选，支持关键词搜索；可一键导入 `data/literature/` 中已有 PDF，并按模型/数据集文献目录补齐元数据；详情页直接阅读 PDF。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；页面按基模型分组，展开后先看到来自模型文件夹的代码变体，再看到按数据集/种子/参数区分的实验记录，新训练不会覆盖旧记录。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`）导入，后续可接 agent 自动生成适配清单。
@@ -58,13 +59,14 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - 原生 PyTorch 模型 checkpoint 推理；SVM（scikit-learn/joblib）推理尚未接入。
 - 单 run/多 seed 实验组、调度、取消、重试、日志 SSE。
 - 对比预览、保存和导出。
+- 论文库：PDF 上传与本地导入、元数据/标签、阅读状态（待读/在读/已读）、收藏、阅读笔记、搜索筛选和删除。
 - 当前验证链路：synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference；API 端点可响应；前端 TypeScript 构建通过。验证使用隔离的测试数据库/对象目录；本次文档整理未运行训练，也未修改数据。
 
 仍在进行中/已知边界：
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：已有 13 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。
+- **自动化测试**：已有 18 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库。
 - **数据库迁移**：当前使用 SQLAlchemy `Base.metadata.create_all`，没有 Alembic 迁移脚本。
 
 ## 架构概览
@@ -92,18 +94,18 @@ HISplatform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退
 │   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA
-│   ├── models.py               # SQLAlchemy 3NF 模型（37 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（39 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口
 │   ├── catalog.py              # 已知数据集目录与类别名
 │   ├── data/
 │   │   └── reference_protocols.json
-│   ├── api/                    # system/datasets/models/runs/groups/comparisons/files 路由
-│   ├── services/               # 对象存储、入库、split、调度、适配器、记录、对比
+│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/files 路由
+│   ├── services/               # 对象存储、入库、split、调度、适配器、记录、对比、论文库
 │   └── training/               # 原生模型、pipeline、trainer、inference、metrics
 ├── frontend/
 │   ├── components/             # BoardUI 免费组件（源码自有，@/ 别名引用）
-│   ├── pages/                  # Dashboard/Datasets/Models/Runs/NewRun/Compare/...
+│   ├── pages/                  # Dashboard/Datasets/Models/Papers/Runs/NewRun/Compare/...
 │   ├── lib/                    # REST + SSE 客户端与格式化工具
 │   ├── src/
 │   │   ├── layout/AppFrame.tsx # 侧栏 + 面包屑 + 页面头部 + 内容居中
@@ -121,7 +123,7 @@ HISplatform/
 ├── var/                        # 本地运行时目录（gitignore）
 ├── data/
 │   ├── dataset/                # 项目内数据集副本（gitignore）
-│   ├── literature/             # 模型论文 PDF 本地副本（gitignore）
+│   ├── literature/             # 模型论文 PDF 本地副本（gitignore；论文库可一键导入）
 │   └── tmp/、cache/            # 上传临时目录/缓存
 ├── pyproject.toml
 ├── environment.txt
@@ -321,6 +323,8 @@ PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor）；管理员可删除模型（从库移除，历史保留） |
 | 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
 | 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、日期和关键词筛选；展开查看代码变体和模型资产（数据集/种子/参数），重命名、下载 checkpoint、回到实验；管理员可删除模型资产 |
+| 论文库 | `/papers` | 上传 PDF 或导入 `data/literature/` 已有文献；维护标题、作者、期刊、年份、DOI、标签、摘要；按待读/在读/已读、收藏和标签筛选，支持关键词搜索；卡片可收藏、编辑和删除 |
+| 论文详情 | `/papers/:id` | 内嵌 PDF 阅读；切换阅读状态、收藏、编辑元数据、编辑并保存阅读笔记；打开原文/下载 PDF/删除 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、状态筛选；搜索覆盖名称、模型、数据集和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；模型/数据集、备注分列显示，并支持多选显示列（本地记忆）；管理员可多选批量删除，确认弹窗 5 秒倒计时后按钮才可用 |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
 | 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、对 PyTorch checkpoint 发起推理 |
@@ -500,7 +504,7 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 37 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、用户/会话、对比/关联/选项、审计预留。
+- 39 张表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签、用户/会话、对比/关联/选项、审计日志。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
@@ -522,6 +526,7 @@ runs/{run_id}/confusion_matrix_image/confusion_matrix.png
 runs/{run_id}/history/history.jsonl
 runs/{run_id}/config/config.json
 runs/{run_id}/summary/summary.json
+papers/{uuid}.pdf
 ```
 
 本地回退时根目录为 `var/objects/`，key 结构相同。缓存/工作目录/日志的完整说明见 [docs/architecture.md](docs/architecture.md#6-对象存储布局)。
@@ -603,13 +608,13 @@ doctor:
 
 ## 测试与验证
 
-已有 13 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造和模型包导入。已有验证包括：
+已有 18 个 pytest 用例，覆盖入库、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入和论文库。已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
 - Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：当前 `var/hsi.db` 有 37 张业务表，与 `models.py` 的 `Base.metadata` 一致。
+- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 39 张业务表，`init_db()` 会自动创建缺失的表。
 
 常用检查命令：
 
@@ -666,7 +671,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、37 张 3NF 表、对象存储布局、已知限制。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、39 张 3NF 表、对象存储布局、已知限制。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

@@ -23,7 +23,7 @@ Current verification: synthetic dataset → split → native MLP training → me
 In progress / not finished:
 
 - **External model adapters**: 19 external models are registered from `adapters/*.yaml` (CSPT/CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba, IEEE TGRS GCN). All 25 models pass environment doctor (GCN uses the TensorFlow-compatible venv `$HOME/lab/.venvs/compare_tf`); All 19 external models have completed real one-epoch smoke runs on PaviaU, including CSPT, CSPT2, WD-SSMamba, six NoCode variants, DGFNet, SSEFN, HGTFN, SCMT, CSCANet, DBMGNet, SpectralFormer, SS-Mamba, Mamba-in-Mamba and GCN (CPU); native MLP/1D-CNN are also validated. Capability gaps (no checkpoint/map) are recorded in the model catalog.
-- **Automated tests**: thirteen pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, and model-package import.
+- **Automated tests**: eighteen pytest tests cover ingestion, split fingerprints, native training, API behavior, a fake external adapter, Docker command construction, model-package import, and the paper library.
 - **Schema migrations**: the app uses SQLAlchemy `Base.metadata.create_all`; there is no Alembic migration setup yet.
 
 ## Features
@@ -41,11 +41,12 @@ In progress / not finished:
 - **Resource cost**: runs sample GPU memory/utilization, CPU and RAM peaks every 3 seconds; run detail shows the cost, and the scheduler uses the same model's historical GPU peak to avoid starting on a GPU without enough free memory.
 - **Storage split**: SQLite stores metadata, indexes, parameters, and metrics; MinIO stores datasets, splits, checkpoints, maps, and logs. A local object-store fallback is available.
 - **Model registry**: native and external models share one registry; external models are described by YAML adapters. Each model detail lists its paper (title, authors, venue, DOI) and a local PDF when available.
+- **Paper library**: a sidebar library for the literature you read. Upload PDFs to object storage and maintain title, authors, venue, year, DOI, source link, tags, abstract, and reading notes. Filter by unread/reading/read and favorites, search metadata and notes, import existing PDFs from `data/literature/` in one click (metadata is filled from the model/dataset literature catalogs), and read the PDF on its detail page.
 - **Model assets**: every successful training run creates an immutable model asset bound to its best checkpoint. Model assets are the trained weight products; experiment records are the execution history (including failed and inference runs). Groups are keyed by base model; code variants are listed first, followed by assets grouped by dataset/seed/parameters. Renaming never overwrites older assets.
 - **Container runtime**: external models can run in a Docker image built from the working conda environment, isolating cross-repository Python/CUDA dependencies.
 - **Drag and drop**: drop dataset files anywhere on the Datasets page to ingest; drop a model `.zip` with `adapter.yaml` to register an adapter.
 - **BoardUI interface system**: BoardUI free components and design tokens (sidebar, stat cards, tables, forms, modals, toasts, charts, auth card), with a fixed sidebar, centered content, clear hierarchy, right-aligned numbers, semantic colors, light/dark themes, and a mobile drawer.
-- **Sidebar global search**: search runs by name, model, dataset or notes, plus models, datasets and model assets, with direct links; `Ctrl/⌘ + L` focuses the search field.
+- **Sidebar global search**: search runs by name, model, dataset or notes, plus models, datasets, model assets and papers, with direct links; `Ctrl/⌘ + L` focuses the search field.
 
 ## Architecture
 
@@ -72,17 +73,17 @@ HISplatform/
 │   ├── main.py                 # FastAPI app, static frontend, SPA fallback
 │   ├── config.py               # pydantic-settings (HISPLATFORM_*)
 │   ├── db.py                   # SQLite engine, sessions, PRAGMAs
-│   ├── models.py               # SQLAlchemy 3NF models (37 tables)
+│   ├── models.py               # SQLAlchemy 3NF models (39 tables)
 │   ├── schemas.py              # request/response models
 │   ├── runner.py               # per-run subprocess entry point
 │   ├── catalog.py              # known datasets and class names
 │   ├── data/reference_protocols.json
-│   ├── api/                    # system/datasets/models/runs/groups/comparisons/files
-│   ├── services/               # object store, ingest, splits, queue, adapters, records, comparison
+│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/files
+│   ├── services/               # object store, ingest, splits, queue, adapters, records, comparison, papers
 │   └── training/               # native models, pipeline, trainer, inference, metrics
 ├── frontend/
 │   ├── components/             # BoardUI free components (source-owned)
-│   ├── pages/                  # Dashboard/Datasets/Models/Runs/NewRun/Compare/...
+│   ├── pages/                  # Dashboard/Datasets/Models/Papers/Runs/NewRun/Compare/...
 │   ├── lib/                    # REST + SSE client and formatters
 │   ├── src/                    # AppFrame layout, charts, runs table, UI helpers
 │   ├── scripts/ui-smoke.mjs    # Playwright UI verification
@@ -283,6 +284,8 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Dataset detail | `/datasets/:id` | Versions, shape/bands/classes, publish time, RGB/GT preview, source paper, files, splits, class name display (rename via PATCH API only) |
 | Models | `/models` | Group by family; code variants per base model; cards show journal and year; filter by keyword, journal, and publication year; sync registry and doctor; admins can delete a model (hidden from the library, history kept) |
 | Model detail | `/models/:id` | Source, entry, Python, adapter, capabilities, run history, and the model paper (title/authors/venue/DOI, local PDF when available) |
+| Paper library | `/papers` | Upload PDFs or import existing files from `data/literature/`; maintain title, authors, venue, year, DOI, tags and abstract; filter by unread/reading/read, favorites and tags; search; favorite, edit or delete from each card |
+| Paper detail | `/papers/:id` | Embedded PDF reader; switch reading status, favorite, edit metadata, edit/save reading notes; open the source, download the PDF, or delete |
 | Runs | `/runs` | Model-first filters by dataset/date/status; search covers name, model, dataset and notes; a collapsible form supports multiple parameter conditions (AND); clickable headers sort ascending/descending, and created time is shown with full date and seconds; model/dataset and notes are separate columns, with a multi-select column picker remembered locally; admins can multi-select and batch delete, with a 5-second confirmation countdown |
 | New run | `/runs/new` | Model-family filter and model first, then one or more compatible datasets (one experiment set per dataset), split, parameters, seed/repeats, device, notes |
 | Run detail | `/runs/:id` | Metrics, resource cost (GPU memory/utilization, CPU/RAM peaks), curves, per-class accuracy, confusion matrix, artifacts, logs, cancel/retry/delete, checkpoint inference |
@@ -397,7 +400,7 @@ python scripts/import_history.py --apply
 ### Database
 
 - SQLite at `var/hsi.db`; WAL mode and foreign keys enabled.
-- 37 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; users/sessions; comparisons/links/options; reserved audit events.
+- 39 tables normalized to 3NF: files; datasets/versions/classes/files; splits/params/class stats/presets; models/params/defaults/capabilities/attributes; run groups/runs/params/tags/summaries/metrics/per-class metrics/confusion/artifacts/checkpoints/resources; papers/tags; users/sessions; comparisons/links/options; audit events.
 - Arrays and binaries are not stored in the database; the DB stores object keys, SHA-256, sizes, parameters, and metrics.
 
 See [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计) for the full table list and relationships.
@@ -420,6 +423,7 @@ runs/{run_id}/confusion_matrix_image/confusion_matrix.png
 runs/{run_id}/history/history.jsonl
 runs/{run_id}/config/config.json
 runs/{run_id}/summary/summary.json
+papers/{uuid}.pdf
 ```
 
 With the local backend, the root is `var/objects/` and the key layout is identical. See [docs/architecture.md](docs/architecture.md#6-对象存储布局) for cache/work/log paths.
@@ -501,7 +505,7 @@ Caveats:
 
 ## Testing and verification
 
-There are ten committed pytest tests. Existing verification:
+There are eighteen committed pytest tests. Existing verification:
 
 - Synthetic dataset → split → native MLP training → metrics/checkpoints/classification map → inference.
 - API endpoint responses (`/api/health`, dataset/model/run/comparison endpoints).

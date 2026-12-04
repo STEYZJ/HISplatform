@@ -5,7 +5,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Dataset, DatasetVersion, ModelAsset, ModelRegistry, Run, RunTag
+from ..models import Dataset, DatasetVersion, ModelAsset, ModelRegistry, Paper, Run, RunTag
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -64,6 +64,17 @@ def global_search(
         .order_by(ModelAsset.created_at.desc(), ModelAsset.id.desc())
         .limit(limit)
     ).all()
+    papers = session.scalars(
+        select(Paper)
+        .where(or_(
+            Paper.title.ilike(pattern),
+            Paper.authors.ilike(pattern),
+            Paper.venue.ilike(pattern),
+            Paper.notes.ilike(pattern),
+        ))
+        .order_by(Paper.updated_at.desc(), Paper.id.desc())
+        .limit(limit)
+    ).all()
     return {
         "q": q.strip(),
         "runs": [
@@ -88,5 +99,15 @@ def global_search(
         "assets": [
             {"id": asset.id, "name": asset.name, "run_id": asset.run_id}
             for asset in assets
+        ],
+        "papers": [
+            {
+                "id": paper.id,
+                "title": paper.title,
+                "authors": paper.authors,
+                "year": paper.year,
+                "status": paper.status,
+            }
+            for paper in papers
         ],
     }
