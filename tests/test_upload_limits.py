@@ -31,3 +31,15 @@ def test_paper_archive_size_gate_uses_five_gb(tmp_path):
         handle.truncate(upload_limits.MAX_UPLOAD_BYTES)
     with pytest.raises(zipfile.BadZipFile):
         paper_archives.extract_pdf_archive(at_limit, tmp_path / "out-at-limit")
+
+
+def test_paper_archive_accepts_more_than_300_pdfs(tmp_path):
+    from hsi_platform.services import paper_archives
+
+    archive_path = tmp_path / "many-papers.zip"
+    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for index in range(301):
+            archive.writestr(f"papers/paper-{index:03d}.pdf", b"%PDF-1.4\n%%EOF\n")
+
+    extracted = paper_archives.extract_pdf_archive(archive_path, tmp_path / "many-out")
+    assert len(extracted) == 301

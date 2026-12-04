@@ -12,7 +12,9 @@ ARCHIVE_SUFFIXES = (
     ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz",
 )
 MAX_ARCHIVE_BYTES = MAX_UPLOAD_BYTES
-MAX_ARCHIVE_PDFS = 300
+# The 5 GB archive cap is the primary limit; this count only guards against
+# pathological archives made of a huge number of tiny PDFs.
+MAX_ARCHIVE_PDFS = 10000
 MAX_PDF_BYTES = MAX_UPLOAD_BYTES
 
 
