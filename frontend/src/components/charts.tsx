@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -10,8 +11,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Focusable } from "react-aria-components";
+import { Tooltip as UiTooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import type { MetricPoint } from "@/types";
-import { cx } from "@/utils/cx";
 
 const SERIES_COLORS = [
   "var(--color-chart-1)",
@@ -173,10 +175,56 @@ export function Heatmap({
   );
 }
 
+function ConfusionCell({
+  trueName,
+  predictedName,
+  value,
+  ratio,
+  predictedRatio,
+}: {
+  trueName: string;
+  predictedName: string;
+  value: number;
+  ratio: number;
+  predictedRatio: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const detail = `真实：${trueName}；预测：${predictedName}；样本数：${value}；占真实类 ${(ratio * 100).toFixed(1)}%；占预测类 ${(predictedRatio * 100).toFixed(1)}%`;
+  return (
+    <TooltipTrigger delay={0} isOpen={open} onOpenChange={setOpen}>
+      <Focusable>
+        <button
+          type="button"
+          aria-label={detail}
+          onPointerEnter={() => setOpen(true)}
+          onPointerLeave={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          className="aspect-square rounded-[2px] border-0 p-0 outline-none transition-[transform,box-shadow] duration-150 ease hover:z-10 hover:scale-110 hover:shadow-md focus-visible:z-10 focus-visible:scale-110 focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+          style={{ background: `color-mix(in srgb, var(--color-chart-1) ${Math.round(4 + ratio * 80)}%, transparent)` }}
+        />
+      </Focusable>
+      <UiTooltip size="sm">
+        <span className="flex flex-col gap-0.5 text-start">
+          <span>真实：{trueName}</span>
+          <span>预测：{predictedName}</span>
+          <span>样本数：{value}</span>
+          <span>占真实类：{(ratio * 100).toFixed(1)}%</span>
+          <span>占预测类：{(predictedRatio * 100).toFixed(1)}%</span>
+        </span>
+      </UiTooltip>
+    </TooltipTrigger>
+  );
+}
+
 export function ConfusionMatrix({ matrix, classNames }: { matrix: number[][]; classNames: string[] }) {
   if (!matrix?.length) return <div className="text-body-regular text-text-tertiary">暂无混淆矩阵</div>;
   const size = Math.min(matrix.length, 16);
   const totals = matrix.map((row) => row.reduce((a, b) => a + b, 0));
+  const columnTotals = Array.from({ length: size }, (__, colIndex) =>
+    matrix.slice(0, size).reduce((sum, row) => sum + (row[colIndex] ?? 0), 0),
+  );
+  const classLabel = (index: number) => classNames[index] || `类别 ${index + 1}`;
   return (
     <div className="overflow-x-auto">
       <div className="grid gap-px" style={{ gridTemplateColumns: `28px repeat(${size}, minmax(16px, 1fr))` }}>
@@ -190,12 +238,15 @@ export function ConfusionMatrix({ matrix, classNames }: { matrix: number[][]; cl
             {Array.from({ length: size }).map((__, colIndex) => {
               const value = matrix[rowIndex]?.[colIndex] ?? 0;
               const ratio = value / (totals[rowIndex] || 1);
+              const predictedRatio = value / (columnTotals[colIndex] || 1);
               return (
-                <div
+                <ConfusionCell
                   key={colIndex}
-                  className={cx("aspect-square rounded-[2px]")}
-                  style={{ background: `color-mix(in srgb, var(--color-chart-1) ${Math.round(4 + ratio * 80)}%, transparent)` }}
-                  title={`真实 ${rowIndex + 1} → 预测 ${colIndex + 1}: ${value}`}
+                  trueName={classLabel(rowIndex)}
+                  predictedName={classLabel(colIndex)}
+                  value={value}
+                  ratio={ratio}
+                  predictedRatio={predictedRatio}
                 />
               );
             })}
