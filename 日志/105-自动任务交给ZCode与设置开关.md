@@ -114,3 +114,15 @@
   - ZCode 仅由后台 AgentTask runner 用 `-p` 调用；
   - runner 清掉 `NODE_OPTIONS`/`TS_NODE_PROJECT` 并设置 `NODE_ENV=production`，避免 IDE 终端环境把打包入口当成 TypeScript 源码加载；
   - 设置页和 README 明确“ZCode 只用于后台任务”。
+
+## 补充 · 修复 ZCode 交互式 TUI 的 .ts 加载问题
+
+- 根因：ZCode 4.1.2 的 `@zcode/shared` package exports 指向 `src/*.ts`，交互式 TUI 走 Node 默认解析时无法加载 `.ts`；`-p` 无头模式不触发该路径，所以正常。
+- 本机修复：在 `~/.local/share/zcode-tsx` 安装 `tsx`，把 `~/.local/bin/zcode` 包装为：
+  - 设置 `NODE_OPTIONS=--import .../tsx/dist/loader.mjs`
+  - 再 exec `~/.zcode/server/bin/zcode`
+- 验证：
+  - `zcode -p ... --json --mode yolo` 仍正常返回 `response: OK`；
+  - `script -qec 'zcode --mode yolo'` 能进入交互式 TUI（不再报 .ts）。
+- 平台后台 runner 仍直接调用绝对路径 `~/.zcode/server/bin/zcode` 并清理 NODE_OPTIONS，不依赖该 wrapper。
+- 注意：wrapper 和 tsx 在用户目录，不在仓库；换机器需要重新安装。
