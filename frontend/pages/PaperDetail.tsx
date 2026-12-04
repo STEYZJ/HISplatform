@@ -7,7 +7,6 @@ import {
   RiEditLine,
   RiExternalLinkLine,
   RiFilePdf2Line,
-  RiRefreshLine,
   RiStarFill,
   RiStarLine,
 } from "@remixicon/react";
@@ -40,7 +39,6 @@ export default function PaperDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [enriching, setEnriching] = useState(false);
 
   const { data: paper, isLoading, isError } = useQuery({
     queryKey: ["paper", paperId],
@@ -79,20 +77,6 @@ export default function PaperDetailPage() {
       toast(`保存失败：${(error as Error).message}`);
     } finally {
       setSavingNotes(false);
-    }
-  };
-
-  const enrich = async () => {
-    setEnriching(true);
-    try {
-      const result = await api.enrichPaper(paperId, true);
-      const changed = Object.keys(result.result?.changed || {}).length;
-      toast(changed ? `已补全 ${changed} 个字段` : "没有发现可补全的字段");
-      refresh();
-    } catch (error) {
-      toast(`补全失败：${(error as Error).message}`);
-    } finally {
-      setEnriching(false);
     }
   };
 
@@ -169,16 +153,6 @@ export default function PaperDetailPage() {
             >
               下载
             </ButtonLink>
-          )}
-          {canEdit && (
-            <Button
-              variant="secondary"
-              leadingIcon={RiRefreshLine}
-              onClick={enrich}
-              disabled={enriching}
-            >
-              {enriching ? "补全中…" : "AI 补全"}
-            </Button>
           )}
           {canEdit && (
             <Button variant="secondary" leadingIcon={RiEditLine} onClick={() => setEditOpen(true)}>编辑</Button>

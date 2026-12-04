@@ -624,3 +624,32 @@ def test_keyword_filter_facets_and_detail(isolated_platform):
 
         all_papers = client.get("/api/papers").json()
         assert all_papers["keywords"]
+
+
+def test_upload_auto_enriches_metadata(isolated_platform, monkeypatch):
+    """Enrichment is part of upload, not a separate manual action."""
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+    from hsi_platform.services.agent import literature
+
+    seen: list[tuple[int, object]] = []
+
+    def fake_enrich(session, paper, online=None):
+        seen.append((paper.id, online))
+        paper.authors = "Auto Author"
+        return {"paper_id": paper.id, "changed": {"authors": {"old": "", "new": "Auto Author"}}}
+
+    monkeypatch.setattr(literature, "enrich_paper", fake_enrich)
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/papers/upload",
+            data={"title": "Automatic Metadata", "status": "unread"},
+            files={"file": ("auto.pdf", _text_pdf("Automatic Metadata"), "application/pdf")},
+        )
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["authors"] == "Auto Author"
+        assert payload["adaptation"]["changed"]["authors"]["new"] == "Auto Author"
+        assert seen and seen[0][1] is None

@@ -33,6 +33,7 @@ def isolated_platform(tmp_path, monkeypatch):
     monkeypatch.setenv("HISPLATFORM_AUTH_DISABLED", "1")
     monkeypatch.setenv("HISPLATFORM_DATASET_SOURCE_ROOT", str(root / "source"))
     monkeypatch.setenv("HISPLATFORM_EXTERNAL_REPOS_ROOT", str(root / "repos"))
+    monkeypatch.setenv("HISPLATFORM_AGENT_ONLINE_ENRICH", "0")
     reset_settings_cache()
     reset_database_state()
     reset_object_store()

@@ -619,7 +619,13 @@ def create_paper_from_stream(
 def import_local_papers(session: Session, owner: Any = None) -> dict:
     """Import PDFs already sitting in data/literature into the library."""
     directory = get_settings().data_dir / "literature"
-    result: dict[str, Any] = {"imported": 0, "skipped": 0, "errors": [], "directory": str(directory)}
+    result: dict[str, Any] = {
+        "imported": 0,
+        "skipped": 0,
+        "errors": [],
+        "directory": str(directory),
+        "paper_ids": [],
+    }
     if not directory.is_dir():
         return result
     catalog, catalog_by_title = catalog_index()
@@ -643,6 +649,7 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
                 result["skipped"] += 1
             else:
                 result["imported"] += 1
+                result["paper_ids"].append(paper.id)
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the import
             result["errors"].append({"file": path.name, "error": str(exc)})
     session.flush()

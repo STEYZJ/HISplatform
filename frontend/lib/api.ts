@@ -135,10 +135,6 @@ export const api = {
     request<PaperList>(`/papers${qs(params)}`),
   knowledgeGraph: () => request<KnowledgeGraph>("/knowledge/graph"),
   paper: (id: number) => request<Paper>(`/papers/${id}`),
-  enrichPaper: (id: number, online = true) =>
-    request<{ result: Record<string, any>; paper: Paper }>(`/papers/${id}/enrich?online=${online}`, {
-      method: "POST",
-    }),
   paperDuplicates: () => request<PaperDuplicateReport>("/papers/duplicates"),
   updatePaper: (id: number, payload: Record<string, unknown>) =>
     request<Paper>(`/papers/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
@@ -364,7 +360,6 @@ export function uploadPaper(
     status?: string;
     notes?: string;
     abstract?: string;
-    auto_enrich?: boolean;
   },
   onProgress?: (percent: number) => void,
 ): Promise<Paper> {

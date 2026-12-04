@@ -49,6 +49,12 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
             session.rollback()
         finally:
             session.close()
+        try:
+            from .services.agent.literature import schedule_missing_metadata_enrichment
+
+            schedule_missing_metadata_enrichment()
+        except Exception:
+            logger.exception("Paper metadata enrichment scheduler failed")
         scheduler = get_scheduler()
         if start_scheduler:
             scheduler.start()

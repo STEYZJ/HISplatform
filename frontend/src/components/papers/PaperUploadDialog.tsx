@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { RiFilePdf2Line, RiFileZipLine, RiUploadCloud2Line } from "@remixicon/react";
 import { inspectPaper, uploadPaper, uploadPaperArchive, toast } from "@/lib/api";
 import { Button } from "@/components/base/buttons/button";
-import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
@@ -32,7 +31,6 @@ export function PaperUploadDialog({
   const [loading, setLoading] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [autoFilled, setAutoFilled] = useState(false);
-  const [autoEnrich, setAutoEnrich] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isArchive = Boolean(file && ARCHIVE_PATTERN.test(file.name));
@@ -105,8 +103,8 @@ export function PaperUploadDialog({
         toast(parts.join("，"));
         if (result.errors.length) toast(`有 ${result.errors.length} 个文件导入失败`);
       } else {
-        await uploadPaper({ file, title, authors, venue, year, tags, status, auto_enrich: autoEnrich }, setProgress);
-        toast("论文已加入论文库");
+        await uploadPaper({ file, title, authors, venue, year, tags, status }, setProgress);
+        toast("论文已加入论文库，元数据已自动补全");
       }
       onDone();
       onClose();
@@ -127,7 +125,7 @@ export function PaperUploadDialog({
     >
       <ModalHeader
         title="上传论文"
-        description="支持单个 PDF，或包含多篇 PDF 的 ZIP / TAR 压缩包；标题、作者、期刊、年份和 DOI 会自动识别。"
+        description="支持单个 PDF，或包含多篇 PDF 的 ZIP / TAR 压缩包；上传后自动识别并补全标题、作者、期刊、年份、DOI、摘要和分区。"
       />
       <ModalBody className="flex flex-col gap-4">
         <button
@@ -170,7 +168,7 @@ export function PaperUploadDialog({
 
         {isArchive ? (
           <div className="rounded-xl bg-background-primary-default p-3 text-body-regular text-text-secondary">
-            将自动解压并识别压缩包内每篇 PDF 的标题、作者、期刊、年份和 DOI；同名或同标题论文会自动跳过。
+            将自动解压并识别压缩包内每篇 PDF 的标题、作者、期刊、年份、DOI、摘要和分区；同名或同标题论文会自动跳过。
           </div>
         ) : (
           <>
@@ -186,16 +184,6 @@ export function PaperUploadDialog({
               <Input label="年份" placeholder="例如 2024" inputMode="numeric" value={year} onChange={setYear} />
             </div>
           </>
-        )}
-
-        {!isArchive && (
-          <Checkbox
-            size="sm"
-            isSelected={autoEnrich}
-            onChange={setAutoEnrich}
-          >
-            联网补全 DOI、摘要、期刊和分区（Crossref / arXiv，只用空白字段）
-          </Checkbox>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">

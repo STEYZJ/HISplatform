@@ -375,3 +375,52 @@ def paper_metadata_payload(session: Session, paper: Paper) -> dict[str, Any]:
         "has_pdf": bool(paper.file_id),
         "excerpt": paper_content_excerpt(session, paper, 600),
     }
+
+
+def schedule_missing_metadata_enrichment(limit: int = 20) -> None:
+    """Fill legacy rows in the background so upload-time enrichment is enough.
+
+    Only runs in a real app (not the auth-disabled test profile) and respects
+    the online-enrichment switch. Existing values are never overwritten.
+    """
+    import threading
+
+    settings = get_settings()
+    if settings.auth_disabled or not settings.agent_online_enrich:
+        return
+
+    def worker() -> None:
+        from ...db import get_session_factory
+
+        Session = get_session_factory()
+        with Session() as session:
+            ids = session.scalars(
+                select(Paper.id)
+                .where(
+                    or_(
+                        Paper.authors == "",
+                        Paper.venue == "",
+                        Paper.year.is_(None),
+                        Paper.doi == "",
+                        Paper.abstract == "",
+                    )
+                )
+                .order_by(Paper.updated_at.desc())
+                .limit(max(1, min(int(limit), 100)))
+            ).all()
+        for paper_id in ids:
+            with Session() as session:
+                paper = session.get(Paper, paper_id)
+                if paper is None:
+                    continue
+                try:
+                    enrich_paper(session, paper, online=True)
+                    session.commit()
+                except Exception:
+                    session.rollback()
+
+    threading.Thread(
+        target=worker,
+        daemon=True,
+        name="paper-metadata-enrichment",
+    ).start()

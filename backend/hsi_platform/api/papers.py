@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import uuid
 from pathlib import Path
 
@@ -62,6 +63,36 @@ def _parse_year(value: str) -> int | None:
     if not 1900 <= year <= 2100:
         raise HTTPException(400, "年份需在 1900–2100 之间")
     return year
+
+
+def _schedule_metadata_enrichment(paper_ids: list[int], limit: int = 100) -> None:
+    """Fill metadata for a batch after the upload response has been sent."""
+    settings = get_settings()
+    ids = paper_ids[:limit]
+    if not ids or not settings.agent_online_enrich:
+        return
+
+    def worker() -> None:
+        from ..db import get_session_factory
+        from ..services.agent.literature import enrich_paper
+
+        Session = get_session_factory()
+        for paper_id in ids:
+            with Session() as session:
+                paper = session.get(Paper, paper_id)
+                if paper is None:
+                    continue
+                try:
+                    enrich_paper(session, paper, online=True)
+                    session.commit()
+                except Exception:
+                    session.rollback()
+
+    threading.Thread(
+        target=worker,
+        daemon=True,
+        name=f"paper-enrich-{len(ids)}",
+    ).start()
 
 
 def _save_upload(upload: UploadFile, target: Path, max_bytes: int, label: str) -> int:
@@ -138,7 +169,6 @@ def upload_paper(
     notes: str = Form(""),
     status: str = Form("unread"),
     tags: str = Form(""),
-    auto_enrich: bool = Form(False),
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
@@ -173,16 +203,18 @@ def upload_paper(
         session.rollback()
         raise HTTPException(400, f"上传失败：{exc}") from exc
     payload = paper_summary(session, paper)
-    if auto_enrich:
-        from ..services.agent.literature import enrich_paper
+    # Enrichment is part of ingestion, not a separate action. A failure must
+    # never lose the uploaded PDF, so it is reported alongside the paper.
+    from ..services.agent.literature import enrich_paper
 
-        try:
-            payload["adaptation"] = enrich_paper(session, paper, online=True)
-            session.commit()
-            payload = paper_summary(session, paper)
-        except Exception as exc:  # noqa: BLE001 - enrichment must not lose the upload
-            session.rollback()
-            payload["adaptation"] = {"error": str(exc)}
+    try:
+        adaptation = enrich_paper(session, paper, online=None)
+        session.commit()
+        payload = paper_summary(session, paper)
+        payload["adaptation"] = adaptation
+    except Exception as exc:  # noqa: BLE001 - enrichment must not lose the upload
+        session.rollback()
+        payload["adaptation"] = {"error": str(exc)}
     return payload
 
 
@@ -257,6 +289,7 @@ def upload_paper_archive(
         catalog, catalog_by_title = catalog_index()
         hashes, text_hashes, titles, dois = paper_dedupe_keys(session)
         imported: list[dict] = []
+        imported_ids: list[int] = []
         skipped = 0
         errors: list[dict] = []
         for path in extracted:
@@ -278,9 +311,11 @@ def upload_paper_archive(
                     skipped += 1
                 else:
                     imported.append(paper_summary(session, paper))
+                    imported_ids.append(paper.id)
             except Exception as exc:  # noqa: BLE001 - one bad PDF must not stop the batch
                 errors.append({"file": path.name, "error": str(exc)})
         session.commit()
+        _schedule_metadata_enrichment(imported_ids)
         return {
             "imported": len(imported),
             "skipped": skipped,
@@ -311,6 +346,8 @@ def import_local(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise HTTPException(400, f"导入失败：{exc}") from exc
+    paper_ids = result.pop("paper_ids", [])
+    _schedule_metadata_enrichment(paper_ids)
     return result
 
 
