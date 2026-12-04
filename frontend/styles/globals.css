@@ -745,6 +745,13 @@ input[type="search"]::-webkit-search-cancel-button {
   border-bottom: 1px solid var(--color-separator-border);
   transition: padding 200ms ease, font-size 200ms ease;
 }
+.bui-table th.text-right {
+  /* The base .bui-table th rule is more specific than Tailwind's text-right. */
+  text-align: right;
+}
+.bui-table th.text-center {
+  text-align: center;
+}
 .bui-table td {
   @apply px-3 py-2.5 align-middle text-body-medium text-text-primary outline-none;
   transition: padding 200ms ease, font-size 200ms ease;
