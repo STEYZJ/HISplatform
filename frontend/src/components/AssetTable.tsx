@@ -37,10 +37,10 @@ export function AssetTable({
   canDelete?: boolean;
 }) {
   return (
-    <Table aria-label="实验记录" containerClassName="w-full">
+    <Table aria-label="模型资产" containerClassName="w-full">
       <TableHeader>
-        <TableColumn isRowHeader>实验记录</TableColumn>
-        <TableColumn>{grouped ? "数据集" : "代码变体 / 数据集"}</TableColumn>
+        <TableColumn isRowHeader>模型资产</TableColumn>
+        <TableColumn>{grouped ? "数据集" : "模型代码变体 / 数据集"}</TableColumn>
         <TableColumn className="text-right">OA</TableColumn>
         {!compact && <TableColumn className="text-right">AA</TableColumn>}
         {!compact && <TableColumn className="text-right">Kappa</TableColumn>}

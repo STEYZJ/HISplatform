@@ -87,13 +87,13 @@ export default function RunsPage() {
 
   return (
     <AppFrame
-      title="实验"
-      eyebrow="实验"
+      title="实验记录"
+      eyebrow="实验记录"
       actions={canEdit ? <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined}
     >
       <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(key as "runs" | "groups")}>
         <TabList aria-label="实验视图">
-          <Tab id="runs">实验 ({data?.total ?? 0})</Tab>
+          <Tab id="runs">实验记录 ({data?.total ?? 0})</Tab>
           <Tab id="groups">实验组 ({groups?.length ?? 0})</Tab>
         </TabList>
         <TabPanel id="runs" className="flex flex-col gap-4">

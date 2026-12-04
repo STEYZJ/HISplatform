@@ -72,7 +72,7 @@ export function ModelAssetFilterBar({
       </Select>
       <Input
         label="搜索"
-        placeholder="实验记录、模型、数据集或备注"
+        placeholder="模型资产、模型、数据集或备注"
         value={filters.q}
         onChange={(value) => update({ q: value })}
         leadingIcon={RiSearchLine}

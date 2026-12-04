@@ -22,7 +22,7 @@ import { cx } from "@/utils/cx";
 
 const NAV: DashboardNavItem[] = [
   { key: "dashboard", label: "仪表盘", icon: RiDashboardLine, href: "/" },
-  { key: "runs", label: "实验", icon: RiFlaskLine, href: "/runs" },
+  { key: "runs", label: "实验记录", icon: RiFlaskLine, href: "/runs" },
   { key: "datasets", label: "数据集", icon: RiDatabase2Line, href: "/datasets" },
   { key: "models", label: "模型库", icon: RiBox3Line, href: "/models" },
   { key: "assets", label: "模型资产", icon: RiContrastLine, href: "/model-assets" },

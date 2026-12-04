@@ -46,14 +46,14 @@ function RecordTable({
   const assets = data?.items || [];
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / RECORD_PAGE_SIZE));
-  if (isLoading) return <div className="py-10 text-center text-body-regular text-text-tertiary">加载实验记录…</div>;
-  if (!assets.length) return <EmptyState title="这个模型还没有实验记录" description="训练完成后会自动生成。 " />;
+  if (isLoading) return <div className="py-10 text-center text-body-regular text-text-tertiary">加载模型资产…</div>;
+  if (!assets.length) return <EmptyState title="这个模型还没有模型资产" description="训练完成后会自动生成。" />;
   return (
     <div>
       <AssetTable assets={assets} onRename={onRename} onDelete={onDelete} compact grouped canManage={canManage} canDelete={canDelete} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
-          第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 条，共 {total} 条实验记录
+          第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 个，共 {total} 个模型资产
         </span>
         <div className="flex items-center gap-2">
           <Button size="small" variant="secondary" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>上一页</Button>
@@ -99,7 +99,7 @@ function ModelGroup({
           <span className="flex w-full flex-col gap-2">
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption-1-medium text-text-tertiary">
               <span>{group.variants.length} 个代码变体</span>
-              <span>{group.asset_count} 条实验记录</span>
+              <span>{group.asset_count} 个模型资产</span>
               <span>{group.dataset_count} 个数据集</span>
               <span>{group.seed_count} 个种子</span>
               {group.latest_created_at && <span>最近 {group.latest_created_at.slice(0, 10)}</span>}
@@ -207,14 +207,17 @@ export default function ModelAssetsPage() {
         <ModelAssetFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
         <div className="flex justify-end text-body-regular text-text-tertiary">
           <span className="font-mono text-text-primary">{groups.length}</span>&nbsp;个模型 ·&nbsp;
-          <span className="font-mono text-text-primary">{recordTotal}</span>&nbsp;条实验记录
+          <span className="font-mono text-text-primary">{recordTotal}</span>&nbsp;个模型资产
         </div>
+        <p className="text-caption-1-medium text-text-tertiary">
+          模型资产是训练完成后生成的权重产物；每次训练、失败和推理的执行过程在「实验记录」中查看。
+        </p>
       </Surface>
 
       <Tabs selectedKey={view} onSelectionChange={(key) => setView(key as "groups" | "all")}>
         <TabList aria-label="模型资产视图">
-          <Tab id="groups">按模型分组</Tab>
-          <Tab id="all">全部实验记录</Tab>
+          <Tab id="groups">按基模型分组</Tab>
+          <Tab id="all">全部模型资产</Tab>
         </TabList>
         <TabPanel id="groups" className="flex flex-col gap-3">
           {groupsQuery.isLoading ? (
@@ -236,13 +239,13 @@ export default function ModelAssetsPage() {
           )}
           {!groupsQuery.isLoading && groups.length > 0 && (
             <div className="text-center text-caption-1-medium text-text-tertiary">
-              共 {groups.length} 个模型、{recordTotal} 条实验记录；展开任一模型查看代码变体和实验记录。
+              共 {groups.length} 个基模型、{recordTotal} 个模型资产；展开任一模型查看代码变体和模型资产。
             </div>
           )}
         </TabPanel>
         <TabPanel id="all" className="flex flex-col gap-4">
           <Surface>
-            {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验记录…</div> : assets.length ? (
+            {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载模型资产…</div> : assets.length ? (
               <AssetTable
                 assets={assets}
                 onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }}
@@ -251,7 +254,7 @@ export default function ModelAssetsPage() {
                 canDelete={isAdmin}
               />
             ) : (
-              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有实验记录" description="每次训练完成都会生成一条实验记录；重命名不会覆盖历史模型。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
+              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="训练成功完成后会生成模型资产；失败或推理记录只在实验记录中显示。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
             )}
             {assets.length ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
