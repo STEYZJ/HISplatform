@@ -282,6 +282,8 @@ def enrich_paper(
             value = normalize_doi(value)[:256]
         if field == "title":
             value = " ".join(str(value).split())[:512]
+        if current == value:
+            return
         setattr(paper, field, value)
         changes[field] = {"old": current, "new": value}
 
