@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RiDatabase2Line, RiHardDrive2Line, RiRefreshLine, RiRobot2Line, RiServerLine } from "@remixicon/react";
+import { RiDatabase2Line, RiHardDrive2Line, RiQuestionLine, RiRefreshLine, RiRobot2Line, RiServerLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -9,6 +9,7 @@ import { ProgressBar } from "@/components/base/progress/progress";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
+import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { formatBytes } from "@/lib/format";
 
@@ -31,9 +32,8 @@ export default function SettingsPage() {
     if (settingsQuery.data) setDraft({ ...settingsQuery.data.values });
   }, [settingsQuery.data]);
   const modeOptions = [
-    { id: "agent", label: "ZCode 自动" },
-    { id: "legacy", label: "旧后端" },
-    { id: "off", label: "关闭" },
+    { id: "agent", label: "智能体管理" },
+    { id: "legacy", label: "非智能体管理" },
   ];
   const saveSettings = async () => {
     setSaving(true);
@@ -106,8 +106,24 @@ export default function SettingsPage() {
 
       <Surface>
         <SectionHeader
-          title={<span className="inline-flex items-center gap-2"><RiRobot2Line className="size-5 text-accent-400" />智能体自动任务</span>}
-          subtitle="自动任务默认交给 ZCode + DeepSeek；ZCode 只用于后台任务，Orca 手动 agent 请用 Claude/Codex/OpenCode。"
+          title={(
+            <span className="inline-flex items-center gap-2">
+              <RiRobot2Line className="size-5 text-accent-400" />
+              智能体自动任务
+              <TooltipTrigger delay={0}>
+                <button
+                  type="button"
+                  aria-label="费用说明"
+                  className="inline-flex size-5 cursor-help items-center justify-center rounded-full text-text-tertiary outline-none hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                >
+                  <RiQuestionLine className="size-4" />
+                </button>
+                <Tooltip className="max-w-[320px] whitespace-normal leading-relaxed">
+                  智能体管理会调用你自己的 AI 服务（ZCode/Claude/Codex 等），可能产生费用；费用由你所使用的 AI 服务商收取，平台不收任何费用。非智能体管理使用平台内置规则，不调用 AI。
+                </Tooltip>
+              </TooltipTrigger>
+            </span>
+          )}
           actions={isAdmin ? <Button size="small" onClick={saveSettings} disabled={saving}>{saving ? "保存中…" : "保存设置"}</Button> : undefined}
         />
         {!isAdmin ? (
@@ -125,7 +141,6 @@ export default function SettingsPage() {
               <div key={item.key} className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border py-2.5 first:border-t-0">
                 <div className="min-w-0">
                   <div className="text-body-medium text-text-primary">{item.label}</div>
-                  <div className="text-caption-1-medium text-text-tertiary">{item.description}</div>
                 </div>
                 <Select
                   aria-label={item.label}
