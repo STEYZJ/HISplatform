@@ -13,6 +13,7 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
+import { Pagination } from "@/components/base/pagination/pagination";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Switch } from "@/components/base/switch/switch";
@@ -24,6 +25,8 @@ import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
 import { PaperUploadDialog } from "@/src/components/papers/PaperUploadDialog";
 import { PAPER_PARTITION_OPTIONS, PAPER_SORT_OPTIONS, PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
 import type { Paper, PaperStatus } from "@/types";
+
+const PAGE_SIZE = 18;
 
 export default function PapersPage() {
   const queryClient = useQueryClient();
@@ -54,8 +57,13 @@ export default function PapersPage() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  const filterKey = [debounced, status, tag, venue, yearFilter, partition, favoriteOnly, sort].join("\u0001");
+  const [pageState, setPageState] = useState({ key: "", page: 0 });
+  const page = pageState.key === filterKey ? pageState.page : 0;
+  const setPage = (value: number) => setPageState({ key: filterKey, page: value });
+
   const { data, isLoading } = useQuery({
-    queryKey: ["papers", debounced, status, tag, venue, yearFilter, partition, favoriteOnly, sort],
+    queryKey: ["papers", filterKey, page],
     queryFn: () => api.papers({
       q: debounced || undefined,
       status: status === "all" ? undefined : status,
@@ -65,10 +73,14 @@ export default function PapersPage() {
       partition: partition || undefined,
       favorite: favoriteOnly || undefined,
       sort,
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
     }),
   });
 
   const papers = data?.items || [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const stats = data?.stats || { total: 0, unread: 0, reading: 0, read: 0, favorite: 0 };
   const tagFacets = data?.tags || [];
   const venueFacets = data?.venues || [];
@@ -121,6 +133,7 @@ export default function PapersPage() {
       await api.deletePaper(deleting.id);
       toast("论文已删除");
       setDeleting(null);
+      if (page > 0 && total - 1 <= page * PAGE_SIZE) setPage(page - 1);
       refresh();
     } catch (error) {
       toast(`删除失败：${(error as Error).message}`);
@@ -245,7 +258,7 @@ export default function PapersPage() {
             )}
           </div>
           <span className="text-body-regular text-text-tertiary">
-            <span className="font-mono text-text-primary">{data?.total ?? 0}</span> 篇论文
+            <span className="font-mono text-text-primary">{total}</span> 篇论文
           </span>
         </div>
       </Surface>
@@ -274,6 +287,22 @@ export default function PapersPage() {
             <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传论文</Button>
           ) : undefined}
         />
+      )}
+
+      {!isLoading && total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-background-secondary-default px-4 py-3">
+          <span className="text-caption-1-medium text-text-tertiary">
+            第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 篇，共 {total} 篇
+          </span>
+          <Pagination
+            page={Math.min(page + 1, pageCount)}
+            totalPages={pageCount}
+            onChange={(next) => setPage(next - 1)}
+            previousLabel="上一页"
+            nextLabel="下一页"
+            aria-label="论文分页"
+          />
+        </div>
       )}
 
       <PaperUploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />

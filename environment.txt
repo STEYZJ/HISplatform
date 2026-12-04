@@ -332,6 +332,8 @@ License:        GNU AGPLv3
      编辑标题/DOI 时也会检查。GET /api/papers/duplicates 返回文件相同、正文
      相同、DOI 相同、标题相同的重复组；前端「检查重复」弹窗展示。
      当前库内 94 篇无文件哈希、正文指纹、DOI 或标题重复。
+   - 论文库列表每页 18 篇，底部显示“第 X–Y 篇，共 N 篇”和分页控件；搜索/筛选变化
+     自动回到第 1 页，删除当前页最后一篇时会回退一页。
    - tests/test_papers.py 16 项通过；全量 pytest 31 项通过；前端 tsc + vite
      build 通过。
 
