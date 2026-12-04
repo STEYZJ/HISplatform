@@ -118,7 +118,10 @@ def orca_state(force: bool = False) -> dict:
         agents = [
             {"id": item.get("id"), "name": item.get("name")}
             for item in ((agents_data.get("result") or {}).get("agents") or [])
-            if item.get("id")
+            # ZCode's interactive TUI is broken in this build (loads a .ts
+            # source); it works headlessly via `zcode -p` and is used by the
+            # platform's automatic task worker instead.
+            if item.get("id") and item.get("id") != "zcode"
         ]
         detail = "Orca 运行时未运行"
         if reachable and current.get("path"):

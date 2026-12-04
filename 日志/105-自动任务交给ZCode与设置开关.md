@@ -103,3 +103,14 @@
 - Orca owned 停止目前停 supervisor 进程组，daemon 的 nonce 级清理尚未做到 explorer 建议的完整程度。
 - ZCode `--json` 是最终单个 JSON，不是流式事件；任务进度以 agent.log 和任务状态为准。
 - 不是所有 agent 输出都强制校验；`result.json` 仍可能被伪造，后续可增加按 kind 的结果 schema 校验。
+
+## 补充 · Orca 手动 ZCode 与后台 ZCode 分开
+
+- 现象：Orca 终端里执行 `zcode --mode yolo` 报 `Unknown file extension ".ts"`。
+- 定位：这是 ZCode 交互式 TUI 在当前 4.1.2 安装中的问题；同一个二进制用
+  `zcode -p "..." --json --mode yolo` 正常工作（已验证 `response: OK`）。
+- 处理：
+  - 平台 Orca 手动 agent 列表过滤掉 `zcode`，只保留 Claude/Codex/OpenCode 等；
+  - ZCode 仅由后台 AgentTask runner 用 `-p` 调用；
+  - runner 清掉 `NODE_OPTIONS`/`TS_NODE_PROJECT` 并设置 `NODE_ENV=production`，避免 IDE 终端环境把打包入口当成 TypeScript 源码加载；
+  - 设置页和 README 明确“ZCode 只用于后台任务”。

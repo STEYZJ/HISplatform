@@ -140,6 +140,11 @@ def run_task(task_id: int) -> dict[str, Any]:
         env["HISPLATFORM_AGENT_TASK_ID"] = str(task_id)
         env["HISPLATFORM_AGENT_TASK_DIR"] = str(directory)
         env["NO_COLOR"] = "1"
+        # Orca/IDE terminals may export dev-time Node options; the packaged
+        # ZCode headless entry must not try to load TypeScript sources.
+        env.pop("NODE_OPTIONS", None)
+        env.pop("TS_NODE_PROJECT", None)
+        env["NODE_ENV"] = "production"
         if model:
             # ZCode versions that support model selection read this env.
             env["ZCODE_MODEL"] = model

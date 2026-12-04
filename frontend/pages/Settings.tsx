@@ -107,7 +107,7 @@ export default function SettingsPage() {
       <Surface>
         <SectionHeader
           title={<span className="inline-flex items-center gap-2"><RiRobot2Line className="size-5 text-accent-400" />智能体自动任务</span>}
-          subtitle="自动任务默认交给 ZCode + DeepSeek；旧后端实现可在这里回退或关闭。"
+          subtitle="自动任务默认交给 ZCode + DeepSeek；ZCode 只用于后台任务，Orca 手动 agent 请用 Claude/Codex/OpenCode。"
           actions={isAdmin ? <Button size="small" onClick={saveSettings} disabled={saving}>{saving ? "保存中…" : "保存设置"}</Button> : undefined}
         />
         {!isAdmin ? (
