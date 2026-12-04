@@ -357,7 +357,11 @@ def cancel_run(run_id: int, session: Session = Depends(get_db)):
 
 
 @router.post("/runs/{run_id}/retry")
-def retry_run(run_id: int, session: Session = Depends(get_db)):
+def retry_run(
+    run_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
     parent = session.get(Run, run_id)
     if parent is None:
         raise HTTPException(404, "Run not found")
@@ -370,6 +374,7 @@ def retry_run(run_id: int, session: Session = Depends(get_db)):
         split_id=parent.split_id,
         model_id=parent.model_id,
         checkpoint_id=parent.checkpoint_id,
+        owner_id=getattr(user, "id", None) or parent.owner_id,
         seed=parent.seed,
         device=parent.device,
         status="queued",
@@ -487,7 +492,12 @@ async def run_events(run_id: int):
 
 
 @router.post("/runs/{run_id}/inference")
-def create_inference_run(run_id: int, payload: InferenceRequest, session: Session = Depends(get_db)):
+def create_inference_run(
+    run_id: int,
+    payload: InferenceRequest,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
     parent = session.get(Run, run_id)
     if parent is None:
         raise HTTPException(404, "Run not found")
@@ -521,6 +531,7 @@ def create_inference_run(run_id: int, payload: InferenceRequest, session: Sessio
         split_id=parent.split_id,
         model_id=parent.model_id,
         checkpoint_id=checkpoint.id,
+        owner_id=getattr(user, "id", None) or parent.owner_id,
         seed=parent.seed,
         device=payload.device,
         status="queued",
