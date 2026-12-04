@@ -256,6 +256,27 @@ def _authors_from_content(content: str) -> str:
     return ", ".join(names[:12])
 
 
+def _abstract_from_nature_layout(text: str) -> str:
+    """Nature/Scientific Reports put the abstract just before Introduction."""
+    intro = re.search(r"\n\s*(?:1\s*)?Introduction\b", text, re.I)
+    head = text[: intro.start()] if intro else text[:9000]
+    paragraphs = [" ".join(block.split()) for block in re.split(r"\n\s*\n", head)]
+    bad = ("university", "institute", "department", "faculty", "laboratory", "received:", "accepted:", "www.", "https://doi.org")
+    candidates = [
+        block for block in paragraphs
+        if len(block) >= 250
+        and not any(token in block.lower() for token in bad)
+        and not block.lower().startswith(("article", "open"))
+    ]
+    if not candidates:
+        return ""
+    abstract = candidates[-1]
+    abstract = re.sub(r"^[\d,;*†‡\s.]+", "", abstract)
+    if len(abstract) < 80:
+        return ""
+    return abstract[:3000]
+
+
 def _abstract_from_pdf(path: Path | None) -> str:
     """Extract a clean abstract with pdftotext's reading order (not -layout).
 
@@ -279,7 +300,7 @@ def _abstract_from_pdf(path: Path | None) -> str:
         return ""
     headings = [m for m in re.finditer(r"(?:^|\n)\s*(?:A B S T R A C T|Abstract|ABSTRACT)\b\s*[—\-:.]?\s*", text)]
     if not headings:
-        return ""
+        return _abstract_from_nature_layout(text)
     head = headings[0]
     block = text[head.end(): head.end() + 8000]
     if block.lstrip().lower().startswith("keywords:"):
@@ -298,6 +319,44 @@ def _abstract_from_pdf(path: Path | None) -> str:
     block = re.sub(r"-\n", "", block)
     abstract = " ".join(block.split())
     abstract = re.sub(r"^[—\-:.\s]+", "", abstract)
+    abstract = re.sub(r"\b(?:Check for updates|Download PDF|View publication stats)\b", "", abstract, flags=re.I)
+    abstract = " ".join(abstract.split())
+    if len(abstract) < 80:
+        return ""
+    return abstract[:3000]
+
+
+def _abstract_from_nature_content(content: str) -> str:
+    """Nature layout with the abstract after the author line and before Introduction."""
+    text = (content or "")[:12_000]
+    intro = re.search(r"\n\s*(?:1\s*)?(?:Introduction|Related works?)\b", text, re.I)
+    head = text[: intro.start()] if intro else text[:9000]
+    lines = head.splitlines()
+    author_index = None
+    for index, line in enumerate(lines[:40]):
+        if "&" in line or re.search(r"[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\d(?:,\d+)*", line):
+            author_index = index
+            break
+    if author_index is None:
+        return ""
+    start = author_index + 1
+    while start < len(lines):
+        line = lines[start].strip()
+        if not line or re.fullmatch(r"[\d,;*†‡\s]+", line):
+            start += 1
+            continue
+        # Author-list continuations and affiliations end without a sentence.
+        if len(line) < 50 and re.search(r"\d", line) and not line.endswith("."):
+            start += 1
+            continue
+        if "&" in line and len(line) < 180:
+            start += 1
+            continue
+        if len(line) < 120 and re.search(r"\d", line) and line.count(",") >= 1 and not line.endswith("."):
+            start += 1
+            continue
+        break
+    abstract = " ".join(" ".join(lines[start:]).split())
     if len(abstract) < 80:
         return ""
     return abstract[:3000]
@@ -322,9 +381,11 @@ def _abstract_from_content(content: str) -> str:
         re.S,
     )
     if not match:
-        return ""
+        return _abstract_from_nature_content(text)
     abstract = " ".join(match.group(1).split())
     abstract = re.sub(r"^[—\-:.\s]+", "", abstract)
+    abstract = re.sub(r"\b(?:Check for updates|Download PDF|View publication stats)\b", "", abstract, flags=re.I)
+    abstract = " ".join(abstract.split())
     if len(abstract) < 80:
         return ""
     return abstract[:3000]
