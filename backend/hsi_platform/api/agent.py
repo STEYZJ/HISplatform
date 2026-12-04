@@ -66,29 +66,7 @@ def agent_orca_status(user=Depends(_agent_user)):
     }
 
 
-@router.get("/agent/orca/web")
-def agent_orca_web(
-    request: Request,
-    address: str = Query(default="", max_length=255),
-    user=Depends(_agent_user),
-):
-    host = address or (request.url.hostname or "127.0.0.1")
-    if host in {"0.0.0.0", "::"}:
-        host = "127.0.0.1"
-    try:
-        return orca_web_client(host)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@router.post("/agent/orca/setup")
-def agent_orca_setup(user=Depends(_agent_user)):
-    binary = orca_binary()
-    if not binary:
-        raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
-    state = orca_state()
-    if state.get("ready"):
-        return {"ok": True, "orca": state, "already_registered": True}
+def _register_repo(binary: str) -> dict:
     workspace = workspace_path()
     try:
         result = subprocess.run(
@@ -110,6 +88,41 @@ def agent_orca_setup(user=Depends(_agent_user)):
     if result.returncode != 0 or not payload.get("ok"):
         raise HTTPException(400, f"Orca 接入失败: {payload}")
     return {"ok": True, "orca": state, "result": payload}
+
+
+@router.get("/agent/orca/web")
+def agent_orca_web(
+    request: Request,
+    address: str = Query(default="", max_length=255),
+    user=Depends(_agent_user),
+):
+    host = address or (request.url.hostname or "127.0.0.1")
+    if host in {"0.0.0.0", "::"}:
+        host = "127.0.0.1"
+    try:
+        return orca_web_client(host)
+    except ValueError as exc:
+        # The Orca project can disappear when the repository moves or the
+        # desktop app is reset. Re-register once, then retry the pairing.
+        binary = orca_binary()
+        if binary:
+            try:
+                _register_repo(binary)
+                return orca_web_client(host)
+            except Exception:
+                pass
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/agent/orca/setup")
+def agent_orca_setup(user=Depends(_agent_user)):
+    binary = orca_binary()
+    if not binary:
+        raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
+    state = orca_state()
+    if state.get("ready"):
+        return {"ok": True, "orca": state, "already_registered": True}
+    return _register_repo(binary)
 
 
 @router.post("/agent/orca/start")

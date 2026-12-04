@@ -147,7 +147,7 @@ def orca_web_client(address: str = "") -> dict:
     binary = orca_binary()
     if not binary:
         raise ValueError("未找到 Orca；请先安装 Orca 并启动")
-    state = orca_state()
+    state = orca_state(force=True)
     if not state.get("ready"):
         raise ValueError(state.get("detail") or "Orca 未就绪")
     address = (address or "").strip()
@@ -155,12 +155,13 @@ def orca_web_client(address: str = "") -> dict:
         address = "127.0.0.1"
     if len(address) > 255:
         raise ValueError("非法地址")
+    key = f"{address}|{state.get('worktree_id') or ''}"
     now = time.monotonic()
-    cached = _PAIR_CACHE.get(address)
+    cached = _PAIR_CACHE.get(key)
     if cached and now - cached[0] < 60:
         return cached[1]
     with _LOCK:
-        cached = _PAIR_CACHE.get(address)
+        cached = _PAIR_CACHE.get(key)
         if cached and time.monotonic() - cached[0] < 60:
             return cached[1]
         data = _orca_json(
@@ -183,5 +184,5 @@ def orca_web_client(address: str = "") -> dict:
             "agents": state.get("agents", []),
             "workspace": state.get("workspace", ""),
         }
-        _PAIR_CACHE[address] = (time.monotonic(), payload)
+        _PAIR_CACHE[key] = (time.monotonic(), payload)
         return payload

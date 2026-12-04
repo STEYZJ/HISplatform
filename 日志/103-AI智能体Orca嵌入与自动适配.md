@@ -118,3 +118,11 @@ Orca 内的 agent 可以调用平台受控接口完成高光谱实验平台特�
 - 最终缺口：作者 7、期刊 8、年份 7、DOI 8、摘要 8；至少缺一个字段 **10 篇**。
 - 剩余 10 篇：3 个 `._` macOS 伪 PDF（103/114/169）、无正文/无 DOI/无 Crossref 记录的条目（128/164/172/193/205）、仅缺 DOI 的 46、仅缺 venue/year 的 arXiv 条目 67。
 - 知识图谱重建：214 篇论文、768 位作者、49 个期刊/会议、115 个关键词、1166 个节点、1928 条边。
+
+## 补充 · Orca 页面“已重置连接”修复
+
+- 现象：智能体页 iframe 显示灰色空白和“已重置连接。”。
+- 诊断：Orca 运行时本身 ready，但 `orca repo list` 为空、`worktree current` 报 `selector_not_found`；此前注册的仓库/工作区不在了，导致 WebSocket 会话被断开。重新 `orca repo add --path .` 后恢复正常。
+- 修复：`GET /api/agent/orca/web` 在配对失败时自动尝试重新注册当前仓库并重试一次；配对缓存改为按 `worktree_id` 区分，避免切换分支后复用旧 workspace 的链接。
+- 前端 iframe 的配对 URL 改为 10 分钟稳定缓存 + 关闭窗口聚焦自动重取，避免页面聚焦时重建 iframe 导致连接重置。
+- 真实浏览器验证：iframe 持续 43 秒、执行 Orca CLI 状态查询和 `orca pair` 后仍保持连接；Orca Web 自身仍有 WSL capability 控制台错误，不影响使用。

@@ -34,7 +34,8 @@ export default function AgentPage() {
     queryKey: ["orca-web", status?.ready, status?.worktree_id],
     queryFn: () => api.orcaWeb(),
     enabled: Boolean(status?.ready),
-    staleTime: 30_000,
+    staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
     retry: 0,
   });
   const web = webQuery.data;
