@@ -123,6 +123,7 @@ export interface Paper {
   favorite: boolean;
   partition: string;
   tags: string[];
+  keywords: string[];
   file_id: number | null;
   file_url: string | null;
   download_url: string | null;
@@ -249,6 +250,7 @@ export interface PaperList {
   total: number;
   stats: PaperStats;
   tags: PaperTagFacet[];
+  keywords: PaperTagFacet[];
   venues: PaperTagFacet[];
   years: PaperYearFacet[];
   partitions: PaperPartitionFacet[];

@@ -573,3 +573,50 @@ def test_duplicate_report_checks_content_doi_and_title(isolated_platform):
         kinds = {group["kind"] for group in report["groups"]}
         assert {"content", "doi", "title"} <= kinds
         assert report["group_count"] >= 3
+
+
+def test_keyword_filter_facets_and_detail(isolated_platform):
+    import shutil
+
+    import pytest
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext is required")
+
+    superpixel_text = "\n".join([
+        "This paper proposes a superpixel graph attention network for hyperspectral classification."
+    ] * 5)
+    mamba_text = "\n".join([
+        "This paper proposes a mamba state space model for remote sensing segmentation."
+    ] * 5)
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/papers/upload",
+            data={"title": "Superpixel Paper", "venue": "Remote Sensing", "year": "2024"},
+            files={"file": ("superpixel.pdf", _text_pdf(superpixel_text, "s"), "application/pdf")},
+        )
+        assert first.status_code == 200, first.text
+        second = client.post(
+            "/api/papers/upload",
+            data={"title": "Mamba Paper", "venue": "Remote Sensing", "year": "2025"},
+            files={"file": ("mamba.pdf", _text_pdf(mamba_text, "m"), "application/pdf")},
+        )
+        assert second.status_code == 200, second.text
+
+        filtered = client.get("/api/papers", params={"keyword": "superpixel"}).json()
+        assert filtered["total"] == 1
+        item = filtered["items"][0]
+        assert item["title"] == "Superpixel Paper"
+        assert "superpixel" in item["keywords"]
+        assert any(facet["name"] == "superpixel" for facet in filtered["keywords"])
+
+        detail = client.get(f"/api/papers/{item['id']}").json()
+        assert "superpixel" in detail["keywords"]
+
+        all_papers = client.get("/api/papers").json()
+        assert all_papers["keywords"]

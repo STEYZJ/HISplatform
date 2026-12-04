@@ -12,6 +12,7 @@ from ..db import get_db
 from ..models import Paper
 from ..schemas import PaperUpdate
 from ..services.auth import require_user
+from ..services.knowledge import keyword_facets, paper_keyword_map
 from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is_pdf_archive
 from ..services.papers import (
     MAX_PAPER_BYTES,
@@ -84,6 +85,7 @@ def list_papers(
     venue: str = Query(default=""),
     year: int | None = Query(default=None, ge=1900, le=2100),
     partition: str = Query(default=""),
+    keyword: str = Query(default="", max_length=128),
     favorite: bool = Query(default=False),
     sort: str = Query(default="recent"),
     limit: int = Query(default=100, ge=1, le=200),
@@ -99,6 +101,7 @@ def list_papers(
             venue=venue,
             year=year,
             partition=partition,
+            keyword=keyword,
             favorite=favorite,
             sort=sort,
             limit=limit,
@@ -106,14 +109,19 @@ def list_papers(
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    keyword_map = paper_keyword_map(session)
     return {
-        "items": [paper_summary(session, paper) for paper in items],
+        "items": [
+            paper_summary(session, paper, keyword_map.get(paper.id, []))
+            for paper in items
+        ],
         "total": total,
         "stats": paper_stats(session),
         "tags": tag_facets(session),
         "venues": venue_facets(session),
         "years": year_facets(session),
         "partitions": partition_facets(session),
+        "keywords": keyword_facets(keyword_map),
     }
 
 
@@ -295,7 +303,9 @@ def paper_duplicates(session: Session = Depends(get_db)):
 
 @router.get("/papers/{paper_id}")
 def get_paper(paper_id: int, session: Session = Depends(get_db)):
-    return paper_summary(session, _get_paper(session, paper_id))
+    paper = _get_paper(session, paper_id)
+    keyword_map = paper_keyword_map(session)
+    return paper_summary(session, paper, keyword_map.get(paper.id, []))
 
 
 @router.patch("/papers/{paper_id}")

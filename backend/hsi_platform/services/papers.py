@@ -17,6 +17,7 @@ from ..config import get_settings
 from ..models import FileRecord, Paper, PaperContent, PaperTag
 from ..utils import sha256_file
 from .files import put_path_as_file
+from .knowledge import paper_keyword_map
 from .literature import pdf_catalog
 from .object_store import get_object_store
 from .paper_rank import PAPER_PARTITIONS, cas_partition, normalize_venue
@@ -742,6 +743,7 @@ def query_papers(
     venue: str = "",
     year: int | None = None,
     partition: str = "",
+    keyword: str = "",
     favorite: bool | None = None,
     sort: str = "recent",
     limit: int = 100,
@@ -767,13 +769,22 @@ def query_papers(
             base = base.where(Paper.partition == partition)
         else:
             raise ValueError("无效的分区")
+    if keyword:
+        keyword_map = paper_keyword_map(session)
+        needle = keyword.casefold()
+        matching = {
+            paper_id
+            for paper_id, terms in keyword_map.items()
+            if needle in {term.casefold() for term in terms}
+        }
+        base = base.where(Paper.id.in_(matching))
     if favorite:
         base = base.where(Paper.favorite.is_(True))
 
-    keyword = (q or "").strip().lower()
+    search_keyword = (q or "").strip().lower()
     stmt = base
-    if keyword:
-        for token in [item for item in re.split(r"\s+", keyword) if item]:
+    if search_keyword:
+        for token in [item for item in re.split(r"\s+", search_keyword) if item]:
             pattern = f"%{token}%"
             content_ids = select(PaperContent.paper_id).where(
                 func.lower(PaperContent.content).like(pattern)
@@ -791,8 +802,8 @@ def query_papers(
             )
 
     total = int(session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-    if keyword and total == 0:
-        return _fuzzy_query(session, base, keyword, max(1, min(limit, 200)), max(0, offset))
+    if search_keyword and total == 0:
+        return _fuzzy_query(session, base, search_keyword, max(1, min(limit, 200)), max(0, offset))
 
     if sort == "title":
         ordering = (func.lower(Paper.title).asc(), Paper.id.desc())

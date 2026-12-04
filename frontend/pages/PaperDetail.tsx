@@ -223,6 +223,14 @@ export default function PaperDetailPage() {
               ))}
               {!paper.tags.length && <span className="text-caption-1-medium text-text-tertiary">还没有标签</span>}
             </div>
+            {(paper.keywords?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-caption-2-medium text-text-tertiary">关键词</span>
+                {(paper.keywords || []).map((term) => (
+                  <Chip key={term} variant="caption" color="cyan">{term}</Chip>
+                ))}
+              </div>
+            )}
           </Surface>
 
           <Surface className="flex flex-col gap-3">

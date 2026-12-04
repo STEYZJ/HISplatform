@@ -48,6 +48,8 @@ STOPWORDS = {
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, Any] = {"key": None, "payload": None}
+_KEYWORD_CACHE_LOCK = threading.Lock()
+_KEYWORD_CACHE: dict[str, Any] = {"key": None, "map": None}
 
 
 def _fingerprint(session: Session) -> tuple:
@@ -137,11 +139,35 @@ def extract_keywords(session: Session, papers: list[Paper]) -> dict[int, list[st
     return result
 
 
+def paper_keyword_map(session: Session) -> dict[int, list[str]]:
+    """Keywords for every paper, cached by the same library fingerprint."""
+    key = _fingerprint(session)
+    with _KEYWORD_CACHE_LOCK:
+        if _KEYWORD_CACHE["key"] == key and _KEYWORD_CACHE["map"] is not None:
+            return _KEYWORD_CACHE["map"]
+    papers = session.scalars(select(Paper).order_by(Paper.id)).all()
+    mapping = extract_keywords(session, papers)
+    with _KEYWORD_CACHE_LOCK:
+        _KEYWORD_CACHE["key"] = key
+        _KEYWORD_CACHE["map"] = mapping
+    return mapping
+
+
+def keyword_facets(keyword_map: dict[int, list[str]]) -> list[dict[str, Any]]:
+    counts: Counter[str] = Counter()
+    for terms in keyword_map.values():
+        counts.update(set(terms))
+    return [
+        {"name": term, "count": int(count)}
+        for term, count in counts.most_common()
+    ]
+
+
 def _build_graph(session: Session) -> dict[str, Any]:
     papers = session.scalars(
         select(Paper).options(selectinload(Paper.tags)).order_by(Paper.id)
     ).all()
-    keywords = extract_keywords(session, papers)
+    keywords = paper_keyword_map(session)
     keyword_usage: Counter[str] = Counter()
     for terms in keywords.values():
         keyword_usage.update(terms)

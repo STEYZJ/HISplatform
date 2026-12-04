@@ -20,12 +20,14 @@ export function PaperCard({
   onEdit,
   onDelete,
   onToggleFavorite,
+  onKeyword,
 }: {
   paper: Paper;
   canEdit: boolean;
   onEdit: (paper: Paper) => void;
   onDelete: (paper: Paper) => void;
   onToggleFavorite: (paper: Paper) => void;
+  onKeyword?: (keyword: string) => void;
 }) {
   const source = [paper.venue, paper.year].filter(Boolean).join(" · ");
   return (
@@ -71,6 +73,22 @@ export function PaperCard({
           {paper.tags.length > 4 && (
             <Chip variant="caption" color="neutral">+{paper.tags.length - 4}</Chip>
           )}
+        </div>
+      )}
+
+      {(paper.keywords?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {(paper.keywords || []).slice(0, 3).map((term) => (
+            <button
+              key={term}
+              type="button"
+              title={`按关键词“${term}”筛选`}
+              className="cursor-pointer"
+              onClick={() => onKeyword?.(term)}
+            >
+              <Chip variant="caption" color="cyan">{term}</Chip>
+            </button>
+          ))}
         </div>
       )}
 

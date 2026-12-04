@@ -56,7 +56,9 @@ def file_url(file_id: int | None, download: bool = False) -> str | None:
     return f"/api/files/{file_id}{suffix}"
 
 
-def paper_summary(session: Session, paper: Paper) -> dict:
+def paper_summary(
+    session: Session, paper: Paper, keywords: list[str] | None = None
+) -> dict:
     record = session.get(FileRecord, paper.file_id) if paper.file_id else None
     owner = paper.owner
     return {
@@ -73,6 +75,7 @@ def paper_summary(session: Session, paper: Paper) -> dict:
         "favorite": paper.favorite,
         "partition": paper.partition,
         "tags": [tag.name for tag in paper.tags],
+        "keywords": keywords or [],
         "file_id": paper.file_id,
         "file_url": file_url(paper.file_id),
         "download_url": file_url(paper.file_id, download=True),
