@@ -280,7 +280,7 @@ SQLite + 对象存储
   - 作者从 `authors` 字段按逗号/分号/and 拆分；
   - 关键词从标题、摘要和正文前 1800 字符做 TF-IDF，过滤停用词和高频泛词，每篇取前 3 个；
   - 节点为 `paper/author/venue/tag/keyword/year/partition`，边为论文到实体的归属关系；
-  - `networkx.spring_layout` 计算二维坐标，归一化到 [-1,1] 后返回前端。
+  - 后端只返回节点、边和统计；前端用 `d3-force` 在 Canvas 上做力导向布局，支持拖拽节点、关联跟随、平移/缩放和标签避让。
 - 缓存键由数据库 URL、论文数量/最大 id/最大 `updated_at`、标签数量/最大 id 组成；论文增删改或标签变化后自动重建。
 - 前端每 15 秒检查一次；知识图谱页支持类型筛选、缩放/拖拽、节点详情和实体索引。
 - `GET /api/knowledge/obsidian` 把同一批实体关系导出为 Obsidian 兼容仓库：

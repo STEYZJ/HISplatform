@@ -338,18 +338,24 @@ License:        GNU AGPLv3
      build 通过。
 
 16) 论文知识图谱与 Obsidian 导出
-   - networkx 3.4.2；GET /api/knowledge/graph 从 papers/paper_tags/paper_contents
-     构建 paper/author/venue/tag/keyword/year/partition 节点和归属边。
+   - GET /api/knowledge/graph 从 papers/paper_tags/paper_contents 构建
+     paper/author/venue/tag/keyword/year/partition 节点和归属边。
    - 关键词：标题 + 摘要 + 正文前 1800 字符做 TF-IDF，过滤停用词和高频泛词，
-     每篇取前 3 个；布局用 spring_layout（50 次迭代，seed=42）。
-   - 当前 214 篇 → 781 节点、1350 条边：作者 136、期刊 40、关键词 371、
-     年份 14、分区 6；首次构建约 2.7 秒，之后按数据库/论文/标签指纹缓存。
-   - 前端 /knowledge：知识图谱 + 实体索引两个视图；每 15 秒自动检查更新；
-     节点类型筛选、缩放/拖拽、点击节点看关联论文。
+     每篇取前 3 个；当前 214 篇中只保留被至少 2 篇共享的关键词
+     （371 → 118），让图谱表达“共享概念”而不是一次性词。
+   - 后端不再计算布局：只返回节点/边/统计，构建约 0.14 秒；按数据库/论文/
+     标签指纹缓存。
+   - 前端 /knowledge：d3-force 3.0.1 + Canvas 力导向图；节点可拖拽、拖拽时
+     关联节点实时跟随；空白拖拽平移、滚轮围绕光标缩放、适应视图；标签自动
+     避让，节点有最小屏幕尺寸；主题切换时重新读取 CSS 变量。
+   - 当前 214 篇 → 528 节点、1097 条边：论文 214、作者 136、期刊/会议 40、
+     关键词 118、年份 14、分区 6、标签 0。
    - GET /api/knowledge/obsidian 导出 Obsidian 兼容仓库：Papers/、Authors/、
      Venues/、Keywords/、Tags/、Years/、Partitions/、知识库.md、README.md；
      YAML frontmatter + [[wikilink]] + Obsidian 标签；不包含 PDF 附件。
-   - tests/test_knowledge.py 2 项通过；全量 pytest 33 项通过。
+   - tests/test_knowledge.py 2 项通过；本次全量 pytest 32 通过 / 1 失败：
+     并发 agent 改动把 model package 无 manifest 的行为从 422 改成自动适配，
+     tests/test_model_import.py 的旧断言尚未同步，与知识图谱无关。
    - 顺带修复：并发开发中的 agent_messages 模型同时使用 session_id index=True
      和同名复合索引，导致 create_all 报 duplicate index；已移除列上的 index=True。
 

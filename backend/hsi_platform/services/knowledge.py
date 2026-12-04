@@ -7,7 +7,6 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
-import networkx as nx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -143,6 +142,14 @@ def _build_graph(session: Session) -> dict[str, Any]:
         select(Paper).options(selectinload(Paper.tags)).order_by(Paper.id)
     ).all()
     keywords = extract_keywords(session, papers)
+    keyword_usage: Counter[str] = Counter()
+    for terms in keywords.values():
+        keyword_usage.update(terms)
+    shared_keywords = (
+        {term for term, count in keyword_usage.items() if count >= 2}
+        if len(papers) >= 10
+        else set(keyword_usage)
+    )
 
     nodes: dict[str, dict[str, Any]] = {}
     edges: list[dict[str, Any]] = []
@@ -210,6 +217,8 @@ def _build_graph(session: Session) -> dict[str, Any]:
         add_edge(paper_node, partition_node, "partition")
 
         for term in keywords.get(paper.id, []):
+            if term not in shared_keywords:
+                continue
             keyword_node = f"keyword:{term}"
             add_node(keyword_node, "keyword", term)
             add_edge(paper_node, keyword_node, "keyword")
@@ -221,39 +230,7 @@ def _build_graph(session: Session) -> dict[str, Any]:
     for node_id, node in nodes.items():
         node["weight"] = max(1, degree[node_id])
 
-    graph = nx.Graph()
-    for node_id in nodes:
-        graph.add_node(node_id)
-    for edge in edges:
-        graph.add_edge(edge["source"], edge["target"])
-
-    positions: dict[str, tuple[float, float]]
-    if graph.number_of_nodes() > 1:
-        raw = nx.spring_layout(
-            graph,
-            seed=42,
-            k=1.2 / math.sqrt(graph.number_of_nodes()),
-            iterations=50,
-        )
-    else:
-        raw = {node_id: (0.0, 0.0) for node_id in nodes}
-    xs = [point[0] for point in raw.values()]
-    ys = [point[1] for point in raw.values()]
-    cx = (min(xs) + max(xs)) / 2 if xs else 0.0
-    cy = (min(ys) + max(ys)) / 2 if ys else 0.0
-    scale = max(max(xs) - min(xs), max(ys) - min(ys), 1e-6) / 2 if xs else 1.0
-    positions = {
-        node_id: (
-            round(float((point[0] - cx) / scale), 4),
-            round(float((point[1] - cy) / scale), 4),
-        )
-        for node_id, point in raw.items()
-    }
-
-    node_list = []
-    for node in nodes.values():
-        x, y = positions.get(node["id"], (0.0, 0.0))
-        node_list.append({**node, "x": x, "y": y})
+    node_list = [{**node, "x": 0.0, "y": 0.0} for node in nodes.values()]
 
     type_counts = Counter(node["type"] for node in nodes.values())
     stats = {
