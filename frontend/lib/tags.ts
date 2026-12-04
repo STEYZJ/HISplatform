@@ -129,6 +129,7 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
     detached: { label: "后台运行", color: "neutral" },
   },
   http_method: {
+    GET: { label: "GET", color: "cyan" },
     POST: { label: "POST", color: "blue" },
     PUT: { label: "PUT", color: "purple" },
     PATCH: { label: "PATCH", color: "orange" },

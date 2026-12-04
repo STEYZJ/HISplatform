@@ -490,7 +490,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 3. **开发端口**：`scripts/dev.sh`、`frontend/vite.config.ts` 和 `.env` 均使用 8010；修改端口时需三处同步。
 4. **前端构建缓存**：`scripts/start.sh` 只在 `frontend/dist/index.html` 不存在时构建；修改前端源码后需要手动 `npm run build`。
 5. **`files` 孤儿记录**：删除 run/dataset 时服务层删除对象并级联删除关联表，但 `files` 行不会自动删除，长期使用可能需要清理任务。
-6. **审计日志范围**：记录登录/退出和写操作（POST/PUT/PATCH/DELETE），不记录 GET 轮询读取，避免高频刷新淹没操作记录。
+6. **审计日志范围**：记录登录/退出、页面数据读取（GET）和写操作（POST/PUT/PATCH/DELETE）；同一用户对同一路径/查询的 GET 在 5 分钟内合并，避免 dashboard/日志轮询淹没操作记录。SSE 事件流和健康检查不记录。
 7. **`runs.checkpoint_id` 无 FK**：软引用由推理接口校验；如果未来需要数据库级完整性，可改为可延迟外键或独立关联表。
 8. **推理仅原生 PyTorch 模型**：SVM 的 joblib checkpoint 还没有推理分支；外部模型 checkpoint 的加载/推理也没有统一约定。
 9. **无迁移框架**：当前依赖 `Base.metadata.create_all`；schema 演进需要自行处理，生产化前建议引入 Alembic。

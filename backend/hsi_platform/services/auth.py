@@ -87,7 +87,10 @@ def current_user(request: Request, session: Session) -> User | None:
     if user is None or not user.is_active:
         return None
     record.last_seen_at = utcnow()
-    session.flush()
+    # Commit before the endpoint runs so this short write does not keep the
+    # SQLite writer lock for the whole request (the audit middleware may need
+    # to write after the response is produced).
+    session.commit()
     return user
 
 

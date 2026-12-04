@@ -65,6 +65,7 @@ export default function AuditLogsPage() {
             className="w-full sm:w-[150px]"
           >
             <SelectItem id="all">全部方法</SelectItem>
+            <SelectItem id="GET">GET</SelectItem>
             <SelectItem id="POST">POST</SelectItem>
             <SelectItem id="PUT">PUT</SelectItem>
             <SelectItem id="PATCH">PATCH</SelectItem>

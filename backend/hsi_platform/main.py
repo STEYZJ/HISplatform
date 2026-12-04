@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from .api import auth, audit, comparisons, datasets, files, groups, model_assets, models, runs, search, split_presets, system
 from .config import get_settings
 from .db import get_session_factory, init_db
-from .services.audit import WRITE_METHODS, record_request, request_meta
+from .services.audit import record_request, request_meta, should_audit
 from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
 from .services.split_presets import ensure_builtin_presets
@@ -80,7 +80,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         try:
             response = await call_next(request)
         except Exception:
-            if request.method in WRITE_METHODS and request.url.path.startswith("/api/"):
+            if should_audit(request.method, request.url.path):
                 meta = request_meta(request)
                 await asyncio.to_thread(
                     record_request,
@@ -95,7 +95,7 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
                     user_agent=meta["user_agent"],
                 )
             raise
-        if request.method in WRITE_METHODS and request.url.path.startswith("/api/"):
+        if should_audit(request.method, request.url.path):
             meta = request_meta(request)
             await asyncio.to_thread(
                 record_request,

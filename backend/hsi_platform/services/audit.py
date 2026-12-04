@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
+from datetime import timedelta
 from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import unquote
@@ -14,8 +16,24 @@ from ..models import AuditEvent, User, UserSession, utcnow
 
 logger = logging.getLogger(__name__)
 
-WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+AUDIT_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 AUTH_AUDIT_PATHS = {"/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+SKIP_PATHS = {
+    "/api/health",
+    "/api/openapi.json",
+    "/api/docs",
+    "/api/auth/status",
+}
+READ_DEDUPE_SECONDS = 300
+SSE_PATH = re.compile(r"^/api/runs/\d+/events$")
+
+
+def should_audit(method: str, path: str) -> bool:
+    if method not in AUDIT_METHODS or not path.startswith("/api/"):
+        return False
+    if path in SKIP_PATHS or path in AUTH_AUDIT_PATHS:
+        return False
+    return not SSE_PATH.match(path)
 
 
 def request_meta(request: Any) -> dict:
@@ -125,15 +143,29 @@ def record_request(
     ip_address: str,
     user_agent: str,
 ) -> None:
-    if method not in WRITE_METHODS:
+    if not should_audit(method, path):
         return
-    if not path.startswith("/api/") or path in AUTH_AUDIT_PATHS:
-        return
+    detail = f"?{query}" if query else ""
     session = get_session_factory()()
     try:
         actor = _actor(session, cookie_header, authorization)
+        duplicate = False
+        if method == "GET":
+            conditions = [
+                AuditEvent.method == "GET",
+                AuditEvent.path == path,
+                AuditEvent.detail == detail,
+                AuditEvent.created_at >= utcnow() - timedelta(seconds=READ_DEDUPE_SECONDS),
+            ]
+            if actor is not None:
+                conditions.append(AuditEvent.actor_id == actor.id)
+            else:
+                conditions.append(AuditEvent.actor_id.is_(None))
+            duplicate = session.scalar(select(AuditEvent.id).where(*conditions).limit(1)) is not None
     finally:
         session.close()
+    if duplicate:
+        return
     entity_type, entity_id = _entity(path)
     write_audit(
         kind=method.lower(),
@@ -144,7 +176,7 @@ def record_request(
         ip_address=ip_address,
         user_agent=user_agent,
         duration_ms=duration_ms,
-        detail=(f"?{query}" if query else ""),
+        detail=detail,
         entity_type=entity_type,
         entity_id=entity_id,
         message=f"{method} {path}",

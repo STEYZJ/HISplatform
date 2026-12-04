@@ -290,7 +290,7 @@ Configuration comes from `.env` and `HISPLATFORM_*` environment variables, which
 | Compare | `/compare`, `/compare/:id` | Compare runs/groups: metrics, curves, per-class heatmap, confusion matrices, maps, config diff; save/export |
 | My account | `/account` | Current user profile: display name and password |
 | Users & permissions | `/users` | Admin only: account list, add users, roles/status, password reset |
-| Audit logs | `/audit-logs` | Admin only: login/logout and write-operation audit trail with user/method/result/time filters |
+| Audit logs | `/audit-logs` | Admin only: login/logout, page reads and write-operation audit trail with user/method/result/time filters |
 | Settings | `/settings` | System info, storage, GPU cards (click for processes, owners, memory and commands), tmux sessions, model sync |
 
 ## Workflow (dataset → split → run → compare)
@@ -379,7 +379,7 @@ python scripts/import_history.py --apply
   - `viewer`: read-only across datasets, runs, comparisons, models and literature.
 - **Login**: `POST /api/auth/login` sets an HttpOnly session cookie (7 days by default).
 - **User management**: admins open the dedicated “Users & permissions” page from the bottom-left team menu to add users, change roles, deactivate accounts and reset passwords; it is not a separate sidebar nav item. Clicking the avatar opens “My account” directly.
-- **Audit logs**: admins open the “Audit logs” page from the team menu. Login, logout and every write request (POST/PUT/PATCH/DELETE) record the user, role, path, result, IP, duration and timestamp; filterable by user, method, result and date.
+- **Audit logs**: admins open the “Audit logs” page from the team menu. Login, logout, page-data reads (GET) and every write request (POST/PUT/PATCH/DELETE) record the user, role, path, result, IP, duration and timestamp. Repeated GETs for the same user/path/query within 5 minutes are merged to avoid polling noise; filterable by user, method, result and date.
 - **Shared lab data**: datasets and models are shared by authenticated users; runs show their creator. Every write is checked on the backend, not only hidden in the UI.
 - **API**: `/api/auth/*` and `/api/users` handle authentication; all other `/api/*` routes require a session, while `/api/health` stays public.
 - Passwords use salted PBKDF2-SHA256 hashes; users and sessions live in `users` / `user_sessions`; no plaintext password is stored in configuration.
