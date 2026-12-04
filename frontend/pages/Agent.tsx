@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   RiExternalLinkLine,
@@ -19,6 +19,11 @@ const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
 export default function AgentPage() {
   const { canEdit } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const recoveryAttempts = useRef(0);
 
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
@@ -43,6 +48,7 @@ export default function AgentPage() {
     retry: 0,
   });
   const web = webQuery.data;
+  const activeUrl = overrideUrl || web?.url;
 
   const setup = async () => {
     setBusy(true);
@@ -51,6 +57,7 @@ export default function AgentPage() {
       toast("已把当前仓库注册为 Orca 工作区");
       await statusQuery.refetch();
       await webQuery.refetch();
+      setOverrideUrl(null);
     } catch (error) {
       toast(`接入失败：${(error as Error).message}`);
     } finally {
@@ -64,6 +71,7 @@ export default function AgentPage() {
       const result = await api.orcaStart();
       if (!result.ok) toast("Orca 启动命令已执行，但运行时尚未就绪");
       await statusQuery.refetch();
+      setOverrideUrl(null);
     } catch (error) {
       toast(`启动失败：${(error as Error).message}`);
     } finally {
@@ -71,10 +79,72 @@ export default function AgentPage() {
     }
   };
 
+  const recover = useCallback(async () => {
+    if (recovering) return;
+    if (recoveryAttempts.current >= 3) {
+      setRecoveryFailed(true);
+      return;
+    }
+    recoveryAttempts.current += 1;
+    setRecovering(true);
+    try {
+      const frame = iframeRef.current;
+      try {
+        frame?.contentWindow?.localStorage.clear();
+        frame?.contentWindow?.sessionStorage.clear();
+        const databases = await frame?.contentWindow?.indexedDB.databases?.();
+        for (const database of databases || []) {
+          if (database.name) frame?.contentWindow?.indexedDB.deleteDatabase(database.name);
+        }
+      } catch {
+        // Storage can be unavailable; still try a fresh pairing link.
+      }
+      const next = await api.orcaWeb();
+      setOverrideUrl(`${next.url}${next.url.includes("?") ? "&" : "?"}fresh=${Date.now()}`);
+      setRecoveryFailed(false);
+    } catch (error) {
+      toast(`Orca 重连失败：${(error as Error).message}`);
+      setRecoveryFailed(true);
+    } finally {
+      setRecovering(false);
+    }
+  }, [recovering]);
+
+  useEffect(() => {
+    if (!activeUrl || recoveryFailed) return;
+    const timer = window.setInterval(() => {
+      try {
+        const text = iframeRef.current?.contentDocument?.body?.innerText || "";
+        if (
+          text.includes("Orca refused this browser")
+          || text.includes("pairing link may have expired")
+          || text.includes("已重置连接")
+          || text.includes("ERR_CONNECTION_RESET")
+        ) {
+          void recover();
+        }
+      } catch {
+        // Cross-origin or not ready yet.
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [activeUrl, recoveryFailed, recover]);
+
+  const openExternal = async () => {
+    try {
+      // Always mint a new pairing token: the iframe's token is single-use and
+      // opening the same URL in another tab would invalidate the iframe.
+      const next = await api.orcaWeb();
+      window.open(next.url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      toast(`打开 Orca 失败：${(error as Error).message}`);
+    }
+  };
+
   const refresh = () => {
-    // A full reload gives Orca a fresh pairing session; remounting only the
-    // iframe reuses the client-side device state and fails authorization.
-    window.location.reload();
+    recoveryAttempts.current = 0;
+    setRecoveryFailed(false);
+    void recover();
   };
 
   const error = (statusQuery.error || webQuery.error) as Error | null;
@@ -102,17 +172,15 @@ export default function AgentPage() {
               刷新
             </Button>
           )}
-          {web?.url && (
-            <ButtonLink
+          {activeUrl && (
+            <Button
               size="small"
               variant="secondary"
-              href={web.url}
-              target="_blank"
-              rel="noreferrer"
               leadingIcon={RiExternalLinkLine}
+              onClick={openExternal}
             >
               新窗口打开
-            </ButtonLink>
+            </Button>
           )}
         </>
       )}
@@ -182,9 +250,16 @@ export default function AgentPage() {
               会话、工具、终端、工作区和权限均由 Orca 管理
             </span>
           </div>
-          {web?.url ? (
+          {recoveryFailed && (
+            <div className="flex items-center justify-between gap-2 border-b border-separator-border bg-status-rose-background px-4 py-2 text-caption-1-medium text-status-rose-text">
+              <span>Orca 配对已失效，浏览器拒绝当前配对链接。</span>
+              <Button size="small" variant="secondary" onClick={refresh} disabled={recovering}>重新连接</Button>
+            </div>
+          )}
+          {activeUrl ? (
             <iframe
-              src={web.url}
+              ref={iframeRef}
+              src={activeUrl}
               title="Orca Web"
               className={`${FRAME_HEIGHT} w-full border-0 bg-background-primary-default`}
               allow="clipboard-read; clipboard-write; fullscreen"

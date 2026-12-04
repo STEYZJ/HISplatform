@@ -194,7 +194,9 @@ export const api = {
   agentHealth: () => request<AgentHealth>("/agent/health"),
   orcaStatus: () => request<OrcaStatus>("/agent/orca/status"),
   orcaWeb: (address?: string) =>
-    request<OrcaWebClient>(`/agent/orca/web${address ? `?address=${encodeURIComponent(address)}` : ""}`),
+    request<OrcaWebClient>(`/agent/orca/web${address ? `?address=${encodeURIComponent(address)}` : ""}`, {
+      cache: "no-store",
+    }),
   orcaSetup: () =>
     request<{ ok: boolean; orca: OrcaStatus; already_registered?: boolean }>("/agent/orca/setup", {
       method: "POST",
