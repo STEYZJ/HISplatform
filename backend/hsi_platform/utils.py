@@ -165,3 +165,45 @@ def env_with_path(extra_paths: Iterable[Path | str], base: dict[str, str] | None
     parts = [str(p) for p in extra_paths if p] + ([existing] if existing else [])
     env["PYTHONPATH"] = os.pathsep.join(parts)
     return env
+
+
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+
+_MOJIBAKE_REPLACEMENTS = {
+    "ΓÇÉ": "‐", "ΓÇô": "–", "ΓÇö": "—", "ΓÇÖ": "’", "ΓÇÿ": "‘",
+    "ΓÇ£": "“", "ΓÇ¥": "”", "â€“": "–", "â€”": "—", "â€™": "’",
+    "â€œ": "“", "â€\x9d": "”", "â€˜": "‘", "Ã©": "é", "Ã¨": "è",
+    "Ã ": "à", "Ã§": "ç", "Ã¼": "ü", "Ã¶": "ö", "Ã¤": "ä",
+}
+
+
+def _cjk_count(value: str) -> int:
+    return len(_CJK_RE.findall(value or ""))
+
+
+def repair_filename_encoding(value: str) -> str:
+    """Undo CP437/latin-1 decoding of UTF-8 or GBK archive/file names.
+
+    ZIP members without the UTF-8 flag are decoded as CP437 by Python, which
+    turns Chinese names into strings like ``∩╝êµÿÄσ«í``. Only accept a repair
+    that decodes as UTF-8 and yields CJK characters.
+    """
+    text = str(value or "")
+    for broken, fixed in _MOJIBAKE_REPLACEMENTS.items():
+        text = text.replace(broken, fixed)
+    if text.startswith("._") and text.lower().endswith(".pdf"):
+        text = text[2:]
+    if not text or _cjk_count(text) > 0:
+        return text
+    for source in ("cp437", "latin-1"):
+        try:
+            raw = text.encode(source)
+        except UnicodeEncodeError:
+            continue
+        try:
+            candidate = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if _cjk_count(candidate) > 0:
+            return candidate
+    return text

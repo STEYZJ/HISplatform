@@ -14,6 +14,7 @@ from ..models import Paper
 from ..schemas import PaperUpdate
 from ..services.app_settings import get_app_settings
 from ..services.auth import require_user
+from ..utils import repair_filename_encoding
 from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.knowledge import keyword_facets, paper_keyword_map
 from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is_pdf_archive
@@ -205,7 +206,7 @@ def upload_paper(
         paper = create_paper_from_stream(
             session,
             file.file,
-            file.filename or "paper.pdf",
+            repair_filename_encoding(file.filename or "paper.pdf"),
             owner=user,
             title=title,
             authors=authors,
@@ -280,7 +281,7 @@ def inspect_paper(
     file: UploadFile = File(...),
     user=Depends(require_user),
 ):
-    filename = Path(file.filename or "paper.pdf").name
+    filename = Path(repair_filename_encoding(file.filename or "paper.pdf")).name
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(400, "仅支持识别 PDF 文件")
     settings = get_settings()
@@ -306,7 +307,7 @@ def upload_paper_archive(
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
-    filename = Path(file.filename or "papers.zip").name
+    filename = Path(repair_filename_encoding(file.filename or "papers.zip")).name
     if not is_pdf_archive(filename):
         raise HTTPException(400, "请上传 .zip、.tar、.tar.gz 或 .tgz 压缩包")
     if status not in PAPER_STATUSES:

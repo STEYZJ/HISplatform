@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 from typing import BinaryIO
 
-from ..utils import ensure_within
+from ..utils import ensure_within, repair_filename_encoding
 from .dataset_reader import DATA_SUFFIXES
 from .upload_limits import MAX_EXTRACTED_BYTES, MAX_UPLOAD_BYTES, limit_label
 
@@ -84,7 +84,7 @@ def _extract_zip(archive_path: Path, target_root: Path) -> int:
         total = 0
         seen: set[Path] = set()
         for info in members:
-            relative = _safe_member(info.filename)
+            relative = _safe_member(repair_filename_encoding(info.filename))
             assert relative is not None
             if relative in seen:
                 raise ValueError(f"压缩包内存在重复路径：{relative.as_posix()}")
@@ -108,7 +108,7 @@ def _extract_tar(archive_path: Path, target_root: Path) -> int:
         total = 0
         seen: set[Path] = set()
         for member in members:
-            relative = _safe_member(member.name)
+            relative = _safe_member(repair_filename_encoding(member.name))
             assert relative is not None
             if relative in seen:
                 raise ValueError(f"压缩包内存在重复路径：{relative.as_posix()}")

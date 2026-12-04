@@ -171,6 +171,11 @@ def parse_filename_metadata(filename: str) -> dict[str, Any]:
         year = int(match.group(2))
         title = match.group(3)
     else:
+        match = re.match(r"^(.+?)\s*和\s*(.+?)\s*-\s*(\d{4})\s*-\s*(.+)$", stem)
+        if match:
+            authors = f"{_clean_text(match.group(1))}, {_clean_text(match.group(2))}"
+            year = int(match.group(3))
+            title = match.group(4)
         match = re.match(r"^(\d{4})[-_ ](.+)$", stem)
         if match:
             year = int(match.group(1))
@@ -181,6 +186,26 @@ def parse_filename_metadata(filename: str) -> dict[str, Any]:
                 title = parts.group(2)
             else:
                 title = rest
+
+    if title == stem:
+        # Zotero journal format: "Venue - 2020 - Author - Title".
+        match = re.match(r"^(.{2,80}?)\s*-\s*(\d{4})\s*-\s*(.{2,60}?)\s*-\s*(.{8,})$", stem)
+        if match:
+            venue = _clean_venue(match.group(1))
+            year = int(match.group(2))
+            authors = _clean_text(match.group(3))
+            title = match.group(4)
+        else:
+            # Zotero names without a year: "Author 等 - Title" / "A和B - Title".
+            match = re.match(r"^(.{2,60}?)\s+等\s*-\s*(.{8,})$", stem)
+            if match:
+                authors = f"{_clean_text(match.group(1))} et al."
+                title = match.group(2)
+            else:
+                match = re.match(r"^(.{2,50}?)\s*和\s*(.{2,50}?)\s*-\s*(.{8,})$", stem)
+                if match:
+                    authors = f"{_clean_text(match.group(1))}, {_clean_text(match.group(2))}"
+                    title = match.group(3)
 
     match = re.match(r"^(.+?)\s*\(([^()]{2,80})\)\s*$", title)
     if match:

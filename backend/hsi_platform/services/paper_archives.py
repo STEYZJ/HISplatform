@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 from typing import BinaryIO
 
-from ..utils import ensure_within
+from ..utils import ensure_within, repair_filename_encoding
 from .upload_limits import MAX_EXTRACTED_BYTES, MAX_UPLOAD_BYTES, limit_label
 
 ARCHIVE_SUFFIXES = (
@@ -76,9 +76,10 @@ def _extract_zip(archive_path: Path, target_root: Path) -> list[Path]:
             raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         total = 0
         for info in infos:
-            relative = _safe_member(info.filename)
+            display_name = repair_filename_encoding(info.filename)
+            relative = _safe_member(display_name)
             if relative is None:
-                raise ValueError(f"非法压缩包路径：{info.filename}")
+                raise ValueError(f"非法压缩包路径：{display_name}")
             target = _target_for(target_root, relative)
             with archive.open(info) as source:
                 total += _copy_member(source, target, MAX_PDF_BYTES)
@@ -102,9 +103,10 @@ def _extract_tar(archive_path: Path, target_root: Path) -> list[Path]:
             raise ValueError(f"压缩包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限")
         total = 0
         for member in members:
-            relative = _safe_member(member.name)
+            display_name = repair_filename_encoding(member.name)
+            relative = _safe_member(display_name)
             if relative is None:
-                raise ValueError(f"非法压缩包路径：{member.name}")
+                raise ValueError(f"非法压缩包路径：{display_name}")
             source = archive.extractfile(member)
             if source is None:
                 continue

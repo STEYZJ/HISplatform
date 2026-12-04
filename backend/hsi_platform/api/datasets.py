@@ -24,6 +24,7 @@ from ..services.dataset_archives import (
 )
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
 from ..services.object_store import get_object_store
+from ..utils import repair_filename_encoding
 from ..services.splits import create_split_record
 from ..services.records import fill_dataset_classes
 from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
@@ -149,7 +150,7 @@ def upload_dataset(
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
         for index, upload in enumerate(files):
-            filename = Path(upload.filename or "file.bin").name
+            filename = Path(repair_filename_encoding(upload.filename or "file.bin")).name
             if not filename:
                 continue
             size = getattr(upload, "size", None)
