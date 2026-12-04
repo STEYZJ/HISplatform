@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import html
+import re
+import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable
@@ -18,6 +21,18 @@ PAPER_STATUSES = ("unread", "reading", "read")
 MAX_PAPER_BYTES = 200 * 1024 * 1024
 MAX_TAGS = 20
 MAX_TAG_LENGTH = 64
+
+VENUE_TOKENS = {
+    "ICML", "ICLR", "ICCV", "ECCV", "CVPR", "NeurIPS", "AAAI", "IJCAI",
+    "ICASSP", "ACM", "IEEE", "TPAMI", "TGRS", "GRSL", "JSTARS", "ISPRS",
+    "RSE", "JAG", "IF", "arXiv", "ArXiv", "Preprint", "preprint",
+}
+VENUE_WORDS = (
+    "ieee", "acm", "spie", "journal", "transactions", "letters", "conference",
+    "proceedings", "workshop", "symposium", "arxiv", "preprint", "remote sensing",
+    "geoscience", "photogrammetry", "pattern analysis", "selected topics",
+    "reports", "nature", "sensors", "heliyon", "neurocomputing", "information fusion",
+)
 
 
 def normalize_tags(values: Iterable[str] | None) -> list[str]:
@@ -83,6 +98,154 @@ def _safe_year(value: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return year if 1900 <= year <= 2100 else None
+
+
+def _clean_text(value: Any) -> str:
+    text = html.unescape(str(value or ""))
+    text = re.sub(r"<[^>]+>", "", text)
+    return " ".join(text.replace("_", " ").split()).strip()
+
+
+def _clean_venue(value: Any) -> str:
+    text = _clean_text(value)
+    if not text or len(text) > 120:
+        return ""
+    low = text.lower()
+    abstract_hints = (
+        " in recent years", " this paper", " we propose", " we present",
+        " plays ", " have gained ", " however,", " computing methodologies",
+    )
+    if low.startswith("-") or any(hint in low for hint in abstract_hints):
+        return ""
+    if not _looks_like_venue(text):
+        return ""
+    return text
+
+
+def _normalize_title_key(value: str) -> str:
+    text = str(value or "").lower().replace("–", "-").replace("—", "-")
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+
+
+def _is_plausible_title(value: str) -> bool:
+    text = _clean_text(value)
+    if len(text) < 8:
+        return False
+    return not re.match(r"^(microsoft word|untitled|document|manuscript|paper|main)\b", text, re.I)
+
+
+def _looks_like_venue(value: str) -> bool:
+    candidate = value.strip()
+    return candidate in VENUE_TOKENS or any(word in candidate.lower() for word in VENUE_WORDS)
+
+
+def parse_filename_metadata(filename: str) -> dict[str, Any]:
+    """Best-effort metadata for PDFs whose filename came from Zotero or a download."""
+    stem = _clean_text(Path(filename).stem)
+    authors = ""
+    venue = ""
+    year = None
+    title = stem
+
+    match = re.match(r"^(.+?)\s+等\s*-\s*(\d{4})\s*-\s*(.+)$", stem)
+    if match:
+        authors = _clean_text(match.group(1))
+        authors = f"{authors} et al." if authors else ""
+        year = int(match.group(2))
+        title = match.group(3)
+    else:
+        match = re.match(r"^(\d{4})[-_ ](.+)$", stem)
+        if match:
+            year = int(match.group(1))
+            rest = match.group(2).strip()
+            parts = re.match(r"^([A-Za-z0-9&]+)[-_ ]+(.+)$", rest)
+            if parts and parts.group(1) in VENUE_TOKENS:
+                venue = parts.group(1)
+                title = parts.group(2)
+            else:
+                title = rest
+
+    match = re.match(r"^(.+?)\s*\(([^()]{2,80})\)\s*$", title)
+    if match:
+        candidate = match.group(2).strip()
+        if not venue and _looks_like_venue(candidate):
+            venue = candidate
+        title = match.group(1)
+
+    title = _clean_text(title).strip(" .-;,")
+    if not _is_plausible_title(title):
+        title = _clean_text(stem) or Path(filename).stem
+    return {"title": title, "authors": authors, "venue": venue, "year": year, "doi": "", "url": ""}
+
+
+def _pdfinfo_metadata(path: Path) -> dict[str, Any]:
+    """Read embedded PDF metadata with poppler's pdfinfo when available."""
+    try:
+        proc = subprocess.run(
+            ["pdfinfo", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if proc.returncode != 0:
+        return {}
+    fields: dict[str, str] = {}
+    for line in proc.stdout.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip().lower()] = value.strip()
+
+    subject = fields.get("subject", "")
+    venue = ""
+    year = None
+    doi = ""
+    if subject:
+        match = re.search(r"10\.\d{4,9}/[^\s;]+", subject, re.I)
+        if match:
+            doi = match.group(0).rstrip(".,;)")
+        match = re.search(r"\b(19|20)\d{2}\b", subject)
+        if match:
+            year = int(match.group(0))
+        venue = re.split(r"[;,]", subject, maxsplit=1)[0].strip()
+
+    title = fields.get("title", "")
+    return {
+        "title": _clean_text(title) if _is_plausible_title(title) else "",
+        "authors": _clean_text(fields.get("author", "")),
+        "venue": _clean_venue(venue),
+        "year": year,
+        "doi": doi,
+    }
+
+
+def _resolve_paper_metadata(path: Path, catalog_entry: dict | None) -> dict[str, Any]:
+    embedded = _pdfinfo_metadata(path)
+    parsed = parse_filename_metadata(path.name)
+    sources = [catalog_entry or {}, embedded, parsed]
+
+    def pick(key: str, default: Any = "") -> Any:
+        for source in sources:
+            value = source.get(key)
+            if value not in (None, "", 0):
+                return value
+        return default
+
+    title = _clean_text(pick("title")) or _title_from_filename(path.name)
+    doi = _clean_text(pick("doi"))
+    url = _clean_text(pick("url"))
+    if not url and doi:
+        url = f"https://doi.org/{doi}"
+    return {
+        "title": title,
+        "authors": _clean_text(pick("authors")),
+        "venue": _clean_venue(pick("venue")),
+        "year": _safe_year(pick("year", None)),
+        "doi": doi,
+        "url": url,
+    }
 
 
 def create_paper_from_stream(
@@ -158,6 +321,15 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
     if not directory.is_dir():
         return result
     catalog = pdf_catalog()
+    catalog_by_title = {
+        _normalize_title_key(entry.get("title", "")): entry
+        for entry in catalog.values()
+        if entry.get("title")
+    }
+    existing_titles = {
+        _normalize_title_key(title)
+        for (title,) in session.execute(select(Paper.title)).all()
+    }
     for path in sorted(directory.iterdir()):
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
@@ -172,7 +344,15 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
             if exists is not None:
                 result["skipped"] += 1
                 continue
-            meta = catalog.get(path.name, {})
+            meta = catalog.get(path.name)
+            if meta is None:
+                parsed_title = parse_filename_metadata(path.name)["title"]
+                meta = catalog_by_title.get(_normalize_title_key(parsed_title))
+            resolved = _resolve_paper_metadata(path, meta)
+            title_key = _normalize_title_key(resolved["title"])
+            if title_key and title_key in existing_titles:
+                result["skipped"] += 1
+                continue
             record = put_path_as_file(
                 session,
                 f"papers/{uuid.uuid4().hex}.pdf",
@@ -181,16 +361,17 @@ def import_local_papers(session: Session, owner: Any = None) -> dict:
                 content_type="application/pdf",
             )
             paper = Paper(
-                title=str(meta.get("title") or _title_from_filename(path.name)),
-                authors=str(meta.get("authors") or ""),
-                venue=str(meta.get("venue") or ""),
-                year=_safe_year(meta.get("year")),
-                doi=str(meta.get("doi") or ""),
-                url=str(meta.get("url") or ""),
+                title=resolved["title"],
+                authors=resolved["authors"],
+                venue=resolved["venue"],
+                year=resolved["year"],
+                doi=resolved["doi"],
+                url=resolved["url"],
                 file_id=record.id,
                 owner_id=getattr(owner, "id", None),
             )
             session.add(paper)
+            existing_titles.add(title_key)
             result["imported"] += 1
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the import
             result["errors"].append({"file": path.name, "error": str(exc)})

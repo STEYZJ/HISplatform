@@ -118,3 +118,29 @@ def test_import_local_literature(isolated_platform, monkeypatch, tmp_path):
         second = client.post("/api/papers/import-local")
         assert second.json()["imported"] == 0
         assert second.json()["skipped"] == 1
+
+
+def test_import_local_parses_filename_and_dedupes_title(isolated_platform, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+    import hsi_platform.services.papers as papers_service
+
+    data_dir = tmp_path / "data"
+    literature = data_dir / "literature"
+    literature.mkdir(parents=True)
+    (literature / "Smith 等 - 2021 - A Novel Hyperspectral Method for Testing.pdf").write_bytes(PDF_BYTES)
+    (literature / "Smith 等 - 2021 - A_Novel_Hyperspectral_Method_for_Testing.pdf").write_bytes(PDF_BYTES + b"copy")
+    monkeypatch.setattr(papers_service, "get_settings", lambda: SimpleNamespace(data_dir=data_dir))
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        result = client.post("/api/papers/import-local").json()
+        assert result["imported"] == 1
+        assert result["skipped"] == 1
+
+        items = client.get("/api/papers").json()["items"]
+        assert len(items) == 1
+        assert items[0]["title"] == "A Novel Hyperspectral Method for Testing"
+        assert items[0]["authors"] == "Smith et al."
+        assert items[0]["year"] == 2021
