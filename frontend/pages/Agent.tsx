@@ -176,8 +176,6 @@ export default function AgentPage() {
               <span className="text-caption-1-medium text-text-primary">Orca Web 客户端</span>
               <span className="truncate text-caption-2-regular text-text-tertiary">
                 {status.version ? `v${status.version}` : ""}
-                {status.workspace ? ` · ${status.workspace}` : ""}
-                {status.agents.length ? ` · ${status.agents.map((item) => item.name).join(" / ")}` : ""}
               </span>
             </div>
             <span className="text-caption-2-regular text-text-tertiary">
