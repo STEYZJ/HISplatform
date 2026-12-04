@@ -335,8 +335,9 @@ License:        GNU AGPLv3
    - 论文库列表每页 18 篇，底部显示“第 X–Y 篇，共 N 篇”和分页控件；搜索/筛选变化
      自动回到第 1 页，删除当前页最后一篇时会回退一页。
    - 关键词：复用知识图谱的 TF-IDF 提取结果（paper_keyword_map 缓存），论文列表
-     返回每篇的 keywords 和关键词 facets（当前 371 个）；GET /api/papers?keyword=…
-     按关键词精确筛选；卡片显示 3 个关键词，点击即筛选；详情页显示全部关键词。
+     返回每篇的 keywords；搜索框 q 同时匹配自动关键词；卡片显示 3 个关键词，
+     点击后填入搜索框；详情页显示全部关键词。已移除关键词下拉筛选，
+     GET /api/papers?keyword= 仍保留 API 精确过滤能力（facets 也保留）。
      关键词与标签分开：标签是用户维护的，关键词是从标题/摘要/正文自动提取的。
    - tests/test_papers.py 17 项通过；全量 pytest 37 项通过；前端 tsc + vite
      build 通过。

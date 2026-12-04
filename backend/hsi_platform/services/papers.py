@@ -784,11 +784,17 @@ def query_papers(
     search_keyword = (q or "").strip().lower()
     stmt = base
     if search_keyword:
+        keyword_map = paper_keyword_map(session)
         for token in [item for item in re.split(r"\s+", search_keyword) if item]:
             pattern = f"%{token}%"
             content_ids = select(PaperContent.paper_id).where(
                 func.lower(PaperContent.content).like(pattern)
             )
+            keyword_ids = {
+                paper_id
+                for paper_id, terms in keyword_map.items()
+                if any(token in term.casefold() for term in terms)
+            }
             stmt = stmt.where(
                 or_(
                     func.lower(Paper.title).like(pattern),
@@ -798,6 +804,7 @@ def query_papers(
                     func.lower(Paper.abstract).like(pattern),
                     func.lower(Paper.notes).like(pattern),
                     Paper.id.in_(content_ids),
+                    Paper.id.in_(keyword_ids),
                 )
             )
 

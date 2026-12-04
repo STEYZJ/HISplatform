@@ -608,6 +608,10 @@ def test_keyword_filter_facets_and_detail(isolated_platform):
         )
         assert second.status_code == 200, second.text
 
+        searched = client.get("/api/papers", params={"q": "superpixel"}).json()
+        assert searched["total"] == 1
+        assert searched["items"][0]["title"] == "Superpixel Paper"
+
         filtered = client.get("/api/papers", params={"keyword": "superpixel"}).json()
         assert filtered["total"] == 1
         item = filtered["items"][0]

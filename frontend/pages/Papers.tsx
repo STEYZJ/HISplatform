@@ -39,7 +39,6 @@ export default function PapersPage() {
   const [venue, setVenue] = useState("");
   const [yearFilter, setYearFilter] = useState("");
   const [partition, setPartition] = useState("");
-  const [keyword, setKeyword] = useState("");
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [sort, setSort] = useState("recent");
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -58,7 +57,7 @@ export default function PapersPage() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const filterKey = [debounced, status, tag, venue, yearFilter, partition, keyword, favoriteOnly, sort].join("\u0001");
+  const filterKey = [debounced, status, tag, venue, yearFilter, partition, favoriteOnly, sort].join("\u0001");
   const [pageState, setPageState] = useState({ key: "", page: 0 });
   const page = pageState.key === filterKey ? pageState.page : 0;
   const setPage = (value: number) => setPageState({ key: filterKey, page: value });
@@ -72,7 +71,6 @@ export default function PapersPage() {
       venue: venue || undefined,
       year: yearFilter || undefined,
       partition: partition || undefined,
-      keyword: keyword || undefined,
       favorite: favoriteOnly || undefined,
       sort,
       limit: PAGE_SIZE,
@@ -88,9 +86,8 @@ export default function PapersPage() {
   const venueFacets = data?.venues || [];
   const yearFacets = data?.years || [];
   const partitionFacets = data?.partitions || [];
-  const keywordFacets = data?.keywords || [];
   const filtered = Boolean(
-    debounced || status !== "all" || tag || venue || yearFilter || partition || keyword || favoriteOnly,
+    debounced || status !== "all" || tag || venue || yearFilter || partition || favoriteOnly,
   );
 
   const resetFilters = () => {
@@ -100,7 +97,6 @@ export default function PapersPage() {
     setVenue("");
     setYearFilter("");
     setPartition("");
-    setKeyword("");
     setFavoriteOnly(false);
   };
 
@@ -211,17 +207,6 @@ export default function PapersPage() {
               </SelectItem>
             ))}
           </Select>
-          <Select
-            label="关键词"
-            selectedKey={keyword || "all"}
-            onSelectionChange={(key) => setKeyword(String(key) === "all" ? "" : String(key))}
-            className="w-full sm:w-[170px]"
-          >
-            <SelectItem id="all">全部关键词</SelectItem>
-            {keywordFacets.map((item) => (
-              <SelectItem key={item.name} id={item.name}>{item.name} ({item.count})</SelectItem>
-            ))}
-          </Select>
         </div>
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-wrap items-end gap-3">
@@ -295,7 +280,7 @@ export default function PapersPage() {
               onEdit={setEditing}
               onDelete={setDeleting}
               onToggleFavorite={toggleFavorite}
-              onKeyword={(term) => { setKeyword(term); setPage(0); }}
+              onKeyword={(term) => setQuery(term)}
             />
           ))}
         </div>
