@@ -120,7 +120,8 @@ HISplatform/
 ├── scripts/                    # 环境、MinIO、启动/停止、数据入库
 ├── tests/                      # pytest 自动化测试
 ├── docs/
-│   └── architecture.md         # 架构、数据流、3NF、对象存储布局
+│   ├── architecture.md         # 架构、数据流、3NF、对象存储布局
+│   └── report/                 # 组会汇报材料：讲稿、截图、五张图（drawio / png / svg）
 ├── 日志/                       # 编号工作日志
 ├── var/                        # 本地运行时目录（gitignore）
 ├── data/
@@ -676,6 +677,7 @@ curl -fsS http://127.0.0.1:8010/api/health
 ## 相关文档
 
 - [架构设计（中文）](docs/architecture.md)：组件、数据流、42 张 3NF 表、对象存储布局、已知限制。
+- [组会汇报材料](docs/report/组会汇报.md)：讲稿提纲、界面截图与五张图（架构图、数据流程图、泳道图、用例图、技术路线图）。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。
 - [工作日志 001：平台骨架与后端核心](日志/001-平台骨架与后端核心.md)
 - [工作日志 002：前端与交互](日志/002-前端与交互.md)

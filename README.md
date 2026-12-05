@@ -95,6 +95,7 @@ HISplatform/
 ├── scripts/                    # env, MinIO, start/stop, ingest
 ├── tests/                      # pytest automated tests
 ├── docs/architecture.md
+├── docs/report/                 # group meeting report (Chinese): outline, screenshots, diagrams
 ├── 日志/                       # numbered work logs (Chinese)
 ├── var/                        # runtime data (gitignored)
 ├── data/
@@ -570,6 +571,7 @@ Recommended next steps:
 ## Related documents
 
 - [Architecture (Chinese)](docs/architecture.md): components, data flows, 42-table 3NF schema, object-storage layout, known limitations.
+- [Group meeting report materials (Chinese)](docs/report/组会汇报.md): talk outline, screenshots, and five diagrams (architecture, data flow, swimlane, use case, technical roadmap).
 - [Environment snapshot](environment.txt): conda environment, Python/Node/MinIO versions, key packages.
 - [Work log 001: platform skeleton and backend core (Chinese)](日志/001-平台骨架与后端核心.md)
 - [Work log 002: frontend and interaction (Chinese)](日志/002-前端与交互.md)

@@ -419,3 +419,20 @@ Orca 工作区:
                autopilot.zcode_model 默认空（沿用 ZCode DeepSeek 配置）
 Orca 生命周期:  attach-first；平台自己启动的 serve 退出时停止，已有实例不停止
 配置文件:       app_settings 表；.env 仍提供 ZCode/Orca 默认路径
+
+--------------------------------------------------------------------
+组会汇报绘图 / 截图工具（2026-12-05）
+--------------------------------------------------------------------
+
+draw.io CLI:    32.3.0（桌面版 AppImage 解包目录）
+本机路径:       /data2/lzj/lab/Mamba_test/tools/squashfs-root/drawio
+调用方式:       cd /tmp && export HOME=/tmp/drawio_home && mkdir -p $HOME
+                xvfb-run -a <drawio> --no-sandbox --disable-gpu -x -f png -e -s 1.5 -o out.png in.drawio
+SVG 导出:       ... -x -f svg -e --embed-svg-fonts false -o out.svg in.drawio
+                （不内嵌字体，单个约 70–130 KB；内嵌字体则超过 1 MB）
+PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源块），单个约 160–280 KB
+中文字体:       Noto Sans CJK SC（系统已安装，CLI 导出直接可用）
+截图:           Playwright（frontend/node_modules；Chromium 1243 / 1255），视口 1600×900
+                论文详情的 PDF 阅读器需要完整版 Chromium（channel: "chromium"）
+产物位置:       docs/report/diagrams/{architecture,use-case,data-flow,swimlane,roadmap}.{drawio,png,svg}
+                docs/report/screenshots/（28 张）、docs/report/组会汇报.md
