@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import os
-import pwd
 import re
+
+try:  # Windows 没有 pwd；只用于读取 /proc
+    import pwd  # type: ignore
+except ImportError:
+    pwd = None
+
 import shutil
 import subprocess
 from datetime import date, datetime, time, timedelta, timezone
@@ -99,7 +104,7 @@ def _gpu_processes(session: Session) -> dict[int, list[dict]]:
         if gpu_index is None:
             continue
         try:
-            user = pwd.getpwuid(os.stat(f"/proc/{pid}").st_uid).pw_name
+            user = pwd.getpwuid(os.stat(f"/proc/{pid}").st_uid).pw_name if pwd else "unknown"
         except (OSError, KeyError):
             user = "unknown"
         command = ""
