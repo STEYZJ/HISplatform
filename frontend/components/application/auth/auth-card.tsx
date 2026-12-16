@@ -102,6 +102,8 @@ export interface AuthCardProps {
   /** CTA label override. */
   submitLabel?: string;
   passwordLabel?: string;
+  /** Hint shown below the password field on sign-up (e.g. password policy). */
+  passwordHint?: ReactNode;
   passwordPlaceholder?: string;
   confirmPasswordLabel?: string;
   confirmPasswordPlaceholder?: string;
@@ -131,25 +133,25 @@ export interface AuthCardProps {
 
 const COPY = {
   signin: {
-    title: "Welcome back",
-    description: "Sign in to pick up where you left off.",
-    cta: "Sign in",
-    switchLead: "New here?",
-    switchAction: "Create an account",
+    title: "欢迎回来",
+    description: "登录后继续使用平台。",
+    cta: "登录",
+    switchLead: "还没有账号？",
+    switchAction: "创建账号",
   },
   signup: {
-    title: "Create your account",
-    description: "Start building with BoardUI in a couple of minutes.",
-    cta: "Create account",
-    switchLead: "Already have an account?",
-    switchAction: "Sign in",
+    title: "创建账号",
+    description: "只需几步即可完成账号创建。",
+    cta: "创建账号",
+    switchLead: "已有账号？",
+    switchAction: "登录",
   },
   verify: {
-    title: "Check your inbox",
-    description: "Enter the code we sent to finish signing in.",
-    cta: "Verify and continue",
-    switchLead: "Code not arriving?",
-    switchAction: "Send a new one",
+    title: "查看邮箱",
+    description: "输入我们发送的验证码以完成登录。",
+    cta: "验证并继续",
+    switchLead: "没收到验证码？",
+    switchAction: "重新发送",
   },
 } as const;
 
@@ -167,17 +169,18 @@ export function AuthCard({
   logo,
   centered = false,
   confirmPassword = false,
-  nameLabel = "Full name",
-  namePlaceholder = "Ada Lovelace",
-  identifierLabel = "Email",
-  identifierPlaceholder = "you@company.com",
+  nameLabel = "显示名称",
+  namePlaceholder = "张三",
+  identifierLabel = "用户名",
+  identifierPlaceholder = "请输入用户名",
   identifierType = "email",
   identifierAutoComplete,
   submitLabel,
-  passwordLabel = "Password",
+  passwordLabel = "密码",
+  passwordHint,
   passwordPlaceholder,
-  confirmPasswordLabel = "Confirm password",
-  confirmPasswordPlaceholder = "Repeat your password",
+  confirmPasswordLabel = "确认密码",
+  confirmPasswordPlaceholder = "再次输入密码",
   showExtras = true,
   showSwitch = true,
   submitting = false,
@@ -223,10 +226,10 @@ export function AuthCard({
           // `iconOnly` fixes a square width; the grid needs it to stretch,
           // and `className` is last into `cx` so it wins.
           className={layout === "grid" ? "w-full" : undefined}
-          aria-label={layout !== "stacked" ? `Continue with ${SOCIAL_PROVIDERS[provider].label}` : undefined}
+          aria-label={layout !== "stacked" ? `使用 ${SOCIAL_PROVIDERS[provider].label} 继续` : undefined}
           onClick={() => onProvider?.(provider)}
         >
-          {`Continue with ${SOCIAL_PROVIDERS[provider].label}`}
+          {`使用 ${SOCIAL_PROVIDERS[provider].label} 继续`}
         </SocialButton>
       ))}
     </div>
@@ -260,9 +263,9 @@ export function AuthCard({
           {description ??
             (verify && email ? (
               <>
-                Enter the code we sent to{" "}
+                请输入发送至{" "}
                 <span className="text-body-medium text-text-primary">{email}</span>{" "}
-                to finish signing in.
+                的验证码以完成登录。
               </>
             ) : (
               copy.description
@@ -274,7 +277,7 @@ export function AuthCard({
         {verify ? (
           <div className="flex flex-col gap-1.5">
             <span className="text-body-medium text-text-secondary">
-              Verification code
+              验证码
             </span>
             <InputOtp
               value={code}
@@ -282,7 +285,7 @@ export function AuthCard({
               onComplete={onComplete}
               length={codeLength}
               groupEvery={codeLength % 2 === 0 ? codeLength / 2 : undefined}
-              aria-label="Verification code"
+              aria-label="验证码"
               className="justify-start"
             />
           </div>
@@ -299,7 +302,7 @@ export function AuthCard({
           label={identifierLabel}
           placeholder={identifierPlaceholder}
           autoComplete={identifierAutoComplete || (identifierType === "email" ? "email" : "username")}
-          hint={signup && identifierType === "email" ? "We use this to contact you, and never share it." : undefined}
+          hint={signup && identifierType === "email" ? "仅用于联系与找回账号，不会对外公开。" : undefined}
           isRequired
         />
         )}
@@ -313,7 +316,8 @@ export function AuthCard({
               name="password"
               type="password"
               label={passwordLabel}
-              placeholder={passwordPlaceholder ?? "At least 8 characters"}
+              placeholder={passwordPlaceholder ?? "至少 8 位"}
+              hint={passwordHint}
               autoComplete="new-password"
               isRequired
             />
@@ -331,7 +335,8 @@ export function AuthCard({
             name="password"
             type="password"
             label={passwordLabel}
-            placeholder={passwordPlaceholder ?? (signup ? "At least 8 characters" : "Enter your password")}
+            placeholder={passwordPlaceholder ?? (signup ? "至少 8 位" : "输入密码")}
+            hint={signup ? passwordHint : undefined}
             autoComplete={signup ? "new-password" : "current-password"}
             isRequired
           />
@@ -340,9 +345,9 @@ export function AuthCard({
         {showExtras && !signup && !verify ? (
           <div className="flex items-center justify-between">
             <Checkbox size="sm" isSelected={remember} onChange={setRemember}>
-              Remember me
+              记住我
             </Checkbox>
-            <LinkButton href="#">Forgot password?</LinkButton>
+            <LinkButton href="#">忘记密码？</LinkButton>
           </div>
         ) : null}
 
@@ -354,7 +359,7 @@ export function AuthCard({
             through `footnote`, so it does not crowd the CTA. */}
         {signup && !footnote ? (
           <p className="text-caption-1-regular text-text-tertiary">
-            By creating an account you agree to our Terms of Service and Privacy Policy.
+            创建账号即表示你同意我们的服务条款和隐私政策。
           </p>
         ) : null}
       </form>
@@ -366,7 +371,7 @@ export function AuthCard({
       {!verify && providers.length > 0 ? (
         <>
           <div className="my-5">
-            <Divider>or continue with</Divider>
+            <Divider>或使用以下方式继续</Divider>
           </div>
           {social}
         </>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiAddLine, RiEditLine, RiGroupLine } from "@remixicon/react";
@@ -16,7 +16,7 @@ import { formatDate } from "@/lib/format";
 import type { AuthUser, UserRole } from "@/types";
 
 export function UserManagement() {
-  const { isAdmin, user: current } = useAuth();
+  const { isAdmin, user: current, passwordHint } = useAuth();
   const queryClient = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<AuthUser | null>(null);
@@ -30,16 +30,19 @@ export function UserManagement() {
   const { data } = useQuery({ queryKey: ["users"], queryFn: api.users, enabled: isAdmin });
   const users = data?.items || [];
   const [searchParams] = useSearchParams();
-
-  useEffect(() => {
-    if (!isAdmin || searchParams.get("add") !== "1") return;
-    setUsername("");
-    setDisplayName("");
-    setPassword("");
-    setRole("researcher");
-    setActive("active");
-    setAddOpen(true);
-  }, [isAdmin, searchParams]);
+  const addRequested = isAdmin && searchParams.get("add") === "1";
+  const [prevAddRequested, setPrevAddRequested] = useState(false);
+  if (prevAddRequested !== addRequested) {
+    setPrevAddRequested(addRequested);
+    if (addRequested) {
+      setUsername("");
+      setDisplayName("");
+      setPassword("");
+      setRole("researcher");
+      setActive("active");
+      setAddOpen(true);
+    }
+  }
 
   if (!isAdmin) return null;
 
@@ -140,7 +143,7 @@ export function UserManagement() {
           <div className="flex flex-col gap-3">
             <Input label="用户名" value={username} onChange={setUsername} placeholder="登录名" />
             <Input label="显示名称" value={displayName} onChange={setDisplayName} placeholder="例如 张三" />
-            <Input label="初始密码" type="password" value={password} onChange={setPassword} placeholder="至少 8 位" />
+            <Input label="初始密码" type="password" value={password} onChange={setPassword} placeholder="至少 8 位" hint={passwordHint} />
             <Select label="角色" selectedKey={role} onSelectionChange={(key) => setRole(String(key) as UserRole)}>
               <SelectItem id="admin">{tagLabel("user_role", "admin")}</SelectItem>
               <SelectItem id="researcher">{tagLabel("user_role", "researcher")}</SelectItem>
@@ -168,7 +171,7 @@ export function UserManagement() {
               <SelectItem id="active">启用</SelectItem>
               <SelectItem id="inactive">停用</SelectItem>
             </Select>
-            <Input label="重置密码" type="password" value={password} onChange={setPassword} placeholder="留空表示不修改，至少 8 位" />
+            <Input label="重置密码" type="password" value={password} onChange={setPassword} placeholder="留空表示不修改，至少 8 位" hint={passwordHint} />
           </div>
         </ModalBody>
         <ModalFooter>

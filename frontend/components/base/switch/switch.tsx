@@ -36,6 +36,7 @@ import { cx, sortCx } from "@/utils/cx";
 export type SwitchSize = "sm" | "md" | "lg";
 export type SwitchShape = "pill" | "rectangle";
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const switchSizes = sortCx({
   sm: {
     track: "h-4 w-7",

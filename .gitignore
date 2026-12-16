@@ -12,10 +12,16 @@ data/cache/
 data/tmp/
 data/dataset/
 .env
+.env.*
+!.env.example
 *.db
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
 .DS_Store
+hs_err_pid*.log
+replay_pid*.log
 
 .zcode/
 

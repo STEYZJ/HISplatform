@@ -19,6 +19,7 @@ from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
 from .services.split_presets import ensure_builtin_presets
 from .services.object_store import get_object_store
+from .services.retention import start_retention_worker, stop_retention_worker
 from .services.run_queue import get_scheduler
 
 logging.basicConfig(
@@ -72,6 +73,7 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
             worker.start()
         if start_scheduler:
             scheduler.start()
+            start_retention_worker()
         orca = get_orca_manager()
         if (start_orca if start_orca is not None else orca_autostart) and start_scheduler:
             orca.start()
@@ -80,6 +82,8 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         finally:
             if start_scheduler:
                 worker.stop()
+            if start_scheduler:
+                stop_retention_worker()
             if start_scheduler:
                 scheduler.stop()
             if start_scheduler and stop_orca:

@@ -15,6 +15,7 @@ export type TagDomain =
   | "user_role"
   | "account_status"
   | "system_status"
+  | "disk_status"
   | "model_code"
   | "model_family"
   | "capability"
@@ -65,6 +66,11 @@ const REGISTRY: Record<TagDomain, Record<string, TagMeta>> = {
   system_status: {
     ready: { label: "就绪", color: "lime" },
     failed: { label: "失败", color: "rose" },
+  },
+  disk_status: {
+    ok: { label: "正常", color: "lime" },
+    warning: { label: "空间不足", color: "yellow" },
+    critical: { label: "空间严重不足", color: "rose" },
   },
   model_code: {
     source: { label: "源码", color: "blue" },

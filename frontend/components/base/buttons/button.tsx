@@ -214,4 +214,5 @@ export function ButtonLink({
 }
 
 /** Style maps, exported for advanced composition and the dev Design Tuner. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const buttonStyles = styles;

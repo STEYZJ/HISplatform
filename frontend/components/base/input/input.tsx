@@ -70,6 +70,7 @@ export interface TextFieldContextValue {
  * Shared by every field that wants Input's shell — `Textarea` reads the same
  * size and class overrides out of it, so a composed form stays consistent.
  */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const TextFieldContext = createContext<TextFieldContextValue>({});
 
 /* -------------------------------------------------------------------------- */
@@ -172,6 +173,7 @@ const inputStyles = sortCx({
  * for fields that lay their <input> out themselves inside the shell
  * (ComboBox's multiple variant wraps it after its tags).
  */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const inputElementClassName = inputStyles.input;
 
 /** The field shell's state for a render-prop className. */
@@ -186,6 +188,7 @@ export interface InputFieldState {
  * The field shell's classes for a state. InputBase uses it, and so do fields
  * whose editable part isn't an <input> (Time Field's segments).
  */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function inputFieldClassName(
   { isFocusWithin, isHovered, isDisabled, isInvalid }: InputFieldState,
   size: InputSize = "medium",

@@ -154,6 +154,7 @@ export function SettingsModal({
   useEffect(() => {
     if (isOpen) {
       if (unmountTimer.current) clearTimeout(unmountTimer.current);
+      // oxlint-disable-next-line react/set-state-in-effect -- drives the enter/exit mount lifecycle for the modal animation
       setPage(defaultPage);
       setMounted(true);
       // Double rAF: the panel must commit its hidden state before the

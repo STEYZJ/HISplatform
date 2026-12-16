@@ -30,6 +30,7 @@ function DirectionBoundary({ children, className, ...props }: Omit<DirectionProv
 }
 
 /** Also works inside a React Aria I18nProvider. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useDirection(): Direction {
   return useLocale().direction;
 }

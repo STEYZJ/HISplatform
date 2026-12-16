@@ -86,7 +86,7 @@ export interface SpinnerProps {
   size?: SpinnerSize;
   /** Draw the faint full circle under the light. Default true. */
   track?: boolean;
-  /** Accessible name. Default "Loading". */
+  /** Accessible name. Default "加载中". */
   "aria-label"?: string;
   /** Hide it from assistive technology when a parent already announces the wait. */
   "aria-hidden"?: boolean;
@@ -119,7 +119,7 @@ export function SpinnerGlyph({ size = "md", track = true, className }: Omit<Spin
   );
 }
 
-export function Spinner({ size = "md", track = true, "aria-label": ariaLabel = "Loading", "aria-hidden": ariaHidden, className }: SpinnerProps) {
+export function Spinner({ size = "md", track = true, "aria-label": ariaLabel = "加载中", "aria-hidden": ariaHidden, className }: SpinnerProps) {
   if (ariaHidden) return <SpinnerGlyph size={size} track={track} className={className} />;
   return (
     <AriaProgressBar isIndeterminate aria-label={ariaLabel} className="inline-flex shrink-0">

@@ -6,7 +6,16 @@ import numpy as np
 import torch
 from sqlalchemy.orm import Session
 
-from ..models import Artifact, Checkpoint, DatasetVersion, FileRecord, ModelRegistry, Run, utcnow
+from ..models import (
+    Artifact,
+    Checkpoint,
+    DatasetVersion,
+    FileRecord,
+    ModelRegistry,
+    Run,
+    decode_value,
+    utcnow,
+)
 from ..services.datasets import load_cube_gt
 from ..services.files import put_path_as_file
 from ..services.object_store import ObjectStore
@@ -15,7 +24,7 @@ from ..services.records import save_final_metrics, set_run_summary
 from ..utils import write_json
 from .metrics import classification_metrics
 from .native_models import build_native_model
-from .pipeline import prepare_cube, predict_full_scene
+from .pipeline import prepare_cube, predict_full_scene, spectra_features
 from .trainer import resolve_device
 
 
@@ -24,6 +33,377 @@ def _upload(session: Session, run: Run, store: ObjectStore, path: Path, kind: st
     record = put_path_as_file(session, key, path, filename=path.name, store=store)
     session.add(Artifact(run_id=run.id, file_id=record.id, kind=kind, name=path.name))
     session.flush()
+
+
+def _is_sklearn_checkpoint(
+    model_record: ModelRegistry, filename: str
+) -> bool:
+    capabilities = model_record.capabilities or {}
+    backend = str(capabilities.get("backend", "")).lower()
+    suffix = Path(filename or "").suffix.lower()
+    return (
+        bool(capabilities.get("sklearn"))
+        or backend == "sklearn"
+        or str(model_record.slug).lower() == "svm"
+        or suffix == ".joblib"
+    )
+
+
+def _walk_to_training_run(session: Session, start_run_id: int | None) -> Run | None:
+    seen: set[int] = set()
+    current = session.get(Run, start_run_id) if start_run_id else None
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        if str(current.kind or "train").lower() != "inference":
+            return current
+        if not current.parent_run_id:
+            return None
+        current = session.get(Run, current.parent_run_id)
+    return None
+
+
+def _resolve_training_run(session: Session, run: Run, checkpoint: Checkpoint) -> Run | None:
+    """Resolve the training run that produced this checkpoint.
+
+    Prefer the run recorded on the checkpoint itself (walking through inference
+    runs if needed) so retries of inference runs still find the original
+    training config. Fall back to the inference run's parent chain.
+    """
+    if checkpoint is not None and checkpoint.run_id:
+        found = _walk_to_training_run(session, checkpoint.run_id)
+        if found is not None:
+            return found
+    return _walk_to_training_run(session, run.id)
+
+
+def _run_runtime_config(run: Run) -> dict:
+    return {
+        row.key: decode_value(row.value_text, row.value_type)
+        for row in getattr(run, "param_rows", []) or []
+        if getattr(row, "section", None) == "runtime"
+    }
+
+
+def _inference_runtime(run: Run) -> dict:
+    """Merge training config with runtime params (runtime wins)."""
+    merged = dict(run.config or {})
+    merged.update(_run_runtime_config(run))
+    return merged
+
+
+def _as_bool(value, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on", "是"}:
+            return True
+        if normalized in {"0", "false", "no", "off", "否"}:
+            return False
+    return bool(value)
+
+
+def _parse_nonnegative_int(value, label: str) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} 必须是非负整数，实际为 {value!r}") from exc
+    if parsed < 0:
+        raise ValueError(f"{label} 必须是非负整数，实际为 {parsed}")
+    return parsed
+
+
+def _resolve_pca_components(
+    session: Session,
+    run: Run,
+    checkpoint: Checkpoint,
+    metadata: dict,
+    *,
+    strict_missing: bool = True,
+) -> tuple[int, str]:
+    if metadata.get("pca_components") is not None:
+        return (
+            _parse_nonnegative_int(metadata["pca_components"], "checkpoint pca_components"),
+            "payload",
+        )
+    training_run = _resolve_training_run(session, run, checkpoint)
+    training_config = dict(training_run.config or {}) if training_run is not None else {}
+    training_params = dict(training_run.params or {}) if training_run is not None else {}
+    if training_config.get("pca_components") is not None:
+        return (
+            _parse_nonnegative_int(training_config["pca_components"], "训练配置 pca_components"),
+            "training_config",
+        )
+    if training_params.get("pca_components") is not None:
+        return (
+            _parse_nonnegative_int(training_params["pca_components"], "训练参数 pca_components"),
+            "training_params",
+        )
+    if strict_missing:
+        raise ValueError(
+            "旧格式 checkpoint 缺少 pca_components 元数据，且无法从训练 run 配置中确定 PCA 维度"
+            f"（checkpoint_id={checkpoint.id}, run_id={run.id}, training_run_id="
+            f"{training_run.id if training_run is not None else None}）；"
+            "拒绝默认按 pca_components=0 静默推理"
+        )
+    return 0, "default"
+
+
+def _resolve_dataset_num_classes(version: DatasetVersion, gt: np.ndarray | None) -> int:
+    num_classes = 0
+    try:
+        num_classes = int(version.classes) if version.classes is not None else 0
+    except (TypeError, ValueError):
+        num_classes = 0
+    if gt is not None:
+        gt_array = np.asarray(gt)
+        if gt_array.size:
+            if gt_array.dtype.kind == "f":
+                if not np.all(np.isfinite(gt_array)) or not np.all(gt_array == np.floor(gt_array)):
+                    raise ValueError("数据集 GT 必须为整数类别标签")
+            if num_classes <= 0:
+                num_classes = int(np.max(gt_array))
+    if num_classes <= 0:
+        raise ValueError(
+            f"无法确定数据集版本 #{version.id} 的类别数（version.classes 为 0/空且 GT 无有效类别），"
+            "无法校验 checkpoint 类别数"
+        )
+    return num_classes
+
+
+def _validate_gt_classes(gt: np.ndarray | None, num_classes: int) -> None:
+    if gt is None:
+        return
+    array = np.asarray(gt)
+    if not array.size:
+        return
+    if array.dtype.kind == "f":
+        if not np.all(np.isfinite(array)) or not np.all(array == np.floor(array)):
+            raise ValueError("数据集 GT 必须为整数类别标签")
+    minimum = int(array.min())
+    maximum = int(array.max())
+    if minimum < 0 or maximum > num_classes:
+        raise ValueError(
+            f"数据集 GT 类别值超出当前类别数范围 [0, {num_classes}]：实际 [{minimum}, {maximum}]"
+        )
+
+
+def _resolve_sklearn_num_classes(
+    metadata: dict,
+    model,
+    version: DatasetVersion,
+    gt: np.ndarray | None,
+) -> int:
+    expected = _resolve_dataset_num_classes(version, gt)
+    _validate_gt_classes(gt, expected)
+    raw = metadata.get("num_classes")
+    if raw is None and hasattr(model, "classes_"):
+        classes = np.asarray(model.classes_)
+        if classes.size:
+            try:
+                raw = int(np.max(classes.astype(np.int64))) + 1
+            except (TypeError, ValueError):
+                raw = None
+    if raw is None:
+        raise ValueError("Checkpoint 缺少 num_classes 元数据，且无法从 sklearn 模型 classes_ 推断类别数")
+    try:
+        checkpoint_num_classes = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Checkpoint num_classes 无效: {raw!r}") from exc
+    if checkpoint_num_classes != expected:
+        raise ValueError(
+            f"Checkpoint num_classes={checkpoint_num_classes} 与当前数据集版本类别数 {expected} 不一致，"
+            "拒绝推理以避免指标静默丢弃越界类别"
+        )
+    if hasattr(model, "classes_"):
+        classes = np.asarray(model.classes_)
+        if classes.size:
+            class_min = int(classes.min())
+            class_max = int(classes.max())
+            if class_min < 0 or class_max >= expected:
+                raise ValueError(
+                    f"sklearn 模型 classes_ 范围 [{class_min}, {class_max}] 与当前类别数 {expected} 不一致"
+                )
+    return expected
+
+
+def _resolve_torch_num_classes(
+    payload: dict,
+    version: DatasetVersion,
+    gt: np.ndarray | None,
+) -> int:
+    expected = _resolve_dataset_num_classes(version, gt)
+    _validate_gt_classes(gt, expected)
+    raw = payload.get("num_classes")
+    if raw is None:
+        raise ValueError("Checkpoint 缺少 num_classes 元数据，无法校验类别数")
+    try:
+        checkpoint_num_classes = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Checkpoint num_classes 无效: {raw!r}") from exc
+    if checkpoint_num_classes != expected:
+        raise ValueError(
+            f"Checkpoint num_classes={checkpoint_num_classes} 与当前数据集版本类别数 {expected} 不一致，"
+            "拒绝推理以避免指标静默丢弃越界类别"
+        )
+    return expected
+
+
+def _resolve_seed(metadata: dict, run: Run, training_run: Run | None) -> int:
+    if metadata.get("seed") is not None:
+        return int(metadata["seed"])
+    if training_run is not None and training_run.seed is not None:
+        return int(training_run.seed)
+    return int(run.seed if run.seed is not None else 42)
+
+
+def _run_sklearn_inference(
+    session: Session,
+    run: Run,
+    store: ObjectStore,
+    model_record: ModelRegistry,
+    version: DatasetVersion,
+    checkpoint: Checkpoint,
+    local_ckpt: Path,
+    work_dir: Path,
+) -> dict:
+    import joblib
+
+    payload = joblib.load(local_ckpt)
+    metadata: dict = {}
+    if isinstance(payload, dict) and "model" in payload:
+        model = payload["model"]
+        metadata = dict(payload)
+        checkpoint_format = "sklearn_payload"
+    else:
+        # Backwards compatibility with checkpoints that stored a bare SVC object.
+        model = payload
+        checkpoint_format = "legacy_svc"
+    if not hasattr(model, "predict"):
+        raise ValueError("sklearn checkpoint 中没有可用的 predict 模型")
+
+    cube, gt, _ = load_cube_gt(session, version, store)
+    pca_components, pca_source = _resolve_pca_components(
+        session, run, checkpoint, metadata, strict_missing=True
+    )
+    training_run = _resolve_training_run(session, run, checkpoint)
+    seed = _resolve_seed(metadata, run, training_run)
+    if pca_source != "payload":
+        print(
+            f"legacy sklearn checkpoint has no pca_components metadata; "
+            f"using pca_components={pca_components} ({pca_source})",
+            flush=True,
+        )
+    prepared = prepare_cube(cube, pca_components, seed=seed)
+    if metadata.get("bands") is not None:
+        expected_bands = int(metadata["bands"])
+        if expected_bands != int(prepared.shape[2]):
+            raise ValueError(
+                f"Checkpoint expects {expected_bands} bands but prepared cube has {prepared.shape[2]}"
+            )
+    n_features = getattr(model, "n_features_in_", None)
+    if n_features is not None and int(n_features) != int(prepared.shape[2]):
+        raise ValueError(
+            f"Checkpoint 模型期望 {int(n_features)} 个波段/特征，但预处理后数据为 {prepared.shape[2]}"
+        )
+    num_classes = _resolve_sklearn_num_classes(metadata, model, version, gt)
+
+    inference_config = _inference_runtime(run)
+    labeled_only = _as_bool(inference_config.get("labeled_only"), default=True)
+    if labeled_only and gt is not None:
+        positions = np.column_stack(np.where(gt > 0))
+    else:
+        rows, cols = np.meshgrid(
+            np.arange(cube.shape[0]), np.arange(cube.shape[1]), indexing="ij"
+        )
+        positions = np.column_stack([rows.ravel(), cols.ravel()])
+    labels = np.zeros(
+        gt.shape if gt is not None else (cube.shape[0], cube.shape[1]), dtype=np.int32
+    )
+    if len(positions):
+        batch_size = int(
+            inference_config.get(
+                "inference_batch_size", (run.params or {}).get("inference_batch_size", 65536)
+            )
+            or 65536
+        )
+        batch_size = max(1, batch_size)
+        for start in range(0, len(positions), batch_size):
+            coords = positions[start : start + batch_size]
+            features = spectra_features(prepared, coords)
+            predictions = np.asarray(model.predict(features))
+            if predictions.size:
+                pred_min = int(predictions.min())
+                pred_max = int(predictions.max())
+                if pred_min < 0 or pred_max >= num_classes:
+                    raise ValueError(
+                        f"sklearn 预测类别超出范围 [0, {num_classes - 1}]：实际 [{pred_min}, {pred_max}]"
+                    )
+            # 1-based labels for display, 0=background; matches training map and torch inference.
+            labels[coords[:, 0], coords[:, 1]] = predictions.astype(np.int32) + 1
+    if labels.size:
+        label_max = int(labels.max())
+        if int(labels.min()) < 0 or label_max > num_classes:
+            raise ValueError(
+                f"生成的标签图类别值超出范围 [0, {num_classes}]：实际最大值为 {label_max}"
+            )
+
+    np.save(work_dir / "classification_labels.npy", labels)
+    (work_dir / "classification_map.png").write_bytes(classification_map_png(labels))
+
+    metrics: dict = {}
+    if gt is not None and len(positions):
+        truth = np.asarray(gt, dtype=np.int64)[positions[:, 0], positions[:, 1]] - 1
+        pred = labels[positions[:, 0], positions[:, 1]].astype(np.int64) - 1
+        valid = truth >= 0
+        if valid.any():
+            class_ids = list(range(num_classes)) if num_classes > 0 else None
+            metrics = classification_metrics(truth[valid], pred[valid], class_ids)
+            save_final_metrics(session, run, 1, "test", metrics)
+            write_json(work_dir / "summary_metrics.json", metrics)
+
+    summary = {
+        "metrics": metrics,
+        "inference": True,
+        "checkpoint_id": checkpoint.id,
+        "dataset_version_id": version.id,
+        "pixels": int(len(positions)),
+        "pca_components": pca_components,
+        "pca_components_source": pca_source,
+        "checkpoint_format": checkpoint_format,
+        "model_kind": "sklearn",
+        "model_slug": metadata.get("model_slug") or model_record.slug,
+        "bands": int(prepared.shape[2]),
+        "num_classes": num_classes,
+        "labeled_only": labeled_only,
+        "seed": seed,
+    }
+    write_json(work_dir / "summary.json", summary)
+    _upload(session, run, store, work_dir / "classification_map.png", "classification_map")
+    _upload(session, run, store, work_dir / "classification_labels.npy", "classification_labels")
+    _upload(session, run, store, work_dir / "summary.json", "summary")
+    if (work_dir / "summary_metrics.json").is_file():
+        _upload(session, run, store, work_dir / "summary_metrics.json", "metrics_json")
+    set_run_summary(
+        session,
+        run,
+        epochs_ran=1,
+        selection_mode="inference",
+        val_is_train=False,
+        model_kind="inference",
+        metrics_source="inference",
+        result_file=f"runs/{run.id}/summary/summary.json",
+    )
+    run.best_epoch = 1
+    run.updated_at = utcnow()
+    session.flush()
+    print(
+        f"sklearn inference complete: {len(positions)} pixels, pca={pca_components}",
+        flush=True,
+    )
+    return summary
 
 
 def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path) -> dict:
@@ -39,17 +419,37 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
     record = session.get(FileRecord, checkpoint.file_id)
     if record is None:
         raise ValueError("Checkpoint file record is missing")
+    filename = Path(record.filename or "").name
+    is_sklearn = _is_sklearn_checkpoint(model_record, filename)
+    if is_sklearn:
+        local_ckpt = work_dir / (filename or "checkpoint.joblib")
+        store.download_to(record.object_key, local_ckpt)
+        return _run_sklearn_inference(
+            session, run, store, model_record, version, checkpoint, local_ckpt, work_dir
+        )
+
     local_ckpt = work_dir / "checkpoint.pt"
     store.download_to(record.object_key, local_ckpt)
+    # Checkpoints are pickle-based torch files that can execute arbitrary code
+    # when loaded. Only run inference from trusted, platform-produced
+    # checkpoints; full sandboxing is handled by run isolation, not here.
     payload = torch.load(local_ckpt, map_location="cpu")
+    if not isinstance(payload, dict):
+        raise ValueError("PyTorch checkpoint 格式无效，应为包含元数据的字典")
     cube, gt, _ = load_cube_gt(session, version, store)
-    pca_components = int(payload.get("pca_components", 0))
-    prepared = prepare_cube(cube, pca_components, seed=run.seed)
-    bands = int(payload.get("bands", prepared.shape[2]))
-    if bands != prepared.shape[2]:
+    training_run = _resolve_training_run(session, run, checkpoint)
+    pca_components, pca_source = _resolve_pca_components(
+        session, run, checkpoint, payload, strict_missing=False
+    )
+    seed = _resolve_seed(payload, run, training_run)
+    prepared = prepare_cube(cube, pca_components, seed=seed)
+    if payload.get("bands") is None:
+        raise ValueError("Checkpoint 缺少 bands 元数据，无法校验波段数")
+    bands = int(payload["bands"])
+    if bands != int(prepared.shape[2]):
         raise ValueError(f"Checkpoint expects {bands} bands but prepared cube has {prepared.shape[2]}")
-    num_classes = int(payload.get("num_classes", version.classes))
-    params = payload.get("params", {})
+    num_classes = _resolve_torch_num_classes(payload, version, gt)
+    params = payload.get("params") or {}
     patch_size = int(payload.get("patch_size", 13))
     model = build_native_model(str(payload.get("model_slug", model_record.slug)), bands, num_classes, params)
     state = payload.get("model_state")
@@ -59,15 +459,22 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
     device = resolve_device(run.device)
     model.to(device)
     model.eval()
+    inference_config = _inference_runtime(run)
+    labeled_only = _as_bool(inference_config.get("labeled_only"), default=True)
     labels, positions = predict_full_scene(
         model,
         prepared,
         gt=gt,
         patch_size=patch_size,
-        input_type=model_record.capabilities.get("input_type", "patch2d"),
-        batch_size=int((run.params or {}).get("inference_batch_size", 2048)),
+        input_type=(model_record.capabilities or {}).get("input_type", "patch2d"),
+        batch_size=int(
+            inference_config.get(
+                "inference_batch_size", (run.params or {}).get("inference_batch_size", 2048)
+            )
+            or 2048
+        ),
         device=device,
-        labeled_only=bool((run.config or {}).get("labeled_only", True)),
+        labeled_only=labeled_only,
     )
     np.save(work_dir / "classification_labels.npy", labels)
     (work_dir / "classification_map.png").write_bytes(classification_map_png(labels))
@@ -79,6 +486,11 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
         "pixels": int(len(positions)),
         "patch_size": patch_size,
         "pca_components": pca_components,
+        "pca_components_source": pca_source,
+        "labeled_only": labeled_only,
+        "num_classes": num_classes,
+        "bands": bands,
+        "seed": seed,
     }
     if gt is not None and len(positions):
         truth = gt[positions[:, 0], positions[:, 1]].astype(np.int64) - 1

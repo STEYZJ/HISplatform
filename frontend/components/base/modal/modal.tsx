@@ -112,6 +112,7 @@ interface ModalContextValue {
 const ModalContext = createContext<ModalContextValue | null>(null);
 
 /** Closes the surrounding Modal, Drawer, or AlertDialog. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useModalClose() {
   const state = useContext(OverlayTriggerStateContext);
   return () => state?.close();
@@ -236,7 +237,7 @@ export function ModalHeader({
   icon: Icon,
   tone = "default",
   showCloseButton = true,
-  closeLabel = "Close",
+  closeLabel = "关闭",
   className,
   children,
 }: ModalHeaderProps) {
@@ -371,8 +372,8 @@ export function AlertDialog({
   description,
   variant = "danger",
   icon = RiErrorWarningLine,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel = "确认",
+  cancelLabel = "取消",
   onConfirm,
   onCancel,
   pendingLabel,

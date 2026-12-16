@@ -45,7 +45,7 @@ fi
 HOST="${HISPLATFORM_API_HOST:-127.0.0.1}"
 PORT="${HISPLATFORM_API_PORT:-8000}"
 mkdir -p var/logs
-nohup python -m uvicorn hsi_platform.main:app --host "$HOST" --port "$PORT" \
+nohup python -m uvicorn hsi_platform.main:app --host "$HOST" --port "$PORT" --no-proxy-headers \
   >var/logs/api.log 2>&1 &
 echo $! >"$PID_FILE"
 for _ in $(seq 1 30); do

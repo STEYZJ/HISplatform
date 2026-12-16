@@ -43,6 +43,7 @@ export type RevenuePoint = {
 };
 
 /** Twelve months that add up to the stat cards' total revenue. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const REVENUE_DATA: RevenuePoint[] = [
   { label: "Jan", current: 9840, previous: 8210 },
   { label: "Feb", current: 10120, previous: 8460 },

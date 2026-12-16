@@ -301,6 +301,7 @@ export function PlanArtFlame({ src, className }: { src?: string; className?: str
       // to a static gradient.
       const art = paintFallbackArt(512);
       if (!art) {
+        // oxlint-disable-next-line react/set-state-in-effect -- report WebGL canvas fallback failure from the effect
         setFailed(true);
         return;
       }

@@ -154,6 +154,7 @@ export interface DashboardNavItem {
 export type DashboardNavKey = string;
 
 /** The Pro dashboard's navigation, the default set. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const DASHBOARD_NAV: DashboardNavItem[] = [
   { key: "home", label: "Home", icon: RiHomeLine, href: "/templates/dashboard", badge: 152 },
   { key: "project-board", label: "Project board", icon: RiKanbanView2, href: "/templates/project-board" },
@@ -404,7 +405,7 @@ export function DashboardSidebar({
               />
               <CloseButton
                 size="2xs"
-                aria-label="Clear navigation search"
+                aria-label="清除导航搜索"
                 onClick={() => deactivateSearch(true)}
                 className={cx(
                   "shrink-0 bg-background-tertiary-hover transition-opacity duration-150",
@@ -415,7 +416,7 @@ export function DashboardSidebar({
           ) : mobile ? (
             <button
               type="button"
-              aria-label="Close sidebar"
+              aria-label="关闭侧栏"
               onClick={onClose}
               className="cursor-pointer text-foreground-icon-secondary"
             >
@@ -424,7 +425,7 @@ export function DashboardSidebar({
           ) : (
             <button
               type="button"
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={collapsed ? "展开侧栏" : "折叠侧栏"}
               aria-expanded={!collapsed}
               onClick={() => {
                 const isExpanding = collapsedState;
@@ -470,7 +471,7 @@ export function DashboardSidebar({
               />
               <CloseButton
                 size="2xs"
-                aria-label="Clear navigation search"
+                aria-label="清除导航搜索"
                 onClick={() => deactivateSearch(true)}
                 className="bg-background-tertiary-hover"
               />

@@ -56,7 +56,8 @@ def delete_run_records(
                 pass
         session.delete(run)
         session.flush()
-        cleanup_orphan_files(session, list(dict.fromkeys(file_ids)))
+        if file_ids:
+            cleanup_orphan_files(session, list(dict.fromkeys(file_ids)))
         deleted.append(run_id)
 
     if deleted:

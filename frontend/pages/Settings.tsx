@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiDatabase2Line, RiHardDrive2Line, RiQuestionLine, RiRefreshLine, RiRobot2Line, RiServerLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
@@ -9,7 +9,9 @@ import { ProgressBar } from "@/components/base/progress/progress";
 import { Switch } from "@/components/base/switch/switch";
 import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
 import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { DiskWarning } from "@/src/components/DiskWarning";
 import { formatBytes } from "@/lib/format";
+import { diskLevel, diskPercentUsed } from "@/lib/storage";
 
 const PATH_LABELS: Record<string, string> = {
   root: "根目录",
@@ -24,11 +26,14 @@ export default function SettingsPage() {
   const { data } = useQuery({ queryKey: ["system"], queryFn: api.system });
   const settingsQuery = useQuery({ queryKey: ["settings"], queryFn: api.settings, enabled: isAdmin });
   const tasksQuery = useQuery({ queryKey: ["agent-tasks"], queryFn: api.agentTasks, enabled: isAdmin });
+  const settingsData = settingsQuery.data;
   const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [syncedSettings, setSyncedSettings] = useState(settingsData);
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (settingsQuery.data) setDraft({ ...settingsQuery.data.values });
-  }, [settingsQuery.data]);
+  if (syncedSettings !== settingsData) {
+    setSyncedSettings(settingsData);
+    if (settingsData) setDraft({ ...settingsData.values });
+  }
   const saveSettings = async () => {
     setSaving(true);
     try {
@@ -43,6 +48,9 @@ export default function SettingsPage() {
     }
   };
   if (!data) return <AppFrame title="系统设置" eyebrow="系统"><Surface><div className="py-16 text-center text-text-tertiary">读取系统信息…</div></Surface></AppFrame>;
+  const disk = data.storage.disk;
+  const diskPercent = diskPercentUsed(disk);
+  const diskStatus = diskLevel(disk);
   return (
     <AppFrame title="系统设置" eyebrow="系统" actions={canEdit ? <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { await api.syncModels(); toast("模型库已同步"); queryClient.invalidateQueries(); }}>同步模型库</Button> : undefined}>
       <div className="grid gap-4 xl:grid-cols-2">
@@ -74,7 +82,16 @@ export default function SettingsPage() {
         </Surface>
 
         <Surface>
-          <SectionHeader title={<span className="inline-flex items-center gap-2"><RiHardDrive2Line className="size-5 text-accent-400" />对象存储</span>} actions={<StatusChip domain="system_status" status={data.storage.backend.ready ? "ready" : "failed"} />} />
+          <SectionHeader
+            title={<span className="inline-flex items-center gap-2"><RiHardDrive2Line className="size-5 text-accent-400" />对象存储</span>}
+            actions={(
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip domain="disk_status" status={diskStatus} />
+                <StatusChip domain="system_status" status={data.storage.backend.ready ? "ready" : "failed"} />
+              </div>
+            )}
+          />
+          <DiskWarning storage={data.storage} className="mt-3" />
           <div className="mt-2">
             <KeyValueTable
               ariaLabel="对象存储信息"
@@ -85,12 +102,16 @@ export default function SettingsPage() {
                 { label: "对象体积", value: formatBytes(data.storage.object_bytes) },
                 { label: "SQLite", value: formatBytes(data.storage.database_bytes) },
                 { label: "磁盘剩余", value: formatBytes(data.storage.disk.free) },
+                { label: "磁盘使用率", value: `${diskPercent.toFixed(1)}%` },
               ]}
             />
           </div>
           <div className="mt-4">
-            <div className="mb-1.5 flex justify-between text-caption-1-medium text-text-tertiary"><span>平台盘使用</span><span className="font-mono">{formatBytes(data.storage.disk.used)}</span></div>
-            <ProgressBar aria-label="磁盘使用" value={data.storage.disk.used} minValue={0} maxValue={data.storage.disk.total} showValueLabel={false} />
+            <div className="mb-1.5 flex justify-between gap-3 text-caption-1-medium text-text-tertiary">
+              <span>平台盘使用</span>
+              <span className="font-mono">{formatBytes(disk.used)} / {formatBytes(disk.total)} · {diskPercent.toFixed(1)}%</span>
+            </div>
+            <ProgressBar aria-label="磁盘使用" value={disk.used} minValue={0} maxValue={disk.total} showValueLabel={false} />
           </div>
           <div className="mt-4 rounded-xl bg-background-primary-default p-3 text-caption-1-medium text-text-tertiary">
             {Object.entries(data.storage.paths).map(([key, value]) => <div key={key} className="flex justify-between gap-3"><span>{PATH_LABELS[key] || key}</span><span className="truncate font-mono text-text-secondary">{value}</span></div>)}

@@ -23,6 +23,7 @@ from ..services.dataset_archives import (
     is_dataset_archive,
 )
 from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
+from ..services.files import cleanup_orphan_files
 from ..services.object_store import get_object_store
 from ..utils import repair_filename_encoding
 from ..services.splits import create_split_record
@@ -257,14 +258,18 @@ def delete_dataset(
         session.commit()
         return {"ok": True, "mode": "hidden", "run_count": run_count}
     store = get_object_store()
+    file_ids: list[int] = []
     for version in versions:
         for item in version.files:
+            if item.file_id is not None:
+                file_ids.append(item.file_id)
             try:
                 store.delete(item.file.object_key)
             except Exception:
                 pass
         for split in version.splits:
             if split.file_id:
+                file_ids.append(split.file_id)
                 record = session.get(FileRecord, split.file_id)
                 if record:
                     try:
@@ -272,6 +277,11 @@ def delete_dataset(
                     except Exception:
                         pass
     session.delete(dataset)
+    # Flush cascaded dataset_files/splits deletions before checking references.
+    session.flush()
+    unique_file_ids = list(dict.fromkeys(file_ids))
+    if unique_file_ids:
+        cleanup_orphan_files(session, unique_file_ids)
     session.commit()
     return {"ok": True, "mode": "deleted", "run_count": 0}
 

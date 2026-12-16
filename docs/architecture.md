@@ -10,12 +10,15 @@ HISplatform 是一个面向高光谱图像（HSI）分类实验的本地实验�
 
 - 数据集管理：扫描项目内 `data/dataset/` 或通过页面上传，自动识别 cube 与 ground truth（GT），保存元数据、类别统计和预览图；外部原始数据集只在复制时读取。
 - 数据划分：逐类固定数量、逐类比例、论文 reference protocol、预定义 Train/Test 掩膜四种方式；split 以 `.npz` 保存到对象存储，并以指纹复用。
-- 原生模型训练：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；训练、指标、checkpoint、分类图由平台内置实现；PyTorch 模型另支持 checkpoint 推理，SVM 推理尚未接入。
-- 外部模型适配框架：通过 `adapters/*.yml` 描述外部仓库的入口、参数、输出和结果解析方式，以子进程方式运行外部模型的 Python 环境。**`adapters/` 已有一批 YAML（CSPT/CSPT2、NoCode 系列等），external 模型已出现在注册表中；但截至本文档整理时，外部模型仍在逐个接入和调试：已有 external run 完成记录，也仍有失败记录，不能视为全部已完成能力。**
+- 原生模型训练与推理：SVM、MLP、1D-CNN、2D-CNN、3D-CNN、HybridSN；训练、指标、checkpoint、分类图由平台内置实现；PyTorch 模型与 SVM（joblib）均支持 checkpoint 推理，所有原生模型的 `capabilities.inference=true`。
+- 外部模型适配框架：通过 `adapters/*.yml` 描述外部仓库的入口、参数、输出和结果解析方式，以子进程方式运行外部模型的 Python 环境。`adapters/` 已登记 19 个外部模型，均完成 PaviaU 1 epoch smoke；外部推理提供可选 `inference:` 扩展点，但现有适配器均未配置入口，需逐个适配和验证。
 - 实验管理：单次实验、多 seed 实验组、排队调度、GPU 选择、取消/重试、逐 epoch 指标、日志、产物和对比导出。
+- 用户与权限：本地多用户账号（admin/researcher/viewer）、HttpOnly Cookie 会话、登录失败限流、密码提示和审计日志。
+- 数据库迁移：Alembic 基线 `0001`（42 张 ORM 业务表）；`init_db()` 兼容空库、旧库和已版本化数据库。
+- 运维能力：磁盘水位监控与告警、SQLite/对象存储备份与恢复、一致性巡检、保留策略清理。
 - 存储分层：SQLite 保存元数据、索引和指标；MinIO（S3 API）保存数据集、split、checkpoint、分类图、日志等对象；本地磁盘保存可重建的缓存、工作目录和进程日志。
 
-不在当前范围：用户登录与权限、多节点调度、在线服务化推理、自动超参搜索、数据库迁移框架（当前使用 SQLAlchemy `create_all`）。
+不在当前范围：多节点调度、在线服务化推理、自动超参搜索，以及外部模型推理适配器的逐个实现与验证。
 
 ## 2. 总览
 
@@ -26,6 +29,7 @@ flowchart LR
     API --> DB[(SQLite<br/>var/hsi.db)]
     API -->|S3 API| OBJ[(MinIO<br/>bucket: hsi-platform)]
     API --> Q[RunScheduler<br/>进程内线程]
+    API --> RET[RetentionWorker<br/>启动后每 6 小时]
     Q -->|spawn| RUN[runner 子进程<br/>python -m hsi_platform.runner]
     RUN --> NATIVE[原生训练/推理<br/>training/*]
     RUN --> EXT[外部适配器子进程<br/>services/runner_external.py]
@@ -61,10 +65,10 @@ flowchart LR
 
 启动时（lifespan）：
 
-1. `init_db()` 建立 SQLite 引擎并执行 `Base.metadata.create_all`。
+1. `init_db()` 建立 SQLite 引擎并运行 Alembic：空库直接 `upgrade head`；没有 `alembic_version` 但已有业务表的旧库先 `Base.metadata.create_all` + `_ensure_sqlite_columns` 补齐历史列，再 `stamp 0001`；已有 `alembic_version` 的库执行 `upgrade head`。
 2. 初始化对象存储；MinIO 不可用时回退到本地对象目录，并在系统信息中标记 `local-fallback`。
 3. `sync_all_models()` 同步内置模型和 `adapters/` 下的外部适配器到 `models` 注册表。
-4. 启动 `RunScheduler` 后台线程（默认开启）。
+4. 启动 `RunScheduler` 后台线程（默认开启）；`start_scheduler=True` 时同时启动 `RetentionWorker`（启动后立即执行一次保留策略，之后每 6 小时一次），关闭时一起停止。
 
 路由挂载：`system`、`datasets`、`models`、`runs`、`groups`、`comparisons`、`papers`、`knowledge`、`files`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
 
@@ -76,6 +80,8 @@ flowchart LR
 - 引擎参数：`check_same_thread=False`、30 秒连接超时、`pool_pre_ping`。
 - 连接 PRAGMA：`foreign_keys=ON`、`journal_mode=WAL`、`busy_timeout=30000`、`synchronous=NORMAL`。
 - 会话：`session_scope()` 负责提交/回滚；FastAPI 依赖 `get_db()` 负责关闭会话；训练进程通过 `_commit()` 对 SQLite 短暂 busy 做重试。
+- 迁移：`alembic.ini` + `migrations/`（基线 `0001` 创建 42 张 ORM 业务表及其索引）。`init_db()` 的三条路径见 3.2；旧库补列逻辑位于 `db.py:_ensure_sqlite_columns()`，覆盖 `runs`、`datasets`、`models`、`papers`、`paper_contents`、`agent_tasks`、`audit_events` 等历史列。旧库中不属于 ORM 的遗留表（例如空表 `agent_sessions`、`agent_messages`）不会被删除，也不在 Alembic 基线中；`scripts/check_consistency.py` 会把它们列为 `unmanaged_tables`，需人工确认后处理。
+- 数据保留：`services/retention.py` 提供可重复执行的清理函数：删除超过 `HISPLATFORM_AUDIT_RETENTION_DAYS`（默认 90 天）的 `audit_events`；删除 `data/tmp/` 下超过 `HISPLATFORM_TEMP_RETENTION_HOURS`（默认 24 小时）的文件和空目录（不跟随符号链接）；删除 `var/logs/` 下超过 `HISPLATFORM_LOG_RETENTION_DAYS`（默认 14 天）的旧文件（始终跳过 `api.log`、`minio.log`、`orca-serve.log` 和 `*.scheduler.log`）；删除终态 run（`completed`/`failed`/`cancelled`）超过保留期的 `var/work/run_<id>/` 目录（按 `finished_at` 与目录内最新 mtime 的较新值判断，默认跟随日志保留天数）；保留值 <=0 表示禁用该项清理。`RetentionWorker` 在 API 进程内运行；也可用 `python -m hsi_platform.cli prune [--dry-run] [--audit-days ...]` 手动执行或预览。
 
 SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MAX_CONCURRENT_RUNS=1`，避免多个训练进程同时写库造成锁竞争。
 
@@ -86,6 +92,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - `MinioObjectStore`：通过 boto3 访问 S3 兼容接口，默认 `127.0.0.1:9000`，bucket `hsi-platform`，path-style 寻址，S3v4 签名。启动时 `head_bucket`，不存在则 `create_bucket`。
 - `LocalObjectStore`：把对象写到 `var/objects/`，用于 `HISPLATFORM_STORAGE_BACKEND=local` 或 MinIO 不可用时的回退。
 - 对象写入返回 `key`、`sha256`、`size`、`content_type`；`files` 表保存这些索引信息。
+- `object_size(key)` 提供轻量大小查询（本地用 `stat`，MinIO 用 `head_object`），`list_keys()` 枚举全部对象键（本地递归 `rglob`，MinIO 用 `list_objects_v2` 分页）；两者供备份脚本、恢复脚本和一致性巡检使用，避免读取对象内容。
 - 读取通过 `GET /api/files/{file_id}` 流式返回，下载通过 `/api/files/{file_id}/download`。
 - 论文库 PDF 写入 `papers/{uuid}.pdf`，`papers.file_id` 指向对应的 `files` 行；`data/literature/` 中的既有 PDF 可通过 `POST /api/papers/import-local` 导入对象存储。
 
@@ -105,9 +112,10 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 打开 `var/work/run_<id>/train.log`，把 stdout/stderr 同时写入日志。
 - 将 run 置为 `running`，记录 pid 和开始时间。
 - 根据 `run.kind` 和模型 `source_type` 分派：
-  - `kind=inference` → `training/inference.py`
-  - 原生模型 → `training/trainer.py`
-  - 外部模型 → `services/runner_external.py`
+  - `kind=inference` + 原生模型 → `training/inference.py`（PyTorch checkpoint 或 SVM joblib）
+  - `kind=inference` + 外部模型 → `services/runner_external.py:run_external_inference()`（适配器必须配置 `inference.entry`）
+  - `kind=train` + 原生模型 → `training/trainer.py`
+  - `kind=train` + 外部模型 → `services/runner_external.py:run_external_training()`
 - 成功后置 `completed`，上传日志并记录耗时；异常时置 `failed` 或 `cancelled`，保存截断后的 traceback。
 
 ### 3.6 原生训练
@@ -122,11 +130,13 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 模型选择：存在独立验证集时按验证 OA 选 best epoch；验证集与训练集相同（`val_is_train=True`）或没有验证集时，不按测试集选模型，使用最后一个 epoch，并在 `run_summaries.selection_mode` 中记录。
 - 指标：OA、AA、Kappa（百分比）、逐类 accuracy/F1/support、混淆矩阵；每个 epoch 写 `run_metrics`，最终指标写 `run_metric_classes` 和 `run_confusion`。
 - 产物：`best.pt`、`last.pt`（SVM 为 `best.joblib`）、`history.jsonl`、`config.json`、`summary.json`、`classification_map.png`、`classification_labels.npy`、`confusion_matrix.png/json`。
+- SVM 的 `best.joblib` 保存带元数据的字典（`model`、`model_kind=sklearn`、`model_slug`、`bands`、`num_classes`、`pca_components`、`seed`、`params`），训练结束时先 flush 待提交指标再写最终指标，确保逐类/混淆矩阵完整。
 - 分类图默认只对 GT 标注像素预测，0 表示背景，类别编号从 1 开始显示。
 
 `training/inference.py`：
 
-- 只支持原生 PyTorch 模型 checkpoint；从对象存储下载 checkpoint，恢复模型结构、PCA 维数、patch size 和参数。SVM 的 joblib checkpoint 尚未接入推理。
+- 支持原生 PyTorch 模型 checkpoint 与 SVM joblib checkpoint。PyTorch 分支从对象存储下载 checkpoint，恢复模型结构、PCA 维数、patch size 和参数；SVM 分支用 `joblib.load()` 读取 `best.joblib`，支持新格式元数据字典和旧格式裸 estimator（标记为 `legacy_svc`）。旧 checkpoint 缺少 `pca_components` 时沿 checkpoint/parent run 回溯训练配置读取并打印 `pca_components_source`，仍无法确定时拒绝推理而不是默认 0；同时校验 checkpoint 类别数与数据集类别数一致；若元数据记录 `bands`，会校验与预处理后 cube 波段数一致。
+- SVM 推理对整图（默认仅 GT>0 像素）按坐标分批构造 `spectra_features` 并预测，生成 `classification_labels.npy`、`classification_map.png` 和指标（有 GT 时计算 OA/AA/Kappa/逐类/混淆矩阵），标签 0 为背景、类别编号从 1 开始。
 - 对指定数据集版本做全场景（默认仅标注像素）预测，生成分类图、标签数组和指标；创建一个 `kind=inference` 的新 run，保留 `parent_run_id` 和 `checkpoint_id`。
 - 训练 run 完成后由 `services/model_assets.py` 自动创建 `model_assets` 记录；资产绑定 best checkpoint，可重命名，不允许覆盖旧资产；有资产的 run 删除前需先删除资产。
 
@@ -142,9 +152,11 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 逐行解析日志中的 epoch/loss/OA/AA/Kappa，写入 `run_metrics`。
 - 训练结束后按 `result.glob` 找结果 JSON，按 `result.metrics` 的路径和 `scale` 解析指标；按 `artifacts[].glob` 收集产物并上传；checkpoint 类型同时写 `checkpoints` 表。
 - `doctor()` 检查入口文件、Python 解释器和可选 imports，结果写入 `models.status/status_detail`。
+- 外部推理扩展点：适配器 YAML 支持可选顶层 `inference:` 配置，字段包括 `entry`（必填）、`checkpoint_flag`（默认 `--checkpoint`）、可覆盖的 `dataset_flag`/`data_root_flag`/`seed_flag`/`device_flag`/`device_mode`/`output_flag`/`run_id_flag`/`output_subdir`、`fixed_args`、`labels_glob`（默认 `**/classification_labels.npy`）和 `map_glob`。`_normalized_capabilities()` 只有在 `inference.entry` 非空且未显式关闭时才把 `capabilities.inference` 置为 true；`services/adapters.py:build_inference_command()` 按该配置拼接命令（不自动传入训练 `param_schema`，需要额外参数时用 `inference.fixed_args`）。`services/runner_external.py:run_external_inference()` 下载 checkpoint、物化数据集、执行外部入口、读取二维标签图（也可回退为分类图）、校验形状、对 GT 计算指标并上传产物；`runner.py` 按 `kind`+`source_type` 分派；`/api/runs/{id}/inference` 允许声明了推理能力的外部模型创建推理 run；`api/serializers.py` 在 run 的 `model` 字段中返回 `capabilities`。
+- 当前 19 个适配器全部配置 `capabilities.inference: false` 且没有顶层 `inference:`（`inference.entry` 为空），因此 `capabilities.inference` 为 false，创建外部推理 run 会被拒绝；外部推理目前只是扩展点，需逐个适配器配置并在真实模型上验证。
 - 容器运行时：`HISPLATFORM_MODEL_RUNTIME=docker` 时，外部命令被包装为 `docker run --gpus all`，挂载平台根目录、外部仓库（只读）和 work/cache；镜像由 `scripts/build_model_image.sh` 基于本地 `ubuntu:24.04` + conda-pack 的 `Mamba_test` 环境构建；已在容器内验证 CUDA 可用。
 
-当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。12 个代表性外部模型已完成真实 1 epoch smoke；其余模型已通过 doctor 和命令构造验证，但仍需逐模型真实训练。
+当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。19 个外部模型均已完成真实 1 epoch smoke（PaviaU，详见 `docs/model-matrix.md`），但各仓库数据/输出差异大，仍需逐模型验证完整训练；外部推理入口尚未配置。
 
 ### 3.8 AI 智能体（Orca Web 客户端）
 
@@ -156,6 +168,22 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - `api/orca_proxy.py` 把 Orca 的静态资源和 WebSocket 同源代理到 `/orca/`：页面 `GET /orca/web-index.html`，资源 `GET /orca/assets/*`，连接 `WS /orca/ws`。配对码中的 endpoint 会被改写为平台同源地址，因此远程访问只需转发平台端口。
 - 平台仍提供受控的业务 API：`/api/agent/adapt/literature`、`/api/agent/adapt/paper/{id}`、`/api/agent/adapt/dataset`、`/api/agent/adapt/model`，以及 `GET /api/agent/health`。Orca 内的 agent 可以通过这些 API 补全文献、生成数据集桥接、诊断适配器。
 - 安全边界：`GET /api/agent/orca/web` 仅对非 viewer 用户开放；配对 URL 等价于 Orca 的完整控制权，不能写入日志或仓库。Orca 自身仍按它的权限模型控制终端和文件。
+
+### 3.9 认证、权限与审计
+
+- 本地多用户：`users` / `user_sessions` 表；角色 `admin` / `researcher` / `viewer`；首次启动 `users` 为空时通过 `/api/auth/setup` 创建管理员。密码使用 PBKDF2-SHA256（200000 次迭代、随机盐）；会话 Cookie 为 HttpOnly、SameSite=Lax，默认 7 天（`HISPLATFORM_AUTH_SESSION_DAYS`、`HISPLATFORM_AUTH_COOKIE_SECURE`）。
+- 权限：除 `/api/health` 以及 `/api/auth/status`、`/api/auth/setup`、`/api/auth/login` 等公开认证接口外，其余 `/api/*` 需要登录；写操作（非 GET/HEAD/OPTIONS）由后端校验角色，`viewer` 只读；用户管理接口 `/api/users` 仅管理员。测试可用 `HISPLATFORM_AUTH_DISABLED=1` 绕过认证（仅测试环境）。
+- 登录限流：`services/auth.py` 的内存滑动窗口限流器维护 `(IP, 用户名)`、全局用户名、全局 IP 三个桶，默认 15 分钟内分别失败 5 / 5 / 20 次后锁定 15 分钟（`HISPLATFORM_LOGIN_MAX_FAILURES` / `HISPLATFORM_LOGIN_USERNAME_MAX_FAILURES` / `HISPLATFORM_LOGIN_IP_MAX_FAILURES` / `HISPLATFORM_LOGIN_FAILURE_WINDOW_MINUTES` / `HISPLATFORM_LOGIN_LOCKOUT_MINUTES`）；超限时 `/api/auth/login` 返回 HTTP 429 和 `Retry-After` 秒数；成功登录清除 `(IP, 用户名)` 与用户名计数（保留 IP 桶）。清理只淘汰真正过期条目，不淘汰活跃失败/锁定条目；登录请求用户名/密码有长度上限；Uvicorn 启动带 `--no-proxy-headers` 防止本地 X-Forwarded-For 改写客户端 IP。限流状态在 API 进程内存中，重启会清空，不跨进程共享。
+- 密码提示：`/api/auth/status` 返回 `password_hint`（“密码至少 8 位，建议 12 位以上并混合大小写字母、数字和符号”）；前端登录、创建管理员、我的账号和用户管理页面展示该提示。
+- 会话活跃时间：`current_user()` 更新 `user_sessions.last_seen_at`，但按 `HISPLATFORM_LAST_SEEN_UPDATE_SECONDS`（默认 300 秒）节流，并在端点执行前提交，避免长时间持有 SQLite 写锁。
+- 审计：`api/audit.py` 通过中间件记录登录、退出、GET 数据读取和写操作；同一用户对同一路径/查询的 GET 在 5 分钟内合并；登录失败与限流拦截分别记录为 `login_failed` / `login_blocked`。
+
+### 3.10 备份、恢复与一致性巡检
+
+- 备份：`scripts/backup.sh` 默认输出到 `var/backups/<UTC时间戳>/`，包含 `hsi.db`（优先 `sqlite3 .backup`，失败回退 Python `sqlite3.backup`，并执行 `PRAGMA integrity_check`）、`objects/`（`scripts/backup_objects.py` 通过 `ObjectStore.list_keys()`/`object_size()`/`download_to()` 流式备份，本地与 MinIO 均可，并以 `objects_index.json` 记录逐对象 SHA-256 供增量校验）和 `manifest.json`（数据库大小/SHA-256、对象数/字节数、对象索引哈希、后端名称）。脚本拒绝 `--dest` 与数据库/对象目录重叠的危险路径，使用 `umask 077` 收紧权限；不含 `.env` 或凭据；配置为 MinIO 但回退 `local-fallback` 时拒绝继续。
+- 恢复：`scripts/restore.sh <backup_dir> [--yes] [--force]` 检测到 API 进程、活动 run（starting/running/cancelling）、`uvicorn hsi-platform.main:app` 进程或 `hsi-run*` tmux 会话时拒绝恢复（`--yes` 也不跳过）；校验 manifest、数据库 `integrity_check`/SHA-256、对象索引与对象数量/总字节；先把备份库复制到同目录临时文件并校验，再把当前数据库及 `-wal`/`-shm` 移入 `var/backups/pre-restore-<UTC时间戳>/` 回滚目录，最后原子替换；对象恢复支持 `--force` 按索引 SHA-256 校验重写。详细命令与 Cron 示例见 [docs/backup-restore.md](docs/backup-restore.md)。
+- 一致性巡检：`services/maintenance.py` + `scripts/check_consistency.py [--json] [--fix]` 检查缺失对象、孤儿对象（依赖 `list_keys()`）、未被引用的 FileRecord（引用表与 `services/files.py:cleanup_orphan_files` 保持一致：`Artifact`、`Checkpoint`、`DatasetFile`、`Paper`、`Split`）、以及 SQLite 中不属于 `Base.metadata` 的多余表（忽略 `alembic_version`、`sqlite_sequence`）。退出码 0 表示一致，1 表示发现问题或修复后仍有遗留，2 表示参数/环境/数据库错误。
+- `--fix` 只删除“未被任何引用表引用且对象确实缺失”的 FileRecord：先 dry-run 打印候选 id 再删除；绝不删除对象文件、孤儿对象或多余表。删除数据集（硬删除）时 `api/datasets.py` 会在级联 flush 后调用 `cleanup_orphan_files` 清理关联的 FileRecord；`run_deletion.py` 也有同样清理。旧本地库中可能仍存在历史遗留空表（如 `agent_sessions`/`agent_messages`）、未引用且对象缺失的 FileRecord 或孤儿对象；这些不会被自动清除，巡检会报告，需人工确认或从备份恢复。
 
 ## 4. 数据流
 
@@ -252,22 +280,34 @@ SQLite + 对象存储
    -> run_summaries(metrics_source=external_adapter)
 ```
 
-限制：外部模型的输出目录、日志格式、结果 JSON 路径都由适配器 YAML 约定；不同仓库差异较大，需要逐个适配和验证。当前已有 YAML 适配器，但还没有完成端到端验证的 external run。
+限制：外部模型的输出目录、日志格式、结果 JSON 路径都由适配器 YAML 约定；不同仓库差异较大，需要逐个适配和验证。当前 19 个外部适配器均已有 PaviaU 1 epoch smoke 记录（见 `docs/model-matrix.md`），但完整训练仍应逐模型/数据集验证；外部推理需要额外配置 `inference:` 并按 4.6 验证。
 
 ### 4.6 推理
 
-仅原生 PyTorch 模型（SVM 的 joblib 推理尚未接入）：
+原生模型（PyTorch 与 SVM）：
 
 ```text
 已完成 run + checkpoint
    -> 下载 checkpoint
-   -> 恢复模型结构、PCA、patch size
+   -> PyTorch：恢复模型结构、PCA、patch size
+      SVM：joblib 加载带元数据的字典或旧裸 SVC，确定 PCA/波段数
    -> 对目标数据集版本预测（默认仅 GT>0 像素）
    -> classification_labels.npy + classification_map.png + 指标
    -> 新 inference run（parent_run_id/checkpoint_id）
 ```
 
-外部模型暂不支持从 checkpoint 发起推理；外部仓库若需要推理，应在适配器中作为独立入口另行设计。
+外部模型推理扩展点（当前 19 个适配器均未配置，尚不可用）：
+
+```text
+external training run + checkpoint
+   -> 适配器 capabilities.inference=true（inference.entry 非空）才允许 POST /api/runs/{id}/inference
+   -> run_external_inference: 下载 checkpoint、物化数据集、按 inference 配置拼命令
+   -> 读取二维标签图（0=背景，1..C；或回退分类图）、校验 GT 形状、计算指标
+   -> 上传 classification_labels/classification_map/summary/metrics_json
+   -> 新 inference run（metrics_source=external_inference）
+```
+
+外部仓库若需要推理，应在适配器中配置 `inference:` 入口并在真实模型上验证；未配置时 API 会拒绝创建推理 run。
 
 ### 4.7 对比与导出
 
@@ -313,6 +353,8 @@ SQLite + 对象存储
 边界说明：`splits.train_count/val_count/test_count`、`run_summaries`、`run_metrics` 中的汇总值属于为列表/曲线查询物化的摘要；其源数据分别是 split `.npz`、run 过程和指标行。它们不参与实体身份，重复计算可以从源数据重建。
 
 ### 5.2 表清单（42 张）
+
+以下为 `backend/hsi_platform/models.py` 中 ORM 定义的 42 张业务表，与 Alembic 基线 `0001` 一致。旧本地库可能包含不属于 ORM 的遗留表（例如 `agent_sessions`、`agent_messages` 空表）：`init_db()` 和 Alembic 不会自动删除这些表，`scripts/check_consistency.py` 会将其报告为 `unmanaged_tables`，需要人工确认后处理。旧库也可能残留未引用且对象缺失的 FileRecord 或孤儿对象，同样由巡检报告，`--fix` 只清理未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
 
 #### 文件与数据集
 
@@ -473,7 +515,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 - 原生训练上传的 artifact `kind` 与上表目录名一致；外部适配器的 `kind` 由适配器 YAML 的 `artifacts[].kind` 决定。
 - 所有对象在 `files` 表中有记录（`object_key` 唯一），`dataset_files`、`artifacts`、`checkpoints`、`splits.file_id` 通过 `file_id` 引用。
 - 使用本地对象存储时，根目录为 `var/objects/`，key 结构完全相同。
-- 删除数据集/run 时，服务层先删除对象，再由数据库级联删除关联行；`files` 表当前不会因级联自动清理，可能留下孤儿记录（见第 10 节）。
+- 删除数据集/run 时，服务层先删除对象，再由数据库级联删除关联行，并在 flush 后调用 `cleanup_orphan_files` 清理不再被引用的 `files` 行；但历史遗留数据仍可能留下未引用 FileRecord 或孤儿对象，可用 `scripts/check_consistency.py` 巡检（见 3.10 和第 10 节），`--fix` 只删除未引用且对象缺失的 FileRecord。
 
 ### 6.1 本地缓存、工作目录与日志
 
@@ -486,6 +528,8 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 | `var/logs/run_{run_id}.scheduler.log` | 调度器捕获的 runner 标准输出/错误 | 是 |
 | `var/logs/api.log` | `scripts/start.sh` 启动的 API 日志 | 是 |
 | `var/logs/minio.log` | MinIO 日志 | 是 |
+| `var/backups/<UTC时间戳>/` | `scripts/backup.sh` 生成的数据库/对象备份与 manifest | 否（备份不自动重建） |
+| `var/backups/pre-restore-<UTC时间戳>/` | `scripts/restore.sh` 的恢复前快照 | 否 |
 | `var/bin/minio` | MinIO 二进制 | 是（可用 `scripts/setup_minio.sh` 重新下载） |
 | `var/minio-data/` | MinIO 数据目录 | 项目内，已 gitignore；由 `HISPLATFORM_MINIO_DATA_DIR` 覆盖 |
 | `var/api.pid`、`var/minio.pid` | 进程 pid 文件 | 是 |
@@ -498,6 +542,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 
 | 分组 | 端点 |
 | --- | --- |
+| 认证与用户 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET/PATCH /api/auth/me`、`GET /api/auth/team`、`GET/POST /api/users`、`PATCH /api/users/{id}` |
 | 系统 | `GET /api/health`、`GET /api/system`、`GET /api/gpus`、`GET /api/storage`、`GET /api/meta/training-schema`、`GET /api/dashboard` |
 | 数据集 | `GET /api/datasets`、`POST /api/datasets/ingest`、`POST /api/datasets/upload`、`GET/PATCH /api/datasets/{id}`、`DELETE /api/datasets/{id}`（仅管理员）、`GET /api/datasets/{id}/versions`、`GET /api/dataset-versions/{id}`、`GET /api/dataset-versions/{id}/files`、`GET/POST /api/dataset-versions/{id}/splits`、`DELETE /api/splits/{id}` |
 | 模型 | `GET /api/models`、`POST /api/models/sync`、`GET /api/models/{id}`、`DELETE /api/models/{id}`（仅管理员，软删除）、`POST /api/models/{id}/doctor` |
@@ -515,13 +560,15 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 - **run 状态**：调度器在启动时和空闲时检查 pid；进程消失且超过约 4 秒未更新，标记为 `failed`（或 `cancelled`）。
 - **取消**：`cancel_requested` 是持久化标志；runner 在启动前和结束后检查；调度器对进程组发信号，避免只杀父进程。
 - **SQLite busy**：训练进程写指标时使用重试提交；busy timeout 30 秒；WAL 允许读写并发，但仍是单写者。
-- **对象与数据库一致性**：先写对象、再登记 `files`；训练失败时已上传的 artifact 可能保留，run 的 `error` 记录失败原因。没有跨存储事务。
+- **对象与数据库一致性**：先写对象、再登记 `files`；训练失败时已上传的 artifact 可能保留，run 的 `error` 记录失败原因。没有跨存储事务；删除 run/dataset 时会清理关联的 FileRecord，历史遗留可由 `scripts/check_consistency.py` 巡检。`--fix` 只删除未引用且对象缺失的 FileRecord，不删除对象和遗留表。
+- **备份与恢复**：`scripts/backup.sh` 生成 `var/backups/<UTC时间戳>/`（热备数据库 + 增量对象 + manifest）；`scripts/restore.sh` 拒绝在 API 存活时运行，校验 manifest/integrity/SHA-256 并先做预恢复快照。恢复后建议重启平台并运行一次一致性巡检。
+- **保留策略**：`RetentionWorker` 在启动后立即清理一次，之后每 6 小时清理过期审计日志、`data/tmp`、旧日志和终态 run 的过期工作目录；`--dry-run`/`hsi-cli prune --dry-run` 可先预览。
 - **split 复用**：指纹由版本 id 和数组内容决定；相同指纹直接复用，避免重复 split 和重复对象。
 - **checkpoint 选择**：存在独立验证集时按验证 OA 选 best；没有独立验证集时记录 `val_is_train`，不按测试集选择模型，避免测试集泄漏。
 
 ## 9. 部署与运行边界
 
-- 默认 API 绑定 `127.0.0.1:8010`（由 `.env` 指定；代码默认 8000）。这是本地实验平台，没有认证/授权层，不应直接暴露到公网。
+- 默认 API 绑定 `127.0.0.1:8010`（由 `.env` 指定；代码默认 8000）。平台已内置本地多用户认证与角色权限（admin/researcher/viewer）、登录失败限流和 HttpOnly 会话 Cookie，但仍定位为本地实验平台，不应直接暴露到公网；远程访问请使用 SSH 隧道或反向代理并开启 HTTPS（`HISPLATFORM_AUTH_COOKIE_SECURE=true`）。
 - `scripts/start.sh` 会启动 MinIO、按需构建前端、启动 uvicorn 并等待 `/api/health`。
 - `scripts/stop.sh` 停止 API 和 MinIO。
 - `scripts/dev.sh` 用于开发：启动 Vite 5174 和 uvicorn 8010；Vite 代理同样指向 8010。
@@ -530,17 +577,18 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 
 ## 10. 已知限制与后续演进
 
-1. **外部适配器未全部完成**：`adapters/` 已有一批 YAML，external 模型已注册；截至本文档整理时已有 external run 完成记录，也仍有失败记录。`runner_external.py` 和 `adapters.py` 框架已就绪，仍需逐个仓库验证命令、日志、结果和产物。不能把“外部模型已注册/已有单个 run 完成”当作全部适配已完成。
-2. **自动化测试覆盖有限**：已有 10 个 pytest 用例覆盖入库、split 指纹、原生训练、API、fake 外部适配器、Docker 命令构造和模型包导入；前端已有 Playwright 页面 smoke，但表单提交/拖拽上传等交互仍需更完整的 E2E。
+1. **外部适配器训练与推理**：`adapters/` 已有 19 个 YAML 适配器，均完成 PaviaU 1 epoch smoke，但各仓库数据布局、输出目录、日志和结果格式差异较大，仍需逐个模型/数据集验证完整训练，不能把 doctor 通过或单次 smoke 当作全场景可用。外部推理只有扩展点：当前 19 个适配器均未配置 `inference.entry`，`capabilities.inference` 为 false，需逐个配置并在真实模型上验证。
+2. **自动化测试与 E2E**：后端 pytest 115 个用例 + 前端 vitest 6 文件 43 用例，CI 覆盖后端 pytest/OpenAPI 契约与前端 lint/test/build；表单提交、拖拽上传等交互仍需要更完整的 E2E（现有 Playwright 主要为页面 smoke）。
 3. **开发端口**：`scripts/dev.sh`、`frontend/vite.config.ts` 和 `.env` 均使用 8010；修改端口时需三处同步。
-4. **前端构建缓存**：`scripts/start.sh` 只在 `frontend/dist/index.html` 不存在时构建；修改前端源码后需要手动 `npm run build`。
-5. **`files` 孤儿记录**：删除 run/dataset 时服务层删除对象并级联删除关联表，但 `files` 行不会自动删除，长期使用可能需要清理任务。
-6. **审计日志范围**：记录登录/退出、页面数据读取（GET）和写操作（POST/PUT/PATCH/DELETE）；同一用户对同一路径/查询的 GET 在 5 分钟内合并，避免 dashboard/日志轮询淹没操作记录。SSE 事件流和健康检查不记录。
+4. **前端构建**：`scripts/start.sh` 在 `frontend/dist/index.html` 不存在或前端源码更新时会构建；也可手动 `cd frontend && npm run build`（需要已安装依赖）。
+5. **`files` 历史孤儿记录与孤儿对象**：删除 run/dataset 时会通过 `cleanup_orphan_files` 清理关联的 FileRecord，但历史数据仍可能保留未引用 FileRecord 或孤儿对象；`scripts/check_consistency.py` 可以报告它们，`--fix` 只删除未引用且对象缺失的 FileRecord，不删除对象文件和遗留表。
+6. **审计日志范围**：记录登录/退出、页面数据读取（GET）和写操作（POST/PUT/PATCH/DELETE），登录失败/限流拦截也记录；同一用户对同一路径/查询的 GET 在 5 分钟内合并。SSE 事件流和健康检查不记录；审计日志会按保留策略清理。
 7. **`runs.checkpoint_id` 无 FK**：软引用由推理接口校验；如果未来需要数据库级完整性，可改为可延迟外键或独立关联表。
-8. **推理仅原生 PyTorch 模型**：SVM 的 joblib checkpoint 还没有推理分支；外部模型 checkpoint 的加载/推理也没有统一约定。
-9. **无迁移框架**：当前依赖 `Base.metadata.create_all`；schema 演进需要自行处理，生产化前建议引入 Alembic。
+8. **推理范围**：原生 PyTorch 与 SVM 已支持 checkpoint 推理；SVM 旧裸 checkpoint 缺少 PCA 元数据时会回溯训练配置读取，无法确定则拒绝推理；类别数不一致也会报错。外部模型推理需要适配器配置 `inference:`，现有 19 个适配器均未配置。
+9. **Alembic 与遗留表**：已有基线 `0001`；后续 schema 变更应新增迁移修订。旧库补齐历史列与索引后 `stamp 0001`，但不会删除不属于 ORM 的遗留表（例如 `agent_sessions`、`agent_messages`），也不删除孤儿对象；需要人工确认或从备份恢复，`--fix` 不处理这些项。
 10. **单机调度**：调度器是 API 进程内线程，SQLite 单写者；多节点/多用户场景需要外部队列和 PostgreSQL 等。
 11. **环境元数据不一致**：当前 `hsi-platform` 环境同时存在 `numpy-1.26.4.dist-info` 和 `numpy-2.2.6.dist-info`，运行时 `import numpy` 为 2.2.6，但 `pip list/freeze` 报告 1.26.4；详见 `environment.txt` 的说明。
 12. **`dataset_ingest.py` 类型注解**：`file_records: dict[Path, FileRecord]` 使用了未在该模块导入的 `FileRecord`；由于 `from __future__ import annotations`，运行时不受影响，但静态检查会报未定义名称。
-13. **能力标记与实际推理不一致**：`sync_native_models()` 给所有原生模型写入 `inference=True`，但 `training/inference.py` 只实现 PyTorch checkpoint 分支；SVM 的 joblib checkpoint 会在 `torch.load` 处失败。使用 SVM 时不能仅凭 `model_capabilities.inference` 判断推理可用。
+13. **登录限流状态在内存中**：`LoginRateLimiter` 是 API 进程内的滑动窗口实现，重启 API 会清空，且不跨多进程/多实例共享；面向单机部署足够，生产化多实例需改用共享存储（如 Redis）或网关限流。
 14. **外部模型取消可能不彻底**：`runner_external.py` 用 `start_new_session=True` 启动外部进程，形成独立进程组；调度器按 runner 的进程组发 SIGTERM/SIGKILL 时不一定能覆盖外部子进程。接入外部模型后需要验证取消行为，必要时记录并管理外部进程组。
+15. **备份/恢复需要停机**：`scripts/restore.sh` 要求 API 停止，且在 MinIO 后端、大数据量下的恢复耗时和空间占用需实际演练；备份不包含 `.env` 和凭据，恢复后需确认配置与存储后端一致。

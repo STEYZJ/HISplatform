@@ -64,6 +64,28 @@ class Settings(BaseSettings):
     auth_cookie_name: str = "hsi_session"
     auth_session_days: int = 7
     auth_cookie_secure: bool = False
+
+    # Security / monitoring thresholds shared across modules.
+    disk_warn_percent: int = 85
+    disk_critical_percent: int = 95
+    # Login rate limiting (env vars use the HISPLATFORM_ prefix):
+    #   HISPLATFORM_LOGIN_MAX_FAILURES: per (IP, username) failures in window;
+    #     <= 0 disables login rate limiting entirely (legacy behavior).
+    #   HISPLATFORM_LOGIN_USERNAME_MAX_FAILURES: per username across all IPs;
+    #     <= 0 disables this bucket only.
+    #   HISPLATFORM_LOGIN_IP_MAX_FAILURES: per IP across all usernames;
+    #     <= 0 disables this bucket only.
+    #   HISPLATFORM_LOGIN_FAILURE_WINDOW_MINUTES / HISPLATFORM_LOGIN_LOCKOUT_MINUTES:
+    #     sliding window and lockout duration shared by all buckets.
+    login_max_failures: int = 5
+    login_username_max_failures: int = 5
+    login_ip_max_failures: int = 20
+    login_failure_window_minutes: int = 15
+    login_lockout_minutes: int = 15
+    last_seen_update_seconds: int = 300
+    audit_retention_days: int = 90
+    log_retention_days: int = 14
+    temp_retention_hours: int = 24
     docker_image: str = "hsi-model-runner:cu118"
     docker_python: str = "/opt/env/bin/python"
     api_host: str = "127.0.0.1"

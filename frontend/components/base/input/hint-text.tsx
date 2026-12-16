@@ -23,6 +23,7 @@ export interface HintTextProps extends AriaTextProps {
 }
 
 /** HintText's classes. Input's `errorMessage` reuses the invalid look. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function hintTextClassName(isInvalid: boolean, className?: string) {
   return cx(
     "pt-px text-caption-1-medium text-text-secondary",

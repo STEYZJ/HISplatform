@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,7 +14,6 @@ import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
-import { IconButton } from "@/components/base/buttons/icon-button";
 import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Switch } from "@/components/base/switch/switch";
@@ -46,10 +45,12 @@ export default function PaperDetailPage() {
     enabled: Number.isFinite(paperId),
   });
 
-  useEffect(() => {
+  const [prevPaperId, setPrevPaperId] = useState<number | undefined>(paper?.id);
+  if (prevPaperId !== paper?.id) {
+    setPrevPaperId(paper?.id);
     setNotes(paper?.notes || "");
     setNotesDirty(false);
-  }, [paper?.id]);
+  }
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["paper", paperId] });

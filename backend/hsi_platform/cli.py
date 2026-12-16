@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import or_, select
 
 from .api.serializers import dataset_summary, model_summary, paper_summary, run_summary
+from .config import get_settings
 from .db import get_session_factory, init_db
 from .models import Dataset, ModelRegistry, Paper, Run, utcnow
 from .schemas import PaperUpdate
@@ -22,6 +23,7 @@ from .services.agent.health import knowledge_summary, platform_health, platform_
 from .services.agent.literature import enrich_paper, missing_fields, paper_content_excerpt
 from .services.model_registry import sync_all_models
 from .services.papers import apply_update
+from .services.retention import run_retention
 
 
 def _json(value: Any) -> None:
@@ -210,6 +212,23 @@ def cmd_knowledge(args) -> None:
         _json(knowledge_summary(session))
 
 
+def cmd_prune(args) -> None:
+    settings = get_settings()
+    with _session() as session:
+        summary = run_retention(
+            session=session,
+            settings=settings,
+            dry_run=args.dry_run,
+            audit_days=args.audit_days,
+            temp_hours=args.temp_hours,
+            log_days=args.log_days,
+            work_days=args.work_days,
+        )
+    _json(summary)
+    if summary.get("errors"):
+        raise SystemExit(1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hsi-cli", description="HISplatform local agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -269,6 +288,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("knowledge")
     p.set_defaults(func=cmd_knowledge)
+
+    p = sub.add_parser("prune", help="Clean up old audit events, logs and temp files")
+    p.add_argument("--dry-run", action="store_true", help="Report without deleting")
+    p.add_argument("--audit-days", type=float, default=None)
+    p.add_argument("--temp-hours", type=float, default=None)
+    p.add_argument("--log-days", type=float, default=None)
+    p.add_argument("--work-days", type=float, default=None)
+    p.set_defaults(func=cmd_prune)
     return parser
 
 

@@ -23,6 +23,7 @@ export interface SplitSelection {
   manual: Record<string, Counts>;
 }
 
+// oxlint-disable-next-line react/only-export-components -- split selection helpers are exported alongside the configurator for pages and tests
 export function emptySplitSelection(): SplitSelection {
   return {
     mode: "auto",
@@ -33,6 +34,7 @@ export function emptySplitSelection(): SplitSelection {
   };
 }
 
+// oxlint-disable-next-line react/only-export-components -- split selection helpers are exported alongside the configurator for pages and tests
 export function splitConfigPayload(
   selection: SplitSelection,
   classTotals: Record<string, number> = {},
@@ -86,18 +88,19 @@ export function SplitConfigurator({
   const updateCount = (group: "ratios" | "fixed", key: keyof Counts, value: string) => {
     onChange({ ...selection, [group]: { ...selection[group], [key]: value } });
   };
-  const classTotals = version.class_counts || {};
+  const classTotals = useMemo(() => version.class_counts || {}, [version.class_counts]);
+  const classNames = version.class_names;
   const classRows = useMemo(() => {
     const ids = Object.keys(classTotals).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
     if (ids.length) {
       return ids.map((classId) => ({
         classId,
-        name: version.class_names[classId - 1] ?? `Class ${classId}`,
+        name: classNames[classId - 1] ?? `类别 ${classId}`,
         total: classTotals[String(classId)] ?? 0,
       }));
     }
-    return version.class_names.map((name, index) => ({ classId: index + 1, name, total: 0 }));
-  }, [version, classTotals]);
+    return classNames.map((name, index) => ({ classId: index + 1, name, total: 0 }));
+  }, [classTotals, classNames]);
 
   const manualDefaults = () => {
     const entries: Record<string, Counts> = {};
@@ -209,7 +212,7 @@ export function SplitConfigurator({
                     {(["train", "val", "test"] as const).map((split) => (
                       <TableCell key={split}>
                         <Input
-                          aria-label={`${row.name} ${split}`}
+                          aria-label={`${row.name} ${{ train: "训练", val: "验证", test: "测试" }[split]}`}
                           size="small"
                           type="number"
                           value={counts[split]}

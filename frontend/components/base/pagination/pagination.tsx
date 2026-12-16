@@ -98,9 +98,9 @@ export function Pagination({
   onChange,
   siblingCount = 1,
   className,
-  previousLabel = "Previous",
-  nextLabel = "Next",
-  "aria-label": ariaLabel = "Pagination",
+  previousLabel = "上一页",
+  nextLabel = "下一页",
+  "aria-label": ariaLabel = "分页",
 }: PaginationProps) {
   const localize = useTemplateCopy();
   const [navRef, isCompact] = useIsCompact();
@@ -139,7 +139,7 @@ export function Pagination({
             <li key={item}>
               <button
                 type="button"
-                aria-label={`Go to page ${item}`}
+                aria-label={`第 ${item} 页`}
                 aria-current={item === page ? "page" : undefined}
                 onClick={() => onChange(item)}
                 className={cx(

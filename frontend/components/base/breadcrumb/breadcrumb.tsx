@@ -32,7 +32,7 @@ export interface BreadcrumbProps {
 
 export function Breadcrumb({
   children,
-  "aria-label": ariaLabel = "Breadcrumb",
+  "aria-label": ariaLabel = "面包屑导航",
   className,
   ref,
 }: BreadcrumbProps) {

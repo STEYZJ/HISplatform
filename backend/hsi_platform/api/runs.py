@@ -5,7 +5,7 @@ import json
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
@@ -25,10 +25,11 @@ from ..models import (
     RunTag,
     Split,
     User,
+    decode_value,
     utcnow,
 )
 from ..schemas import InferenceRequest, RunBatchDelete, RunCreate
-from ..services.adapters import load_adapter
+from ..services.adapters import capability_truthy, load_adapter
 from ..services.agent.agent_datasets import load_bridge
 from ..services.auth import require_admin, require_user
 from ..services.object_store import get_object_store
@@ -50,13 +51,7 @@ def _default_split_config(version: DatasetVersion) -> dict:
     return {"method": "ratio", "train_ratio": 0.1, "val_ratio": 0.1, "seed": 42}
 
 
-def _validate_model_dataset(session: Session, model: ModelRegistry, version: DatasetVersion) -> None:
-    if model.deleted_at is not None:
-        raise HTTPException(400, "模型已从模型库删除，不能创建新实验")
-    if version.dataset is not None and version.dataset.deleted_at is not None:
-        raise HTTPException(400, "数据集已删除，不能创建新实验")
-    if model.source_type == "native":
-        return
+def _resolve_adapter_spec(model: ModelRegistry):
     spec = load_adapter(model.slug)
     if spec is None and model.adapter_file:
         from ..services.adapters import load_adapter_files
@@ -65,6 +60,17 @@ def _validate_model_dataset(session: Session, model: ModelRegistry, version: Dat
             if item.slug == model.slug:
                 spec = item
                 break
+    return spec
+
+
+def _validate_model_dataset(session: Session, model: ModelRegistry, version: DatasetVersion) -> None:
+    if model.deleted_at is not None:
+        raise HTTPException(400, "模型已从模型库删除，不能创建新实验")
+    if version.dataset is not None and version.dataset.deleted_at is not None:
+        raise HTTPException(400, "数据集已删除，不能创建新实验")
+    if model.source_type == "native":
+        return
+    spec = _resolve_adapter_spec(model)
     if spec is not None and version.dataset is not None and not spec.accepts_dataset(version.dataset.slug):
         if load_bridge(spec.slug, version.dataset.slug) is None:
             raise HTTPException(
@@ -73,6 +79,36 @@ def _validate_model_dataset(session: Session, model: ModelRegistry, version: Dat
                 f"Supported: {', '.join(spec.supported_datasets)}. "
                 "Run the dataset bridge adaptation first.",
             )
+
+
+def _labeled_only_from_request(request: Request) -> bool:
+    """Read the optional ``labeled_only`` flag from the raw JSON body.
+
+    ``InferenceRequest`` deliberately stays unchanged for OpenAPI backwards
+    compatibility, so extra body fields are picked up here and persisted in the
+    run's runtime params.
+    """
+    body = getattr(request, "_body", None)
+    if not body:
+        return True
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(data, dict) or "labeled_only" not in data:
+        return True
+    value = data.get("labeled_only")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on", "是"}:
+            return True
+        if normalized in {"0", "false", "no", "off", "否", ""}:
+            return False
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    raise HTTPException(400, "labeled_only 必须是布尔值")
 
 
 def _prepare_split(session: Session, payload: RunCreate, version: DatasetVersion) -> Split:
@@ -389,6 +425,13 @@ def retry_run(
     set_run_params(session, run, "model", parent.params)
     if parent.config:
         set_run_params(session, run, "training", parent.config)
+    runtime = {
+        row.key: decode_value(row.value_text, row.value_type)
+        for row in parent.param_rows
+        if row.section == "runtime"
+    }
+    if runtime:
+        set_run_params(session, run, "runtime", runtime)
     set_run_tags(session, run, parent.tags)
     session.commit()
     get_scheduler().wake()
@@ -498,6 +541,7 @@ async def run_events(run_id: int):
 def create_inference_run(
     run_id: int,
     payload: InferenceRequest,
+    request: Request,
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
@@ -509,8 +553,23 @@ def create_inference_run(
     model = session.get(ModelRegistry, parent.model_id)
     if model is None:
         raise HTTPException(400, "Parent run has no model")
-    if model.source_type != "native" or not model.capabilities.get("inference", False):
-        raise HTTPException(400, "Inference from checkpoints is currently supported for native PyTorch models only")
+    source_type = str(model.source_type or "").lower()
+    if source_type == "native":
+        if not capability_truthy(model.capabilities, "inference"):
+            raise HTTPException(400, "该原生模型未声明推理能力；当前支持 PyTorch / SVM 原生模型")
+    elif source_type == "external":
+        if not capability_truthy(model.capabilities, "inference"):
+            raise HTTPException(400, "该外部模型适配器未配置 inference 入口，不能创建推理实验")
+        spec = _resolve_adapter_spec(model)
+        if spec is None:
+            raise HTTPException(
+                400,
+                f"该外部模型适配器配置不存在（可能已被删除），不能创建推理实验: {model.slug}",
+            )
+        if not str((spec.inference or {}).get("entry") or "").strip():
+            raise HTTPException(400, "该外部模型适配器未配置 inference 入口，不能创建推理实验")
+    else:
+        raise HTTPException(400, "仅支持原生模型（PyTorch / SVM）或已配置 inference 入口的外部模型推理")
     checkpoint = None
     if payload.checkpoint_id:
         checkpoint = session.get(Checkpoint, payload.checkpoint_id)
@@ -543,8 +602,16 @@ def create_inference_run(
     )
     session.add(run)
     session.flush()
+    labeled_only = _labeled_only_from_request(request)
     set_run_params(session, run, "model", parent.params)
-    set_run_params(session, run, "runtime", {"checkpoint_id": checkpoint.id, "labeled_only": True})
+    if parent.config:
+        set_run_params(session, run, "training", parent.config)
+    set_run_params(
+        session,
+        run,
+        "runtime",
+        {"checkpoint_id": checkpoint.id, "labeled_only": labeled_only},
+    )
     set_run_tags(session, run, list(parent.tags or []) + ["inference"])
     session.commit()
     get_scheduler().wake()

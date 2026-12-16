@@ -16,6 +16,7 @@ export interface ModelAssetFilterState {
   q: string;
 }
 
+// oxlint-disable-next-line react/only-export-components -- filter state helpers are exported alongside the filter bar for pages and tests
 export const EMPTY_MODEL_ASSET_FILTERS: ModelAssetFilterState = {
   baseModel: "",
   datasetId: "",
@@ -24,6 +25,7 @@ export const EMPTY_MODEL_ASSET_FILTERS: ModelAssetFilterState = {
   q: "",
 };
 
+// oxlint-disable-next-line react/only-export-components -- filter state helpers are exported alongside the filter bar for pages and tests
 export function modelAssetFilterParams(filters: ModelAssetFilterState) {
   return {
     base_model: filters.baseModel || undefined,

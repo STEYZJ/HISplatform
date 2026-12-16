@@ -20,6 +20,7 @@ def isolated_platform(tmp_path, monkeypatch):
     adapters.mkdir()
     var = root / "var"
     var.mkdir()
+    monkeypatch.setenv("HISPLATFORM_ROOT_DIR", str(root))
     monkeypatch.setenv("HISPLATFORM_ROOT", str(root))
     monkeypatch.setenv("HISPLATFORM_DATABASE_URL", f"sqlite:///{var / 'test.db'}")
     monkeypatch.setenv("HISPLATFORM_STORAGE_BACKEND", "local")

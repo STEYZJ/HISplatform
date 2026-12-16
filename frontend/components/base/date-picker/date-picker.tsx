@@ -2,7 +2,7 @@
 
 import { useTemplateCopy } from "@/components/foundations/template-copy/template-copy";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Calendar, Dialog, I18nProvider, Popover } from "react-aria-components";
 import type { CalendarDate } from "@internationalized/date";
@@ -69,14 +69,14 @@ export function DatePicker({
   onChange,
   isDisabled,
   className,
-  "aria-label": ariaLabel = "Date",
+  "aria-label": ariaLabel = "日期",
   triggerRef: externalTriggerRef,
   isOpen: controlledIsOpen,
   onOpenChange: controlledOnOpenChange,
-  placeholder = "Select date",
-  cancelLabel = "Cancel",
-  applyLabel = "Apply",
-  dateChipLabel = "Date",
+  placeholder = "选择日期",
+  cancelLabel = "取消",
+  applyLabel = "应用",
+  dateChipLabel = "日期",
   displayLocale = "zh-CN",
 }: DatePickerProps) {
   const localize = useTemplateCopy();
@@ -107,13 +107,14 @@ export function DatePicker({
   // committed value every time the popover opens — not just when DatePicker's
   // own trigger toggles it, but also when `isOpen` is flipped true by an
   // external trigger (`triggerRef`), which never runs `openChange` below.
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(false);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
     if (isOpen) {
       setPendingValue(committedValue);
       setOpenKey((k) => k + 1);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync on the open transition only, not every committedValue change
-  }, [isOpen]);
+  }
 
   const commit = (next: CalendarDate | null) => {
     if (!isControlled) setInternalValue(next);

@@ -4,7 +4,7 @@ import { toast } from "@/lib/api";
 import { useAuth } from "./AuthContext";
 
 export function LoginPage() {
-  const { setupRequired, setup, login } = useAuth();
+  const { setupRequired, setup, login, passwordHint } = useAuth();
   const [busy, setBusy] = useState(false);
 
   const submit = async (data: FormData) => {
@@ -50,6 +50,7 @@ export function LoginPage() {
         identifierType="text"
         passwordLabel="密码"
         passwordPlaceholder={setupRequired ? "至少 8 位" : "输入密码"}
+        passwordHint={setupRequired ? passwordHint : undefined}
         confirmPasswordLabel="确认密码"
         confirmPasswordPlaceholder="再次输入密码"
         submitLabel={setupRequired ? "创建并进入" : "登录"}

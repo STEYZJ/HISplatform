@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import io
 import logging
+import os
 import shutil
+import stat
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -13,6 +14,18 @@ from ..config import get_settings
 from ..utils import ensure_within, guess_content_type, sha256_bytes, sha256_file
 
 logger = logging.getLogger(__name__)
+
+
+class ObjectStoreError(RuntimeError):
+    """Base class for object store failures."""
+
+
+class ObjectStoreUnavailableError(ObjectStoreError):
+    """The object store could not be queried (network/auth/backend error)."""
+
+
+class ObjectMissingError(ObjectStoreError):
+    """The requested object is definitively missing from the store."""
 
 
 @dataclass
@@ -89,6 +102,18 @@ class ObjectStore:
         raise NotImplementedError
 
     def stat(self, key: str) -> dict:
+        raise NotImplementedError
+
+    def object_size(self, key: str) -> int:
+        """Cheap size lookup; subclasses should override to avoid hashing."""
+        return int(self.stat(key).get("size") or 0)
+
+    def list_keys(self) -> list[str]:
+        """Return all object keys in the store.
+
+        Implementations should avoid reading object contents. The base class
+        deliberately does not enumerate unknown backends.
+        """
         raise NotImplementedError
 
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str | None:
@@ -176,7 +201,11 @@ class LocalObjectStore(ObjectStore):
         self._path(key).unlink(missing_ok=True)
 
     def exists(self, key: str) -> bool:
-        return self._path(key).is_file()
+        try:
+            info = self._path(key).stat()
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(info.st_mode)
 
     def stat(self, key: str) -> dict:
         path = self._path(key)
@@ -186,6 +215,34 @@ class LocalObjectStore(ObjectStore):
             "content_type": guess_content_type(path.name),
             "sha256": sha256_file(path),
         }
+
+    def object_size(self, key: str) -> int:
+        return self._path(key).stat().st_size
+
+    def list_keys(self) -> list[str]:
+        if not self.root.is_dir() or self.root.is_symlink():
+            return []
+        keys: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
+            base = Path(dirpath)
+            dirnames[:] = sorted(
+                name for name in dirnames if not (base / name).is_symlink()
+            )
+            for name in sorted(filenames):
+                if name.endswith((".tmp", ".part")):
+                    continue
+                path = base / name
+                try:
+                    info = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                    continue
+                try:
+                    keys.append(path.relative_to(self.root).as_posix())
+                except ValueError:
+                    continue
+        return sorted(keys)
 
 
 class MinioObjectStore(ObjectStore):
@@ -291,11 +348,24 @@ class MinioObjectStore(ObjectStore):
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def exists(self, key: str) -> bool:
+        from botocore.exceptions import ClientError
+
         try:
             self.client.head_object(Bucket=self.bucket, Key=key)
             return True
-        except Exception:
-            return False
+        except ClientError as exc:
+            response = getattr(exc, "response", {}) or {}
+            code = str((response.get("Error") or {}).get("Code") or "")
+            status = (response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if status == 404 or code in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise ObjectStoreUnavailableError(
+                f"object existence check failed for {key}: {exc}"
+            ) from exc
+        except Exception as exc:
+            raise ObjectStoreUnavailableError(
+                f"object existence check failed for {key}: {exc}"
+            ) from exc
 
     def stat(self, key: str) -> dict:
         response = self.client.head_object(Bucket=self.bucket, Key=key)
@@ -304,7 +374,22 @@ class MinioObjectStore(ObjectStore):
             "size": response.get("ContentLength", 0),
             "content_type": response.get("ContentType", "application/octet-stream"),
             "sha256": (response.get("Metadata") or {}).get("sha256", ""),
+            "etag": str(response.get("ETag") or "").strip('"'),
         }
+
+    def object_size(self, key: str) -> int:
+        response = self.client.head_object(Bucket=self.bucket, Key=key)
+        return int(response.get("ContentLength", 0))
+
+    def list_keys(self) -> list[str]:
+        keys: list[str] = []
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket):
+            for item in page.get("Contents") or []:
+                key = item.get("Key")
+                if key is not None:
+                    keys.append(key)
+        return keys
 
     def presigned_url(self, key: str, expires_seconds: int = 3600) -> str | None:
         try:

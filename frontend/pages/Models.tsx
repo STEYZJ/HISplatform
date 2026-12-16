@@ -12,7 +12,7 @@ import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
-import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, StatusChip, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { tagLabel } from "@/lib/tags";
 import type { ModelInfo } from "@/types";

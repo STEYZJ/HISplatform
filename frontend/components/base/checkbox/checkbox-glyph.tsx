@@ -2,6 +2,7 @@ import { cx } from "@/utils/cx";
 
 export type CheckboxSize = "sm" | "md";
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const checkboxSizes: Record<
   CheckboxSize,
   { box: string; glyph: string; label: string; gap: string }

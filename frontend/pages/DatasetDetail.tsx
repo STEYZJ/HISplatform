@@ -10,7 +10,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
+import { KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
@@ -31,7 +31,7 @@ export default function DatasetDetailPage() {
     enabled: Boolean(dataset?.latest_version?.id),
   });
   if (!dataset?.latest_version) {
-    return <AppFrame title="数据集详情" eyebrow="Datasets"><Surface><div className="py-16 text-center text-text-tertiary">正在加载数据集…</div></Surface></AppFrame>;
+    return <AppFrame title="数据集详情" eyebrow="数据集"><Surface><div className="py-16 text-center text-text-tertiary">正在加载数据集…</div></Surface></AppFrame>;
   }
   const version = dataset.latest_version;
   const classData = Object.entries(version.class_counts || {}).map(([key, count]) => ({
@@ -188,7 +188,7 @@ export default function DatasetDetailPage() {
                             if (!window.confirm("删除这个数据划分？")) return;
                             await api.deleteSplit(split.id);
                             queryClient.invalidateQueries({ queryKey: ["dataset", datasetId] });
-                            toast("Split 已删除");
+                            toast("划分已删除");
                           }}
                         >
                           删除
@@ -268,7 +268,7 @@ function SplitForm({ versionId, onCreated }: { versionId: number; onCreated: () 
         use_train_as_val: true,
         val_ratio: 0,
       });
-      toast("Split 已创建");
+      toast("划分已创建");
       onCreated();
     } catch (error) {
       toast(`创建失败：${(error as Error).message}`);
@@ -281,12 +281,12 @@ function SplitForm({ versionId, onCreated }: { versionId: number; onCreated: () 
       <Select label="划分方法" className="min-w-[180px]" selectedKey={method} onSelectionChange={(key) => setMethod(String(key))}>
         <SelectItem id="stratified_fixed_count">逐类固定数量</SelectItem>
         <SelectItem id="stratified_ratio">逐类比例</SelectItem>
-        <SelectItem id="reference">Reference protocol</SelectItem>
+        <SelectItem id="reference">参考协议</SelectItem>
         <SelectItem id="predefined">预定义掩膜</SelectItem>
       </Select>
-      <Input label="seed" className="w-24" value={seed} onChange={setSeed} />
+      <Input label="随机种子" className="w-24" value={seed} onChange={setSeed} />
       {method.includes("fixed") && <Input label="每类训练数" className="w-32" value={count} onChange={setCount} />}
-      <Button leadingIcon={RiAddLine} onClick={submit} disabled={loading}>{loading ? "创建中…" : "创建 Split"}</Button>
+      <Button leadingIcon={RiAddLine} onClick={submit} disabled={loading}>{loading ? "创建中…" : "创建划分"}</Button>
     </div>
   );
 }

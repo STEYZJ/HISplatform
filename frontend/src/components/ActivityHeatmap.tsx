@@ -38,12 +38,12 @@ function level(count: number, max: number) {
 }
 
 function ContributionGrid({ activity }: { activity: RunActivity }) {
+  const [todayKey] = useState(() => dateKey(new Date()));
   const { weeks, monthLabels, max } = useMemo(() => {
     const year = activity.year;
     const start = new Date(year, 0, 1);
     const offset = (start.getDay() + 6) % 7;
     const daysInYear = Math.round((new Date(year + 1, 0, 1).getTime() - start.getTime()) / 86400000);
-    const today = new Date();
     const cells: ({ key: string; count: number; future: boolean } | null)[] = [];
     for (let index = 0; index < offset; index += 1) cells.push(null);
     for (let day = 1; day <= daysInYear; day += 1) {
@@ -52,7 +52,7 @@ function ContributionGrid({ activity }: { activity: RunActivity }) {
       cells.push({
         key,
         count: activity.daily[key] || 0,
-        future: date > today,
+        future: key > todayKey,
       });
     }
     while (cells.length % 7 !== 0) cells.push(null);
@@ -64,7 +64,7 @@ function ContributionGrid({ activity }: { activity: RunActivity }) {
     });
     const max = Math.max(1, ...Object.values(activity.daily));
     return { weeks, monthLabels, max };
-  }, [activity]);
+  }, [activity, todayKey]);
 
   return (
     <div className="overflow-x-auto pb-1">

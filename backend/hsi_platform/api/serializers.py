@@ -22,6 +22,7 @@ from ..models import (
     RunResource,
     Split,
 )
+from ..services.adapters import normalize_capabilities
 from ..services.literature import dataset_literature, model_literature
 
 
@@ -190,7 +191,7 @@ def model_summary(session: Session, model: ModelRegistry, include_counts: bool =
         "supported_datasets": model.supported_datasets,
         "param_schema": model.param_schema,
         "defaults": model.defaults,
-        "capabilities": model.capabilities,
+        "capabilities": normalize_capabilities(model.capabilities),
         "status": model.status,
         "status_detail": model.status_detail,
         "meta": model.meta,
@@ -291,6 +292,7 @@ def run_summary(session: Session, run: Run, detail: bool = False) -> dict:
             "family": model.family,
             "source_type": model.source_type,
             "code_availability": model.code_availability,
+            "capabilities": normalize_capabilities(model.capabilities),
         }
         if model
         else None,

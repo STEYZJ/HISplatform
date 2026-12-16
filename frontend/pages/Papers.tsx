@@ -32,7 +32,9 @@ export default function PapersPage() {
   const queryClient = useQueryClient();
   const { canEdit } = useAuth();
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(searchParams.get("q") || "");
+  const searchQuery = searchParams.get("q") || "";
+  const [query, setQuery] = useState(searchQuery);
+  const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState<PaperStatus | "all">("all");
   const [tag, setTag] = useState("");
@@ -49,10 +51,6 @@ export default function PapersPage() {
   const [importing, setImporting] = useState(false);
 
   useEffect(() => {
-    setQuery(searchParams.get("q") || "");
-  }, [searchParams]);
-
-  useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
@@ -61,6 +59,11 @@ export default function PapersPage() {
   const [pageState, setPageState] = useState({ key: "", page: 0 });
   const page = pageState.key === filterKey ? pageState.page : 0;
   const setPage = (value: number) => setPageState({ key: filterKey, page: value });
+
+  if (prevSearchQuery !== searchQuery) {
+    setPrevSearchQuery(searchQuery);
+    setQuery(searchQuery);
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ["papers", filterKey, page],

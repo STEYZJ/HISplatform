@@ -48,6 +48,7 @@ const COLUMNS: ColumnDef[] = [
 const DESC_FIRST: RunsSortKey[] = ["oa", "aa", "kappa", "seed", "duration", "created_at"];
 const STORAGE_KEY = "hsi:run-columns";
 
+// oxlint-disable-next-line react/only-export-components -- sort helper is exported alongside the table for pages and tests
 export function defaultSortDirection(key: RunsSortKey): "asc" | "desc" {
   return DESC_FIRST.includes(key) ? "desc" : "asc";
 }

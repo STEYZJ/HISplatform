@@ -1,0 +1,12 @@
+# Exact versions that determine the generated OpenAPI schema snapshot.
+# Keep these aligned with the environment used to update docs/openapi.json
+# so CI does not fail on upstream FastAPI/Pydantic schema drift.
+fastapi==0.162.5
+starlette==1.7.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pydantic-settings==2.15.0
+SQLAlchemy==2.0.58
+alembic==1.20.1
+typing-extensions==4.16.0
+anyio==4.13.0

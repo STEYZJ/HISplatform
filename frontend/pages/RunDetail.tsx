@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from 
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
 import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
-import { formatDateTime, formatDuration, formatMetric, metricTone, shortFingerprint } from "@/lib/format";
+import { formatDateTime, formatDuration, formatMetric, shortFingerprint } from "@/lib/format";
 
 const PHASES = ["train", "val", "test"];
 
@@ -22,26 +22,32 @@ export default function RunDetailPage() {
   const queryClient = useQueryClient();
   const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
   const [logs, setLogs] = useState("");
+  const [logsRunId, setLogsRunId] = useState<number | null>(null);
   const { data: run } = useQuery({
     queryKey: ["run", runId],
     queryFn: () => api.run(runId),
     refetchInterval: (q) => (q.state.data && ["running", "starting", "queued"].includes(q.state.data.status) ? 4000 : false),
   });
   const active = run ? ["queued", "starting", "running", "cancelling"].includes(run.status) : false;
+  const currentRunId = run?.id;
+
+  if (currentRunId != null && logsRunId !== currentRunId) {
+    setLogsRunId(currentRunId);
+    setLogs("");
+  }
 
   useEffect(() => {
-    if (!run) return;
+    if (currentRunId == null) return;
     if (active) {
-      setLogs("");
-      const unsubscribe = subscribeRunEvents(run.id, {
+      const unsubscribe = subscribeRunEvents(currentRunId, {
         onLog: (line) => setLogs((prev) => `${prev}${line}\n`),
-        onStatus: () => queryClient.invalidateQueries({ queryKey: ["run", run.id] }),
-        onDone: () => api.runLogs(run.id, 100000).then((payload) => setLogs(payload.text)).catch(() => undefined),
+        onStatus: () => queryClient.invalidateQueries({ queryKey: ["run", currentRunId] }),
+        onDone: () => api.runLogs(currentRunId, 100000).then((payload) => setLogs(payload.text)).catch(() => undefined),
       });
       return unsubscribe;
     }
-    api.runLogs(run.id, 100000).then((payload) => setLogs(payload.text)).catch(() => setLogs(""));
-  }, [run?.id, active, queryClient]);
+    api.runLogs(currentRunId, 100000).then((payload) => setLogs(payload.text)).catch(() => setLogs(""));
+  }, [currentRunId, active, queryClient]);
 
   const chartSeries = useMemo(() => {
     if (!run?.metrics_series) return [];
@@ -53,6 +59,8 @@ export default function RunDetailPage() {
   const map = run?.artifacts.find((item) => item.kind === "classification_map");
   const checkpoints = run?.checkpoints || [];
   const imported = run?.tags.includes("imported") ?? false;
+  const modelCapabilities = run?.model?.capabilities || {};
+  const modelSupportsInference = modelCapabilities.inference === true;
 
   if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
 
@@ -68,7 +76,7 @@ export default function RunDetailPage() {
           ) : (
             <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
           ))}
-          {canEdit && run.status === "completed" && run.model?.source_type === "native" && checkpoints.length > 0 && (
+          {canEdit && run.status === "completed" && modelSupportsInference && checkpoints.length > 0 && (
             <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
           )}
         </>

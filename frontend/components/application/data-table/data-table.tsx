@@ -421,6 +421,7 @@ export function DataTableExample({
     [avatarSize, size, localize],
   );
 
+  // oxlint-disable-next-line react/incompatible-library -- BoardUI template intentionally integrates TanStack Table
   const table = useReactTable({
     data,
     columns,

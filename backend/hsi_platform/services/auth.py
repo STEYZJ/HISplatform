@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import secrets
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -16,6 +21,224 @@ from ..models import User, UserSession, utcnow
 
 ROLES = ("admin", "researcher", "viewer")
 PASSWORD_ITERATIONS = 200_000
+
+
+def _now() -> float:
+    """Monotonic clock for the login limiter (isolated for tests)."""
+    return time.monotonic()
+
+
+@dataclass
+class _LimiterEntry:
+    failures: deque[float] = field(default_factory=deque)
+    locked_until: float = 0.0
+
+
+DEFAULT_LOGIN_LIMITER_MAX_ENTRIES = 10_000
+
+
+class LoginRateLimiter:
+    """Thread-safe in-memory sliding-window login failure limiter.
+
+    Three independent buckets are tracked:
+      * ``(ip, username)`` -- per-account/per-source failures
+        (``login_max_failures``);
+      * ``username`` across all IPs (``login_username_max_failures``) to stop
+        attackers from rotating source IPs;
+      * ``ip`` across all usernames (``login_ip_max_failures``) to stop
+        password spraying and username enumeration.
+
+    Each table has a hard capacity. Capacity pressure never evicts entries
+    with live failures or an active lockout: only truly expired entries are
+    purged, and when a table remains full new keys are simply not inserted.
+    Existing keys keep being checked and updated, so a flood of fresh
+    usernames cannot reset a target's counter or lockout.
+    """
+
+    _PURGE_INTERVAL_OPERATIONS = 256
+    _FULL_PURGE_COOLDOWN_OPERATIONS = 64
+
+    def __init__(self, max_entries: int = DEFAULT_LOGIN_LIMITER_MAX_ENTRIES) -> None:
+        self._lock = threading.Lock()
+        # Kept as the (ip, username) table for backwards compatibility.
+        self._entries: dict[tuple[str, str], _LimiterEntry] = {}
+        self._username_entries: dict[str, _LimiterEntry] = {}
+        self._ip_entries: dict[str, _LimiterEntry] = {}
+        self._max_entries = max(1, int(max_entries))
+        self._operations = 0
+        self._last_purge_operation = 0
+
+    @staticmethod
+    def _key(ip: str, username: str) -> tuple[str, str]:
+        return ((ip or "").strip(), (username or "").strip().lower())
+
+    @staticmethod
+    def _username_key(username: str) -> str:
+        return (username or "").strip().lower()
+
+    @staticmethod
+    def _ip_key(ip: str) -> str:
+        return (ip or "").strip()
+
+    def _bucket_targets(self, ip: str, username: str, settings) -> tuple[
+        tuple[dict, object, int], ...
+    ]:
+        return (
+            (self._entries, self._key(ip, username), int(settings.login_max_failures)),
+            (
+                self._username_entries,
+                self._username_key(username),
+                int(getattr(settings, "login_username_max_failures", 5)),
+            ),
+            (
+                self._ip_entries,
+                self._ip_key(ip),
+                int(getattr(settings, "login_ip_max_failures", 20)),
+            ),
+        )
+
+    @staticmethod
+    def _prune_entry(entry: _LimiterEntry, now: float, window_seconds: float) -> None:
+        while entry.failures and now - entry.failures[0] > window_seconds:
+            entry.failures.popleft()
+
+    @classmethod
+    def _purge_table_locked(cls, table: dict, now: float, window_seconds: float) -> None:
+        stale_keys = []
+        for key, entry in table.items():
+            if entry.locked_until > now:
+                continue
+            if entry.locked_until and entry.locked_until <= now:
+                # Lockout expired: start from a clean slate.
+                entry.locked_until = 0.0
+                entry.failures.clear()
+            cls._prune_entry(entry, now, window_seconds)
+            if not entry.failures:
+                stale_keys.append(key)
+        for key in stale_keys:
+            table.pop(key, None)
+
+    def _purge_stale_locked(self, now: float, window_seconds: float) -> None:
+        """Remove only truly expired entries; always keep live failures/locks."""
+        for table in (self._entries, self._username_entries, self._ip_entries):
+            self._purge_table_locked(table, now, window_seconds)
+
+    def check_allowed(self, ip: str, username: str) -> int:
+        settings = get_settings()
+        if int(settings.login_max_failures) <= 0:
+            return 0
+        window_seconds = max(0, int(settings.login_failure_window_minutes)) * 60
+        now = _now()
+        remaining = 0
+        with self._lock:
+            for table, key, threshold in self._bucket_targets(ip, username, settings):
+                if threshold <= 0:
+                    continue
+                entry = table.get(key)
+                if entry is None:
+                    continue
+                if entry.locked_until > now:
+                    remaining = max(
+                        remaining, max(1, int(math.ceil(entry.locked_until - now)))
+                    )
+                    continue
+                if entry.locked_until:
+                    # Lockout expired: start a clean slate.
+                    table.pop(key, None)
+                    continue
+                self._prune_entry(entry, now, window_seconds)
+                if not entry.failures:
+                    table.pop(key, None)
+        return remaining
+
+    def record_failure(self, ip: str, username: str) -> None:
+        settings = get_settings()
+        if int(settings.login_max_failures) <= 0:
+            return
+        window_seconds = max(0, int(settings.login_failure_window_minutes)) * 60
+        lockout_seconds = max(0, int(settings.login_lockout_minutes)) * 60
+        now = _now()
+        targets = [
+            target
+            for target in self._bucket_targets(ip, username, settings)
+            if target[2] > 0
+        ]
+        if not targets:
+            return
+        with self._lock:
+            self._operations += 1
+            if (
+                self._operations % self._PURGE_INTERVAL_OPERATIONS == 0
+                and len(self._entries)
+                + len(self._username_entries)
+                + len(self._ip_entries)
+                > 32
+            ):
+                self._purge_stale_locked(now, window_seconds)
+                self._last_purge_operation = self._operations
+            for table, key, threshold in targets:
+                entry = table.get(key)
+                if entry is None:
+                    if len(table) >= self._max_entries:
+                        if (
+                            self._operations - self._last_purge_operation
+                            >= self._FULL_PURGE_COOLDOWN_OPERATIONS
+                        ):
+                            self._purge_table_locked(table, now, window_seconds)
+                            self._last_purge_operation = self._operations
+                        if len(table) >= self._max_entries:
+                            # Table is full of live entries; refuse the new key
+                            # instead of dropping another target's history.
+                            continue
+                    entry = _LimiterEntry()
+                    table[key] = entry
+                if entry.locked_until and entry.locked_until <= now:
+                    entry.locked_until = 0.0
+                    entry.failures.clear()
+                self._prune_entry(entry, now, window_seconds)
+                entry.failures.append(now)
+                if len(entry.failures) >= threshold:
+                    entry.locked_until = now + lockout_seconds
+                    entry.failures.clear()
+
+    def clear(self, ip: str, username: str) -> None:
+        key = self._key(ip, username)
+        with self._lock:
+            self._entries.pop(key, None)
+            # A successful login proves ownership of this username, so reset
+            # both the (ip, username) and cross-IP username buckets. The IP
+            # bucket is intentionally kept: it guards against password
+            # spraying across accounts and must not be resettable by an
+            # attacker's own valid account behind a shared NAT.
+            self._username_entries.pop(self._username_key(username), None)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._username_entries.clear()
+            self._ip_entries.clear()
+            self._operations = 0
+            self._last_purge_operation = 0
+
+
+_login_limiter = LoginRateLimiter()
+
+
+def check_login_allowed(ip: str, username: str) -> int:
+    """Return remaining lockout seconds, or 0 when the attempt is allowed."""
+    return _login_limiter.check_allowed(ip, username)
+
+
+def record_login_failure(ip: str, username: str) -> None:
+    _login_limiter.record_failure(ip, username)
+
+
+def clear_login_failures(ip: str, username: str) -> None:
+    _login_limiter.clear(ip, username)
+
+
+def reset_login_limiter() -> None:
+    _login_limiter.reset()
 
 
 def hash_password(password: str) -> str:
@@ -86,10 +309,19 @@ def current_user(request: Request, session: Session) -> User | None:
     user = session.get(User, record.user_id)
     if user is None or not user.is_active:
         return None
-    record.last_seen_at = utcnow()
+    last_seen = record.last_seen_at
+    should_update = last_seen is None
+    if last_seen is not None:
+        if last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=timezone.utc)
+        threshold = max(0, int(settings.last_seen_update_seconds))
+        should_update = (now - last_seen).total_seconds() >= threshold
+    if should_update:
+        record.last_seen_at = now
     # Commit before the endpoint runs so this short write does not keep the
     # SQLite writer lock for the whole request (the audit middleware may need
-    # to write after the response is produced).
+    # to write after the response is produced). Even when last_seen is
+    # throttled this ends the read transaction.
     session.commit()
     return user
 

@@ -63,48 +63,48 @@ export type Stat = {
 };
 
 const DEFAULT_STATS: Stat[] = [
-  { icon: RiGroupLine, label: "Customers", value: "14,592", delta: "+5.3%", deltaColor: "lime" },
-  { icon: RiBox3Line, label: "Unit sold", value: "385", delta: "-2.1%", deltaColor: "rose" },
-  { icon: RiShoppingBasketLine, label: "Orders", value: "1,394", delta: "0.00%", deltaColor: "neutral" },
-  { icon: RiChatSmile2Line, label: "Support tickets", value: "708", delta: "+12.8%", deltaColor: "lime" },
+  { icon: RiGroupLine, label: "客户", value: "14,592", delta: "+5.3%", deltaColor: "lime" },
+  { icon: RiBox3Line, label: "售出件数", value: "385", delta: "-2.1%", deltaColor: "rose" },
+  { icon: RiShoppingBasketLine, label: "订单", value: "1,394", delta: "0.00%", deltaColor: "neutral" },
+  { icon: RiChatSmile2Line, label: "支持工单", value: "708", delta: "+12.8%", deltaColor: "lime" },
 ];
 
 const DEFAULT_FOOTER_STATS: Stat[] = [
   {
     icon: RiCoinsFill,
-    label: "Total revenue",
+    label: "总收入",
     value: "$152,313.92",
     delta: "16%",
     deltaColor: "lime",
     tone: "blue",
-    hint: "Gross revenue across every channel this month, before refunds. The change is against the same days last month.",
+    hint: "本月所有渠道在退款前的总收入，变化对比上月同期。",
   },
   {
     icon: RiShoppingBasket2Fill,
-    label: "Total orders",
+    label: "总订单",
     value: "25,162",
     delta: "20%",
     deltaColor: "lime",
     tone: "orange",
-    hint: "Checkouts completed this month, repeat purchases included. The change is against the same days last month.",
+    hint: "本月完成的结账订单（含复购），变化对比上月同期。",
   },
   {
     icon: RiGroupFill,
-    label: "New customers",
+    label: "新客户",
     value: "3,847",
     delta: "8.1%",
     deltaColor: "lime",
     tone: "purple",
-    hint: "People who bought for the first time this month. The change is against the same days last month.",
+    hint: "本月首次购买的客户，变化对比上月同期。",
   },
   {
     icon: RiRefund2Fill,
-    label: "Refunds",
+    label: "退款",
     value: "$4,209.44",
     delta: "2.4%",
     deltaColor: "rose",
     tone: "pink",
-    hint: "Value of orders refunded this month. Down is good here, so the change reads in red when refunds rise.",
+    hint: "本月退款订单金额；退款上升时会以红色显示。",
   },
 ];
 
@@ -170,7 +170,7 @@ function StatHint({ label, hint }: { label: string; hint: string }) {
       <Focusable>
         <button
           type="button"
-          aria-label={`About ${label}`}
+          aria-label={`关于${label}`}
           onClick={() => setOpen((isOpen) => !isOpen)}
           className="flex shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground-icon-secondary outline-none transition-colors duration-150 ease hover:text-foreground-icon-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
         >
@@ -249,7 +249,7 @@ function FooterStatCard({ stat }: { stat: Stat }) {
       {/* Footer band: comparison caption + delta pill on an inner tile */}
       <div className="mt-auto flex w-full items-center justify-between gap-2 rounded-2lg bg-background-inner-default py-1.5 pe-1.5 ps-2.5 shadow-card">
         <p className="truncate text-body-regular text-text-secondary">
-          {stat.caption ?? "From last month"}
+          {stat.caption ?? "较上月"}
         </p>
         <DeltaPill delta={stat.delta} deltaColor={stat.deltaColor} />
       </div>

@@ -12,6 +12,7 @@ export function TemplateMenuProvider({ languageSelector, children }: { languageS
   return <MenuContext.Provider value={languageSelector ?? null}>{children}</MenuContext.Provider>;
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useTemplateLanguageSelector() {
   return useContext(MenuContext);
 }
@@ -33,6 +34,7 @@ const dataText = new Set(["label", "title", "description", "subtitle", "header",
 const renderProps = new Set(["children", "cell", "header", "formatter", "tickFormatter", "labelFormatter", "renderItem", "node", "link", "tick", "label", "content", "renderValue"]);
 
 /** Translate rendered copy while preserving React nodes, collection IDs and callbacks. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function translateTemplateCopy<T>(value: T, translate: TemplateCopyTranslator): T {
   function visit(value: unknown, data = false): unknown {
     if (typeof value === "string") return data ? value : translate(value);
@@ -66,6 +68,7 @@ export function translateTemplateCopy<T>(value: T, translate: TemplateCopyTransl
 }
 
 /** Apply to a template component's returned JSX; copy updates through React, including portals. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useTemplateCopy() {
   const settings = useContext(CopyContext);
   return useMemo(() => <T,>(node: T): T => settings?.render ? settings.render(node) : settings ? translateTemplateCopy(node, settings.translate) : node, [settings]);

@@ -41,6 +41,7 @@ export type OrdersPoint = {
 };
 
 /** Twelve months that add up to the stat cards' total orders. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const ORDERS_DATA: OrdersPoint[] = [
   { label: "Jan", current: 1680, previous: 1510 },
   { label: "Feb", current: 1740, previous: 1480 },

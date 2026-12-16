@@ -25,6 +25,7 @@ import { cx } from "@/utils/cx";
 /** Scroll distance, in px, over which the fade ramps from 0 to 1. */
 export const SCROLL_FADE_DISTANCE = 24;
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useScrollFade(distance = SCROLL_FADE_DISTANCE) {
   const [progress, setProgress] = useState(0);
   const onScroll = useCallback(

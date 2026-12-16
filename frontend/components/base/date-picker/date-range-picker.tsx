@@ -1,7 +1,7 @@
 "use client";
 
 import { useTemplateCopy } from "@/components/foundations/template-copy/template-copy";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Dialog, I18nProvider, Popover, RangeCalendar } from "react-aria-components";
 import type { CalendarDate } from "@internationalized/date";
 import { RiCalendarLine } from "@remixicon/react";
@@ -43,7 +43,7 @@ export function DateRangePicker({
   onChange,
   isDisabled,
   className,
-  "aria-label": ariaLabel = "Date range",
+  "aria-label": ariaLabel = "日期范围",
   placeholder = "选择日期范围",
   cancelLabel = "取消",
   applyLabel = "应用",
@@ -56,13 +56,14 @@ export function DateRangePicker({
   const [pendingValue, setPendingValue] = useState<DateRange | null>(value ?? null);
   const [openKey, setOpenKey] = useState(0);
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(false);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
     if (isOpen) {
       setPendingValue(value ?? null);
       setOpenKey((key) => key + 1);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync on open only
-  }, [isOpen]);
+  }
 
   useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef]);
 

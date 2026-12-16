@@ -20,4 +20,4 @@ if [ -d frontend/node_modules ]; then
   VITE_PID=$!
 fi
 
-PYTHONPATH=backend python -m uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010 --reload
+PYTHONPATH=backend python -m uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010 --reload --no-proxy-headers

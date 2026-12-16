@@ -94,6 +94,7 @@ function remove(id: ToastId) {
 }
 
 /** Show a toast. Returns its id, for `toast.update` and `toast.dismiss`. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function toast(title: ReactNode, options?: ToastOptions): ToastId {
   return show(title, options);
 }
@@ -148,7 +149,7 @@ export function Toaster({
   position = "bottom-end",
   limit = 3,
   duration = 5000,
-  "aria-label": ariaLabel = "Notifications",
+  "aria-label": ariaLabel = "通知",
   closeLabel,
   className,
 }: ToasterProps) {

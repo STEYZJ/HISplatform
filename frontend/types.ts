@@ -357,6 +357,7 @@ export interface RunSummary {
     family: string;
     source_type: string;
     code_availability: string;
+    capabilities?: Record<string, unknown>;
   } | null;
   split: Split | null;
 }
@@ -546,13 +547,37 @@ export interface GpuDetail extends GpuInfo {
   process_count: number;
 }
 
+export type DiskLevel = "ok" | "warning" | "critical";
+
+export interface DiskInfo {
+  total: number;
+  used: number;
+  free: number;
+  /** 已使用百分比；旧后端可能不返回，前端按 used/total 回退计算。 */
+  percent_used?: number;
+  /** 磁盘水位状态；旧后端可能不返回，前端按 ok 处理。 */
+  level?: DiskLevel;
+  warn_threshold_percent?: number;
+  critical_threshold_percent?: number;
+}
+
 export interface StorageInfo {
   backend: { backend: string; ready: boolean; detail: string };
   database_bytes: number;
   object_count: number;
   object_bytes: number;
-  disk: { total: number; used: number; free: number };
+  disk: DiskInfo;
   paths: Record<string, string>;
+  /** 后端返回的中文磁盘/存储警告。 */
+  warnings?: string[];
+}
+
+export interface AuthStatus {
+  setup_required: boolean;
+  authenticated: boolean;
+  user: AuthUser | null;
+  /** 后端返回的密码策略提示（可选，兼容旧后端）。 */
+  password_hint?: string | null;
 }
 
 export interface RunActivity {

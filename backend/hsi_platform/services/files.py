@@ -94,7 +94,9 @@ def register_existing_key(
 def cleanup_orphan_files(session: Session, file_ids: list[int] | None = None) -> int:
     """Delete FileRecord rows no longer referenced by artifacts/checkpoints/etc."""
     stmt = select(FileRecord.id)
-    if file_ids:
+    if file_ids is not None:
+        if not file_ids:
+            return 0
         stmt = stmt.where(FileRecord.id.in_(set(file_ids)))
     removed = 0
     for file_id in session.scalars(stmt).all():

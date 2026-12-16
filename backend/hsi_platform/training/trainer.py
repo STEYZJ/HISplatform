@@ -482,11 +482,31 @@ def _train_sklearn(
     print(f"SVM test OA={metrics['oa']:.2f} AA={metrics['aa']:.2f} Kappa={metrics['kappa']:.2f}", flush=True)
     _add_metric(session, run, 1, "train", 0.0, classification_metrics(train_y, model.predict(train_x)), 0.0)
     _add_metric(session, run, 1, "test", 0.0, metrics, 0.0)
+    # Sessions disable autoflush, so flush the pending test row before
+    # save_final_metrics looks it up to enrich per-class/confusion details.
+    session.flush()
     save_final_metrics(session, run, 1, "test", metrics)
     _commit(session)
 
     model_path = work_dir / "best.joblib"
-    joblib.dump(model, model_path)
+    num_classes = int(version.classes or (int(np.max(gt)) if gt is not None and gt.size else 0))
+    if num_classes <= 0:
+        num_classes = int(np.max(split_data.train_labels)) + 1
+    # Store the estimator together with the preprocessing contract so inference
+    # can reproduce PCA and validate class/band counts without guessing.
+    joblib.dump(
+        {
+            "model": model,
+            "model_kind": "sklearn",
+            "model_slug": model_record.slug,
+            "bands": int(prepared.shape[2]),
+            "num_classes": num_classes,
+            "pca_components": pca_components,
+            "seed": run.seed,
+            "params": params,
+        },
+        model_path,
+    )
     map_labels = None
     if options["map_after_train"] and gt is not None:
         positions = np.column_stack(np.where(gt > 0))

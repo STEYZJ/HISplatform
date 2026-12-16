@@ -2,6 +2,7 @@ HISplatform environment snapshot
 ================================
 
 采集日期: 2026-12-03
+最后更新: 2026-12-16（P0-P3 加固：新增 alembic 1.20.1 / vitest 5.1.2 等，详见 pyproject.toml 与 frontend/package.json）
 采集方式:
   - ~/miniconda3/envs/hsi-platform/bin/python -m pip freeze
   - conda list -n hsi-platform
@@ -80,6 +81,7 @@ Web / 数据库 / 存储:
   pydantic-settings             2.15.0
   pydantic_core                 2.50.1
   SQLAlchemy                    2.0.58
+  alembic                       1.20.1
   python-multipart              0.0.32
   boto3                          1.44.18
   botocore                       1.44.18
@@ -147,6 +149,7 @@ npm:             10.9.3
   @types/react-dom              19.3.0
   playwright                    1.65.2
   oxlint                        1.96.0
+  vitest                        5.1.2
 
 UI 方案:
   - BoardUI 免费组件（源码位于 frontend/components，通过 @/ 别名引用），
@@ -176,7 +179,7 @@ License:        GNU AGPLv3
 
 注意:
   - MinIO 二进制不提交到 Git；由 scripts/setup_minio.sh 下载到 var/bin/。
-  - 当前 .env 使用本地对象存储 var/objects/：MinIO 在 /data2 上触发最低空闲水位，
+  - 当前 .env 使用本地对象存储 var/objects/：MinIO 数据目录所在分区触发最低空闲水位，
     无法写入；切换方式为 HISPLATFORM_STORAGE_BACKEND=minio。
 
 --------------------------------------------------------------------
@@ -228,13 +231,20 @@ License:        GNU AGPLv3
    checkpoint bundle、docker 运行时和 sandbox。
 
 7) 前端测试
+   单元测试：vitest 5.1.2（`cd frontend && npm test`），6 个测试文件 43 个用例
+   （format/cx/tags/storage/papers meta/password-policy）；oxlint 0 errors 0 warnings。
    Playwright 1.65.2（devDependency），Chromium headless 已下载；
    `cd frontend && npm run ui-smoke` 会检查页面加载、console/page errors、
    横向溢出、移动端导航和截图，输出到 var/ui-smoke/。
 
 6) 自动化测试
-   tests/ 有 50 个 pytest 用例，覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、
-   原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库和知识图谱。
+   tests/ 当前 115 个 pytest 用例（2026-12-16 更新；原 52 + 本轮新增 63：认证安全 12、
+   一致性巡检 13、迁移 10、保留策略 11、备份脚本 5、SVM 推理 4、外部推理 6、OpenAPI 契约 2），
+   覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、
+   split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库、
+   知识图谱、认证安全、巡检、迁移、保留策略、备份脚本、SVM/外部推理和 OpenAPI 契约。
+   CI：.github/workflows/ci.yml（后端 Python 3.10 + CPU torch + pytest + OpenAPI
+   契约检查；前端 Node 22 + npm ci + lint + test + build）。
 
 7) 外部模型环境
    当前 adapters/*.yml 通过 python_env 指定外部 conda 环境（多为 Mamba_test），
@@ -269,7 +279,7 @@ License:        GNU AGPLv3
    - Settings 页通过 GET /api/system/tmux 读取所有 tmux 会话，并标记平台 run。
 
 11) 对象存储当前状态
-   本机 /data2 仅剩约 45 GB（7.3 TB 文件系统的 0.6%），MinIO 触发 5% 最低空闲
+   本机数据目录所在分区仅剩约 45 GB（7.3 TB 文件系统的 0.6%），MinIO 触发 5% 最低空闲
    水位，无法写入新对象；已将 MinIO 中 8898 个对象迁移到项目内本地对象存储
    var/objects（16.5 GB），并将 .env 设置为 HISPLATFORM_STORAGE_BACKEND=local。
    平台仍通过 ObjectStore 抽象读写大文件，SQLite 不保存二进制；如需恢复 MinIO，
@@ -286,8 +296,11 @@ License:        GNU AGPLv3
    密码 PBKDF2-SHA256（200000 次迭代、随机盐）；会话 HttpOnly Cookie，默认 7 天。
    首次访问 users 为空时显示创建管理员页面；管理员可添加用户、调整角色、
    停用账号、重置密码；所有写接口由后端角色校验，viewer 只读。
+   登录失败限流：内存滑动窗口，默认 15 分钟内失败 5 次锁定 15 分钟，返回 429 + Retry-After；
+   last_seen_at 写入默认按 300 秒节流；/api/auth/status 返回 password_hint。
    当前测试账号已清理，数据库处于“首次创建管理员”状态。
-   tests/conftest.py 通过 HISPLATFORM_AUTH_DISABLED=1 保留原有 API 测试。
+   tests/conftest.py 通过 HISPLATFORM_AUTH_DISABLED=1 保留原有 API 测试，并用
+   HISPLATFORM_ROOT_DIR 隔离临时目录。
 
 14) AI 设计技能（Impeccable）
    版本：skill 4.13.2 / engine 0.1.36，用户级安装，不在仓库内。
@@ -300,7 +313,7 @@ License:        GNU AGPLv3
    - 使用：在 AI 编码工具对话中输入 /impeccable 或 /impeccable init。
 
 15) 论文库（Paper Library）
-   - 新增 papers / paper_tags / paper_contents 三张表（ORM 共 40 张表）；PDF 存
+   - 新增 papers / paper_tags / paper_contents 三张表（当时 ORM 共 40 张表；当前 ORM 共 42 张表）；PDF 存
      对象存储，键为 papers/{uuid}.pdf，元数据由 files 表索引；SQLite 不存二进制。
    - 侧栏「论文库」路径 /papers，详情页 /papers/:id；支持上传单个 PDF 或
      ZIP/TAR 压缩包、编辑标题/作者/期刊/年份/DOI/链接/摘要、标签、阅读状态
@@ -319,7 +332,7 @@ License:        GNU AGPLv3
      导入；标题/作者/期刊/DOI 优先取 model_literature.json、dataset_literature.json
      的 pdf 字段，其次读取 PDF 内嵌元数据（pdfinfo），再按 Zotero / 下载文件名
      解析；按 SHA-256、DOI、规范化标题和近似标题去重。
-   - 已从 /data2/lzj/lab、/data2/lzj/lab2 的论文/参考文献/reference_pdf 目录
+   - 已从 ../lab、../lab2 的论文/参考文献/reference_pdf 目录
      扫描 126 个 PDF，按内容哈希、文件名和标题去重后复制 78 篇到
      data/literature/（加上原有 18 篇共 96 个文件），入库 95 篇并手工修正
      7 条元数据、删除 1 篇重复记录；当前库内 94 篇，94 个文件全部有
@@ -367,12 +380,12 @@ License:        GNU AGPLv3
 8. 容器化运行时（可选）
 --------------------------------------------------------------------
 
-Docker CLI:     /usr/bin/docker（daemon 存在；lzj 已加入 docker 组，当前 shell 可用 sg docker）
+Docker CLI:     /usr/bin/docker（daemon 存在；当前用户已加入 docker 组，当前 shell 可用 sg docker）
 Docker 镜像:    hsi-model-runner:cu118（15.9GB，已构建；容器内 torch 2.3.1+cu118 / CUDA True / 2 GPUs；timm 0.9.16）
 镜像基础:       ubuntu:24.04（本地已有）+ conda-pack Mamba_test
 环境打包:       conda-pack -n Mamba_test -> /opt/env
 运行方式:       HISPLATFORM_MODEL_RUNTIME=docker（本地 .env 已启用；GCN 适配器 runtime=host）
-注意:           lzj 已执行 usermod；旧 shell 需要重新登录或使用 sg docker。
+注意:           当前用户已执行 usermod；旧 shell 需要重新登录或使用 sg docker。
                 GCN 的 TF1 环境不在该镜像中，适配器显式 runtime=host。
 
 --------------------------------------------------------------------
@@ -381,7 +394,7 @@ AI Agent / Orca（2026-12-04 验证）
 
 运行方式:       平台嵌入 Orca 自带的完整 Web 客户端（iframe），
                不自建 agent 运行时、路由或聊天 UI。
-Orca:          1.4.269  /home/lzj/.local/bin/orca（桌面运行时已运行）
+Orca:          1.4.269  ~/.local/bin/orca（桌面运行时已运行）
 Orca Web:      由 `orca pair --json` 返回 webClientUrl；平台通过 GET /api/agent/orca/web
                生成同源地址 /orca/web-index.html#pairing=....
                HTTP 资源走 /orca/*，WebSocket 走 /orca/ws，浏览器只需访问平台端口。
@@ -410,7 +423,7 @@ Orca 工作区:
 --------------------------------------------------------------------
 
 自动任务引擎:   ZCode CLI + DeepSeek（后台 AgentTask worker）
-默认 ZCode:     /home/lzj/.zcode/server/bin/zcode
+默认 ZCode:     ~/.zcode/server/bin/zcode
 调用方式:       zcode -p "Read and execute spec ..." --cwd <repo> --json --mode yolo --locale zh-CN
 任务目录:       var/work/agent/tasks/<task_id>/{spec.md,context.json,result.json,agent.log}
 平台工具桥:     PYTHONPATH=backend python -m hsi_platform.cli ...
@@ -425,7 +438,7 @@ Orca 生命周期:  attach-first；平台自己启动的 serve 退出时停止�
 --------------------------------------------------------------------
 
 draw.io CLI:    32.3.0（桌面版 AppImage 解包目录）
-本机路径:       /data2/lzj/lab/Mamba_test/tools/squashfs-root/drawio
+本机路径:       ../lab/Mamba_test/tools/squashfs-root/drawio
 调用方式:       cd /tmp && export HOME=/tmp/drawio_home && mkdir -p $HOME
                 xvfb-run -a <drawio> --no-sandbox --disable-gpu -x -f png -e -s 1.5 -o out.png in.drawio
 SVG 导出:       ... -x -f svg -e --embed-svg-fonts false -o out.svg in.drawio

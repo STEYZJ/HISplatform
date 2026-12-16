@@ -322,6 +322,7 @@ function InlineScaled({
  * base card sets its own `xl:` heights, which a bare override would leave
  * standing.
  */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const TEMPLATE_CARD = {
   className: "h-auto xl:h-auto",
   previewClassName:
@@ -809,6 +810,7 @@ export type PreviewOptions = {
     previewClassName?: string;
   };
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const FREE_PREVIEW_OPTIONS: Record<string, PreviewOptions> = {
   "/components/data-grid": { fade: true },
   "/components/data-table": { fade: true },
@@ -850,6 +852,7 @@ function DataGridPreview() {
   ));
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const FREE_COMPONENT_PREVIEWS: Partial<Record<PreviewHref, () => React.ReactElement>> = {
   "/components/data-grid": DataGridPreview,
   "/components/data-table": DataTablePreview,

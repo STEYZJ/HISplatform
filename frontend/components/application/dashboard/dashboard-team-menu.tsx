@@ -7,17 +7,11 @@ import { useState, useSyncExternalStore, type ComponentType, type ReactNode } fr
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/src/auth/AuthContext";
 import {
-  RiBankCardLine,
-  RiBankLine,
-  RiBox3Line,
   RiFileListLine,
   RiFolder6Line,
   RiGroupLine,
   RiLogoutBoxRLine,
-  RiMessage2Line,
-  RiNotification3Line,
   RiPaletteLine,
-  RiSchoolLine,
   RiShieldUserLine,
   RiUserLine,
 } from "@remixicon/react";
@@ -182,7 +176,7 @@ export function DashboardTeamMenu({
           <Collapsible collapsed={collapsed}>
             <span className="flex min-w-0 flex-col items-start justify-center">
               <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
-              <span className="text-body-regular whitespace-nowrap text-text-secondary">@{user?.username || "local"}</span>
+              <span className="text-body-regular whitespace-nowrap text-text-secondary">{user?.username ? `@${user.username}` : "本地用户"}</span>
             </span>
           </Collapsible>
         </span>
@@ -206,7 +200,7 @@ export function DashboardTeamMenu({
           "data-[exiting]:opacity-0 data-[exiting]:scale-95 data-[exiting]:blur-[2px]",
         )}
       >
-        <AriaDialog aria-label="HIS Lab menu" className="flex flex-col gap-[7px] outline-none">
+        <AriaDialog aria-label="HIS 平台菜单" className="flex flex-col gap-[7px] outline-none">
           {/* Header — also a shortcut to the personal account page */}
           <AriaButton
             type="button"
@@ -223,7 +217,7 @@ export function DashboardTeamMenu({
             <Avatar size="md" color="blue" initials={displayName.slice(0, 1).toUpperCase()} alt={displayName} />
             <div className="flex min-w-0 flex-col items-start justify-center">
               <span className="text-body-medium whitespace-nowrap text-text-primary">{displayName}</span>
-              <span className="text-body-regular whitespace-nowrap text-text-secondary">@{user?.username || "local"}</span>
+              <span className="text-body-regular whitespace-nowrap text-text-secondary">{user?.username ? `@${user.username}` : "本地用户"}</span>
             </div>
           </AriaButton>
 
@@ -235,7 +229,7 @@ export function DashboardTeamMenu({
                   <div className="flex w-full items-center justify-between gap-2.5 rounded-2lg px-2 py-1">
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <RiPaletteLine className="size-5 shrink-0 text-foreground-icon-secondary" aria-hidden />
-                      <span className="truncate text-body-medium text-text-primary">Appearance</span>
+                      <span className="truncate text-body-medium text-text-primary">外观</span>
                     </span>
                     <ThemeToggle appearance="segmented" size="small" className="shrink-0" />
                   </div>

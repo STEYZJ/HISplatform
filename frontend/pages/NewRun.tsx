@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { RiArrowRightLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
@@ -61,7 +61,6 @@ export default function NewRunPage() {
   const [device, setDevice] = useState("auto");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
-  const preferredDatasetApplied = useRef(false);
 
   const model = models?.find((item) => item.id === modelId) || null;
   const familyOptions = useMemo(() => {
@@ -92,19 +91,34 @@ export default function NewRunPage() {
   const primaryDataset = selectedDatasets[0] || null;
   const availableVersion = primaryDataset?.latest_version || null;
 
-  useEffect(() => {
-    if (!visibleModels.length) return;
-    if (!modelId || !visibleModels.some((item) => item.id === modelId)) {
+  const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual"];
+
+  // 以下状态同步都在渲染阶段根据异步查询结果/派生值一次性校正，
+  // 避免在 effect 中同步 setState 造成额外渲染。
+  const visibleModelsKey = visibleModels.map((item) => item.id).join(",");
+  const [prevVisibleModelsKey, setPrevVisibleModelsKey] = useState(visibleModelsKey);
+  if (prevVisibleModelsKey !== visibleModelsKey) {
+    setPrevVisibleModelsKey(visibleModelsKey);
+    if (visibleModels.length && (!modelId || !visibleModels.some((item) => item.id === modelId))) {
       setModelId(visibleModels[0].id);
     }
-  }, [visibleModels, modelId]);
-  useEffect(() => {
-    if (!model) return;
-    setDatasetIds((prev) => prev.filter((id) => compatibleDatasets.some((dataset) => dataset.id === id)));
-  }, [model?.id, compatibleDatasets]);
-  useEffect(() => {
-    if (preferredDatasetApplied.current || !datasets || !model) return;
-    preferredDatasetApplied.current = true;
+  }
+
+  const compatibleDatasetsKey = compatibleDatasets.map((dataset) => dataset.id).join(",");
+  const [prevCompatibleDatasetsKey, setPrevCompatibleDatasetsKey] = useState(compatibleDatasetsKey);
+  if (prevCompatibleDatasetsKey !== compatibleDatasetsKey) {
+    setPrevCompatibleDatasetsKey(compatibleDatasetsKey);
+    if (model) {
+      setDatasetIds((prev) => {
+        const next = prev.filter((id) => compatibleDatasets.some((dataset) => dataset.id === id));
+        return next.length === prev.length ? prev : next;
+      });
+    }
+  }
+
+  const [preferredDatasetApplied, setPreferredDatasetApplied] = useState(false);
+  if (!preferredDatasetApplied && datasets && model) {
+    setPreferredDatasetApplied(true);
     const preferred = datasets.find((item) => (
       item.id === initialDatasetId || item.latest_version?.id === initialVersionId
     ));
@@ -113,34 +127,40 @@ export default function NewRunPage() {
     } else if (compatibleDatasets.length) {
       setDatasetIds([compatibleDatasets[0].id]);
     }
-  }, [datasets, model, compatibleDatasets, initialDatasetId, initialVersionId]);
-  useEffect(() => {
-    if (!multiple) return;
-    if ((["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
-      setSplitSelection(emptySplitSelection());
+  }
+
+  if ((multiple || !datasetIds.length) && linkedSplitModes.includes(splitSelection.mode)) {
+    setSplitSelection(emptySplitSelection());
+  }
+
+  const [defaultsSource, setDefaultsSource] = useState<{
+    modelId: number | null;
+    trainingMeta: typeof trainingMeta;
+    datasetId: number | null;
+  }>({ modelId: null, trainingMeta: undefined, datasetId: null });
+  const currentModelId = model?.id ?? null;
+  const currentDatasetId = primaryDataset?.id ?? null;
+  if (
+    defaultsSource.modelId !== currentModelId
+    || defaultsSource.trainingMeta !== trainingMeta
+    || defaultsSource.datasetId !== currentDatasetId
+  ) {
+    setDefaultsSource({ modelId: currentModelId, trainingMeta, datasetId: currentDatasetId });
+    if (model) {
+      const defaults: Record<string, unknown> = { ...(model.defaults || {}) };
+      if (model.source_type === "native" && trainingMeta?.native) {
+        trainingMeta.native.forEach((item: ParamSpec) => { defaults[item.key] = item.default; });
+        if (model.defaults?._pca_components !== undefined) defaults.pca_components = model.defaults._pca_components;
+        if (primaryDataset) defaults.patch_size = primaryDataset.default_patch_size || 13;
+      }
+      setValues(defaults);
     }
-  }, [multiple, splitSelection.mode]);
-  useEffect(() => {
-    if (!datasetIds.length && (["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
-      setSplitSelection(emptySplitSelection());
-    }
-  }, [datasetIds.length, splitSelection.mode]);
-  useEffect(() => {
-    if (!model) return;
-    const defaults: Record<string, unknown> = { ...(model.defaults || {}) };
-    if (model.source_type === "native" && trainingMeta?.native) {
-      trainingMeta.native.forEach((item: ParamSpec) => { defaults[item.key] = item.default; });
-      if (model.defaults?._pca_components !== undefined) defaults.pca_components = model.defaults._pca_components;
-      if (primaryDataset) defaults.patch_size = primaryDataset.default_patch_size || 13;
-    }
-    setValues(defaults);
-  }, [model?.id, trainingMeta, primaryDataset?.id]);
+  }
 
   const schema: ParamSpec[] = model ? (model.source_type === "native" ? [...(model.param_schema || []), ...(trainingMeta?.native || [])] : model.param_schema || []) : [];
   const modelSchema = schema.filter((item) => !EXPERIMENT_PARAM_KEYS.has(item.key));
   const experimentParams = schema.filter((item) => EXPERIMENT_PARAM_KEYS.has(item.key));
 
-  const linkedSplitModes: SplitSelection["mode"][] = ["existing", "manual"];
   const updateDatasetSelection = (next: number[]) => {
     setDatasetIds(next);
     if (linkedSplitModes.includes(splitSelection.mode)) {
@@ -398,7 +418,7 @@ export default function NewRunPage() {
         <SectionHeader title="4 · 实验设置" subtitle="训练、种子与备注" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
-          <Input label="重复次数（多 seed）" type="number" value={repeats} onChange={setRepeats} />
+          <Input label="重复次数（多种子）" type="number" value={repeats} onChange={setRepeats} />
           <Select label="设备" selectedKey={device} onSelectionChange={(key) => setDevice(String(key))}>
             <SelectItem id="auto">自动选择</SelectItem>
             <SelectItem id="cpu">CPU</SelectItem>

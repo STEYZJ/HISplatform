@@ -95,7 +95,7 @@ export function Announcement({
   onAction,
   dismissible = false,
   onClose,
-  closeLabel = "Dismiss",
+  closeLabel = "关闭",
   introDelay,
   className,
   ref,

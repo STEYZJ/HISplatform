@@ -1,16 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { RiAddLine, RiDatabase2Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
+import { RiDatabase2Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
 import { api, MAX_UPLOAD_BYTES, UPLOAD_LIMIT_LABEL, toast, uploadDataset } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate } from "@/lib/format";
-import type { Dataset } from "@/types";
 
 export default function DatasetsPage() {
   const queryClient = useQueryClient();

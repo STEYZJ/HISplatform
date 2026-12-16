@@ -1,6 +1,7 @@
 import type {
   AgentHealth,
   AgentTask,
+  AuthStatus,
   PlatformSettingsResponse,
   OrcaStatus,
   OrcaWebClient,
@@ -69,7 +70,7 @@ function qs(params: Record<string, string | number | boolean | null | undefined>
 
 export const api = {
   dashboard: () => request<Dashboard>("/dashboard"),
-  authStatus: () => request<{ setup_required: boolean; authenticated: boolean; user: AuthUser | null }>("/auth/status"),
+  authStatus: () => request<AuthStatus>("/auth/status"),
   authSetup: (payload: { username: string; display_name: string; password: string }) =>
     request<{ user: AuthUser }>("/auth/setup", { method: "POST", body: JSON.stringify(payload) }),
   authLogin: (payload: { username: string; password: string }) =>

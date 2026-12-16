@@ -22,6 +22,8 @@ frontend/
 ```bash
 npm install
 npm run dev        # Vite 开发服务器，端口 5174，/api 代理到 8010
+npm run lint       # oxlint 静态检查
+npm test           # vitest 单元测试
 npm run build      # tsc -b + vite build，输出 dist/
 npm run ui-smoke   # 需要 API 已在 8010 运行
 ```

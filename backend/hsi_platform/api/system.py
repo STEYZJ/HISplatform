@@ -171,6 +171,19 @@ def _relative(path: Path, root: Path) -> str:
         return str(path)
 
 
+def _format_bytes(value: int | float) -> str:
+    size = float(value or 0)
+    units = ("B", "KB", "MB", "GB", "TB")
+    unit = units[0]
+    for unit in units:
+        if abs(size) < 1024 or unit == units[-1]:
+            break
+        size /= 1024
+    if unit == "B":
+        return f"{int(size)} B"
+    return f"{size:.1f} {unit}"
+
+
 def _storage(session: Session) -> dict:
     settings = get_settings()
     store = get_object_store()
@@ -182,9 +195,38 @@ def _storage(session: Session) -> dict:
     stored = session.execute(
         select(func.count(FileRecord.id), func.coalesce(func.sum(FileRecord.size), 0))
     ).one()
+    warnings: list[str] = []
     try:
         usage = shutil.disk_usage(settings.root_dir)
-        disk = {"total": usage.total, "used": usage.used, "free": usage.free}
+        total = int(usage.total)
+        used = int(usage.used)
+        free = int(usage.free)
+        percent_used = round(used / total * 100, 1) if total > 0 else 0.0
+        warn_threshold = int(settings.disk_warn_percent)
+        critical_threshold = int(settings.disk_critical_percent)
+        if percent_used >= critical_threshold:
+            level = "critical"
+        elif percent_used >= warn_threshold:
+            level = "warning"
+        else:
+            level = "ok"
+        disk = {
+            "total": total,
+            "used": used,
+            "free": free,
+            "percent_used": percent_used,
+            "level": level,
+            "warn_threshold_percent": warn_threshold,
+            "critical_threshold_percent": critical_threshold,
+        }
+        if level == "critical":
+            warnings.append(
+                f"磁盘空间严重不足：已使用 {percent_used:.1f}%（剩余 {_format_bytes(free)}），请立即清理或迁移数据"
+            )
+        elif level == "warning":
+            warnings.append(
+                f"磁盘空间不足：已使用 {percent_used:.1f}%（剩余 {_format_bytes(free)}），建议尽快清理"
+            )
     except Exception:
         disk = {}
     return {
@@ -193,6 +235,7 @@ def _storage(session: Session) -> dict:
         "object_count": int(stored[0] or 0),
         "object_bytes": int(stored[1] or 0),
         "disk": disk,
+        "warnings": warnings,
         "paths": {
             "root": ".",
             "var": "var",

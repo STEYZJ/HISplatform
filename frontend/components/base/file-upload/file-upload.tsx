@@ -40,6 +40,7 @@ export interface FileUploadProps {
   className?: string;
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function formatFileSize(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 * 1024) {
@@ -155,12 +156,12 @@ export function FileUpload({
   const startUpload = (nextFile: File) => {
     const extension = extensionFor(nextFile.name);
     if (!allowedExtensions.map((value) => value.toLowerCase()).includes(extension)) {
-      setRejection(`Only ${allowedExtensions.map((value) => value.toUpperCase()).join(", ")} files are supported`);
+      setRejection(`仅支持 ${allowedExtensions.map((value) => value.toUpperCase()).join("、")} 文件`);
       timers.current.push(setTimeout(() => setRejection(null), 2600));
       return;
     }
     if (nextFile.size > maxBytes) {
-      setRejection(`That file is larger than ${formatFileSize(maxBytes)}`);
+      setRejection(`文件大小不能超过 ${formatFileSize(maxBytes)}`);
       timers.current.push(setTimeout(() => setRejection(null), 2600));
       return;
     }
@@ -206,7 +207,7 @@ export function FileUpload({
       ref={boxRef}
       role="button"
       tabIndex={busy ? -1 : 0}
-      aria-label="Upload a file"
+      aria-label="拖拽或选择文件上传"
       onClick={() => !busy && inputRef.current?.click()}
       onKeyDown={(event) => {
         if (!busy && (event.key === "Enter" || event.key === " ")) {
@@ -236,7 +237,7 @@ export function FileUpload({
       <input
         ref={inputRef}
         type="file"
-        aria-label="Choose a file to upload"
+        aria-label="选择要上传的文件"
         accept={allowedExtensions.map((extension) => `.${extension}`).join(",")}
         className="sr-only"
         tabIndex={-1}
@@ -324,12 +325,12 @@ export function FileUpload({
           >
             {rejection ?? (
               <>
-                Drag and drop to upload or <span className="text-accent-500">select</span>
+                拖拽文件到此处或 <span className="text-accent-500">选择文件</span>
               </>
             )}
           </p>
           <p className="t-stagger-line t-stagger-line--3 text-body-2-regular text-text-tertiary">
-            {allowedLabel} (max {formatFileSize(maxBytes)})
+            {allowedLabel}（最大 {formatFileSize(maxBytes)}）
           </p>
         </div>
       </div>
@@ -354,8 +355,7 @@ export function FileUpload({
               staggerLine(uploadingLine),
             )}
           >
-            Uploading {file ? formatFileSize(file.size) : ""}
-            ...
+            正在上传 {file ? formatFileSize(file.size) : ""}…
           </p>
           <p
             className={cx(
@@ -363,7 +363,7 @@ export function FileUpload({
               staggerLine(completeLine),
             )}
           >
-            Uploaded successfully!
+            上传成功！
           </p>
         </div>
       </div>

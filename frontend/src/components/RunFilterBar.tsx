@@ -18,6 +18,7 @@ export interface RunFilterState {
   q: string;
 }
 
+// oxlint-disable-next-line react/only-export-components -- filter state helpers are exported alongside the filter bar for pages and tests
 export const EMPTY_RUN_FILTERS: RunFilterState = {
   modelId: "",
   datasetId: "",
@@ -165,6 +166,7 @@ export function RunFilterBar({
   );
 }
 
+// oxlint-disable-next-line react/only-export-components -- filter state helpers are exported alongside the filter bar for pages and tests
 export function runFilterParams(filters: RunFilterState, limit: number, offset: number, sort?: { key: string; dir: "asc" | "desc" }) {
   return {
     status: filters.status || undefined,

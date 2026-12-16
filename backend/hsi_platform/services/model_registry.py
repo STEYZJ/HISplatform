@@ -111,6 +111,8 @@ def _upsert_model(
 
 
 def sync_native_models(session: Session) -> list[ModelRegistry]:
+    from .adapters import normalize_capabilities
+
     records: list[ModelRegistry] = []
     for spec in native_specs():
         record = _upsert_model(
@@ -130,16 +132,18 @@ def sync_native_models(session: Session) -> list[ModelRegistry]:
             supported_datasets=["*"],
             param_schema=spec.param_schema,
             defaults=spec.defaults,
-            capabilities={
-                "per_epoch_metrics": True,
-                "classification_map": True,
-                "checkpoints": True,
-                "inference": (not spec.sklearn),
-                "sklearn": spec.sklearn,
-                "input_type": spec.input_type,
-                "requires_patch": spec.requires_patch,
-                "backend": "sklearn" if spec.sklearn else "torch",
-            },
+            capabilities=normalize_capabilities(
+                {
+                    "per_epoch_metrics": True,
+                    "classification_map": True,
+                    "checkpoints": True,
+                    "inference": True,
+                    "sklearn": spec.sklearn,
+                    "input_type": spec.input_type,
+                    "requires_patch": spec.requires_patch,
+                    "backend": "sklearn" if spec.sklearn else "torch",
+                }
+            ),
             meta={},
             status="ready",
         )
@@ -152,7 +156,7 @@ def sync_native_models(session: Session) -> list[ModelRegistry]:
 
 
 def sync_adapters(session: Session) -> list[ModelRegistry]:
-    from .adapters import load_adapter_files
+    from .adapters import load_adapter_files, normalize_capabilities
 
     settings = get_settings()
     records: list[ModelRegistry] = []
@@ -174,7 +178,7 @@ def sync_adapters(session: Session) -> list[ModelRegistry]:
             supported_datasets=spec.supported_datasets,
             param_schema=spec.param_schema,
             defaults=spec.defaults,
-            capabilities=spec.capabilities,
+            capabilities=normalize_capabilities(spec.capabilities),
             meta=spec.meta,
             status="unknown",
         )

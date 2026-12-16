@@ -17,7 +17,7 @@ import { tagLabel } from "@/lib/tags";
 import { formatDate } from "@/lib/format";
 
 export function AccountSettings() {
-  const { user, refresh } = useAuth();
+  const { user, refresh, passwordHint } = useAuth();
   const [displayName, setDisplayName] = useState(user?.display_name || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -94,7 +94,7 @@ export function AccountSettings() {
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           <Input label="显示名称" value={displayName} onChange={setDisplayName} />
           <Input label="当前密码" type="password" value={currentPassword} onChange={setCurrentPassword} placeholder="修改密码时填写" />
-          <Input label="新密码" type="password" value={newPassword} onChange={setNewPassword} placeholder="至少 8 位" />
+          <Input label="新密码" type="password" value={newPassword} onChange={setNewPassword} placeholder="至少 8 位" hint={passwordHint} />
         </div>
         <Button className="mt-4" variant="secondary" onClick={save} disabled={busy || Boolean(newPassword) && (!currentPassword || newPassword.length < 8)}>
           保存账号设置

@@ -17,8 +17,10 @@ import { ProgressBar } from "@/components/base/progress/progress";
 import { RunsTable } from "@/src/components/RunsTable";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { DiskWarning } from "@/src/components/DiskWarning";
 import { Tag } from "@/src/components/Tag";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
+import { diskLevel, diskPercentUsed } from "@/lib/storage";
 import { useAuth } from "@/src/auth/AuthContext";
 import { GpuDetailModal } from "@/src/components/GpuDetailModal";
 import { ActivityHeatmap } from "@/src/components/ActivityHeatmap";
@@ -70,6 +72,9 @@ export default function DashboardPage() {
     { icon: RiContrastLine, label: "运行中 / 排队", value: `${data.counts.running} / ${data.counts.queued}`, delta: "实时", deltaColor: "neutral", href: "/runs?status=running", onClick: () => navigate("/runs?status=running") },
   ];
   const tmuxSessions = data.tmux?.sessions || [];
+  const disk = data.storage.disk;
+  const diskPercent = diskPercentUsed(disk);
+  const diskStatus = diskLevel(disk);
 
   return (
     <AppFrame
@@ -143,7 +148,17 @@ export default function DashboardPage() {
           </Surface>
 
           <Surface className="flex flex-1 flex-col">
-            <SectionHeader title="存储" subtitle={data.storage.backend.backend} actions={<span className="inline-flex items-center gap-1.5 text-caption-1-medium text-status-lime-text"><span className="size-1.5 rounded-full bg-green-500" />就绪</span>} />
+            <SectionHeader
+              title="存储"
+              subtitle={data.storage.backend.backend}
+              actions={(
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusChip domain="disk_status" status={diskStatus} />
+                  <StatusChip domain="system_status" status={data.storage.backend.ready ? "ready" : "failed"} />
+                </div>
+              )}
+            />
+            <DiskWarning storage={data.storage} className="mt-4" />
             <div className="mt-4 grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-background-primary-default p-3">
                 <div className="text-caption-2-medium text-text-tertiary">对象</div>
@@ -169,13 +184,13 @@ export default function DashboardPage() {
             <div className="mt-4 xl:mt-auto xl:pt-4">
               <div className="mb-1.5 flex justify-between text-caption-1-medium text-text-tertiary">
                 <span>平台盘剩余</span>
-                <span className="font-mono">{formatBytes(data.storage.disk.free)}</span>
+                <span className="font-mono">{formatBytes(disk.free)} · 已用 {diskPercent.toFixed(1)}%</span>
               </div>
               <ProgressBar
                 aria-label="平台磁盘使用"
-                value={data.storage.disk.used}
+                value={disk.used}
                 minValue={0}
-                maxValue={data.storage.disk.total}
+                maxValue={disk.total}
                 showValueLabel={false}
               />
             </div>
@@ -196,7 +211,7 @@ export default function DashboardPage() {
                 <span className="w-5 text-center font-mono text-caption-1-medium text-text-tertiary">{index + 1}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body-medium text-text-primary">{run.name}</span>
-                  <span className="block text-caption-2-regular text-text-tertiary">{run.model?.name} · {run.dataset?.slug} · seed {run.seed}</span>
+                  <span className="block text-caption-2-regular text-text-tertiary">{run.model?.name} · {run.dataset?.slug} · 种子 {run.seed}</span>
                 </span>
                 <span className="font-mono text-title-3-semibold text-status-lime-text">{formatMetric(run.metrics?.oa)}</span>
                 <span className="text-caption-2-regular text-text-tertiary">{timeAgo(run.created_at)}</span>
@@ -231,7 +246,7 @@ export default function DashboardPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-medium text-text-primary">{run.name}</span>
                       <span className="block truncate text-caption-2-regular text-text-tertiary">
-                        {run.model?.name || "—"} · {run.dataset?.slug || "—"} · seed {run.seed}
+                        {run.model?.name || "—"} · {run.dataset?.slug || "—"} · 种子 {run.seed}
                         {session ? ` · ${session.name}` : ` · ${run.device}`}
                       </span>
                     </span>

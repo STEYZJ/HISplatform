@@ -30,6 +30,7 @@ type ChipVariant = "bold" | "subtle" | "caption";
 export type ChipColor = "orange" | "lime" | "rose" | "yellow" | "cyan" | "blue" | "purple" | "neutral" | "gray" | "soft";
 
 /** Background and text pair per colour, shared with Tag Group's tags. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template exports its chip color map alongside Chip
 export const CHIP_COLORS: Record<ChipColor, string> = {
   orange: "bg-status-orange-background text-status-orange-text",
   lime: "bg-status-lime-background text-status-lime-text",

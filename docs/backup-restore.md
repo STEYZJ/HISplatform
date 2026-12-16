@@ -1,0 +1,208 @@
+# 备份、恢复与一致性巡检
+
+本文档说明 HISplatform 的数据备份、恢复流程，以及数据库与对象存储的一致性巡检。文档中的路径均相对于仓库根目录；脚本会在内部解析仓库根目录，不需要在命令里写死绝对路径。
+
+## 1. 备份内容与原则
+
+一次完整备份包含以下内容：
+
+| 备份路径 | 说明 |
+| --- | --- |
+| `hsi.db` | SQLite 主库的热备副本（通过 sqlite3 `.backup` 或 Python `sqlite3.backup` 生成，已执行 `PRAGMA integrity_check`） |
+| `objects/` | 对象存储中所有对象，按原 object key 的目录结构保存 |
+| `objects_index.json` | 逐对象索引：每个 key 的 `size`、`sha256`（MinIO 还会记录 `etag`），用于增量校验与恢复校验 |
+| `manifest.json` | 备份时间、数据库大小/非空 SHA-256、对象数量/总字节、对象索引名称与索引 SHA-256、存储后端名称 |
+
+原则：
+
+- **不复制 `.env`、访问令牌、私钥等凭据**；备份只包含数据库、对象字节、索引与 manifest。
+- **最稳妥的备份/恢复时机**：先停止 API（`bash scripts/stop.sh`）并等待所有运行中的 run 结束，再进行备份或恢复，即冷备份/冷恢复。`backup.sh` 可以在运行中做 SQLite 热备，但对象可能正在被写入；`restore.sh` 会强制拒绝在 API、活动 run 或 tmux 会话存在时恢复。
+- 默认使用本地对象存储时，`objects/` 是 `var/objects` 的完整副本；使用 MinIO 后端时，脚本通过 `list_keys()` + `download_to()` 从 bucket 流式下载所有对象，不会一次性把大文件读入内存。
+- 对象备份是增量的：目标 `objects/` 中已存在且大小相同的文件会进一步校验内容，而不是仅凭大小跳过：
+  - 本地后端通过源文件 SHA-256 与目标文件 SHA-256 比较；不一致则重新下载覆盖。
+  - MinIO 后端优先使用 `stat()` 返回的元数据 `sha256`，没有时使用 `etag` 与上次索引中的 `etag` 比对；无法确认内容一致时会重新下载并计算 SHA-256。
+  - 新下载的对象在落盘后计算 SHA-256 并写入索引，避免在下载前额外整文件读取；大对象增量备份主要成本是校验读取，请预留足够磁盘 I/O 时间。
+- 备份会占用与数据库 + 对象存储大致相等的磁盘空间，请提前检查可用空间。
+- 配置来自 `.env` 中的 `HISPLATFORM_DATABASE_URL`、`HISPLATFORM_STORAGE_BACKEND`、`HISPLATFORM_LOCAL_OBJECTS_DIR`（未配置时默认 `sqlite:///var/hsi.db` 与 `var/objects`）；同名环境变量优先于 `.env`。相对路径相对于仓库根目录解析。
+- 如果配置为 MinIO 但 MinIO 不可用，平台默认会回退本地存储；备份、恢复和一致性巡检脚本都会检测到 `local-fallback` / `ready=false` 并拒绝继续，避免生成/恢复到错误位置。
+- 脚本开头设置 `umask 077`，新创建的备份目录/回滚目录权限为 `700`，数据库、对象、索引和 manifest 文件权限为 `600`（尽力而为，已有目录/文件也会显式收紧主要项）。
+
+## 2. 备份命令
+
+```bash
+bash scripts/backup.sh
+# 输出到默认目录：var/backups/<UTC时间戳>/
+
+bash scripts/backup.sh --dest var/backups/manual-2026-01-01
+# 指定备份目录（相对路径相对于仓库根目录）
+```
+
+### 2.1 目标目录安全校验
+
+脚本在创建目录或删除任何文件前会解析 `DB_PATH`、`DEST`、`LOCAL_OBJECTS_DIR` 的真实绝对路径（`os.path.realpath`），并在以下任一危险关系下直接报错退出 `2`：
+
+- `DEST/hsi.db` 与当前数据库 `DB_PATH` 相同，或与 `DB_PATH-wal`、`DB_PATH-shm` 相同；
+- `DEST` 等于数据库所在目录；
+- `DEST` 包含当前数据库文件（例如 `--dest var`）；
+- `DEST` 位于对象存储目录内或等于对象存储目录；
+- `DEST` 包含对象存储目录（例如 `--dest var` 会让对象备份覆盖源目录）。
+
+因此 `bash scripts/backup.sh --dest var` 或 `--dest <数据库所在目录>` 会被拒绝且不会删除真实数据库；请使用 `var/backups/<名称>` 等独立子目录。
+
+### 2.2 脚本步骤
+
+1. 在目标目录中生成临时库（`<dest>/.hsi.db.tmp.<pid>`）并热备 SQLite：优先使用 `sqlite3` CLI 的 `.backup`，不可用或校验失败时回退到 Python `sqlite3` backup API；随后执行 `PRAGMA integrity_check`，结果必须为 `ok`，最后才替换 `<dest>/hsi.db`。
+2. 调用 `scripts/backup_objects.py --dest <dest>/objects --index <dest>/objects_index.json` 备份对象存储。该辅助脚本可以单独运行：
+
+   ```bash
+   python scripts/backup_objects.py --dest var/backups/manual-2026-01-01/objects
+   ```
+
+   它会向 stdout 输出 JSON 统计（对象数、字节数、下载/跳过数量、后端名称、索引路径），进度输出到 stderr；默认在 `--dest` 的同级目录写 `objects_index.json`。
+3. 生成 `<dest>/manifest.json`，记录数据库大小与 SHA-256、对象数量/总字节、对象索引名与索引 SHA-256，并打印备份路径、对象数量/字节数和耗时。
+
+脚本成功退出码为 `0`；参数/配置/危险目标错误返回 `2`；数据库或对象备份失败返回非 `0`（例如 `1`）。
+
+### 2.3 Cron 示例
+
+在 crontab 中先进入仓库根目录，再运行脚本；日志写入仓库内的 `var/logs/backup.log`（请把 `<仓库根目录>` 替换为本地实际进入仓库的命令，例如通过 `~` 进入用户目录下的仓库，不要提交机器相关的绝对路径）：
+
+```cron
+# 每天 UTC 03:00 备份一次
+0 3 * * * cd <仓库根目录> && bash scripts/backup.sh >> var/logs/backup.log 2>&1
+```
+
+可定期清理旧的 `var/backups/<时间戳>/` 目录，但请保留至少一份可用于恢复的完整备份。备份目录中的对象可能很大，清理前确认不需要回滚。
+
+## 3. 恢复步骤
+
+### 3.1 恢复前准备
+
+1. 最稳妥：停止平台并等待运行中的 run 结束（`bash scripts/stop.sh`）。恢复脚本会拒绝以下任一情况，即使传入 `--yes`：
+   - `HISPLATFORM_API_PID_FILE`（默认 `var/api.pid`）指向的 API 进程仍存活；
+   - `pgrep -f 'uvicorn hsi_platform.main:app'` 检测到运行中的 API 进程（排除脚本自身/父进程）；
+   - 存在前缀为 `hsi-run` 的 tmux 会话（若系统没有 `tmux` 会跳过检查）；
+   - 目标 SQLite 数据库可读且 `runs` 表中存在 `starting`、`running` 或 `cancelling` 状态的 run。
+2. 确认备份目录包含 `manifest.json`、`hsi.db`、`objects/`（对象数为 0 时可无）和 `objects_index.json`（新备份）。恢复前校验会拒绝以下情况：
+   - manifest 无法解析或缺少 `database.sha256`（必须非空）；
+   - 备份数据库 `PRAGMA integrity_check` 非 `ok`，大小或 SHA-256 与 manifest 不一致；
+   - `objects.count` / `objects.bytes` 缺失、为负数，或 `objects/` 实际普通文件数量/总字节与 manifest 不一致，或包含符号链接；
+   - manifest 引用的对象索引缺失、索引 SHA-256 不一致、索引条目数/总字节/大小/key 集合与实际对象不一致，或索引条目缺少非空 `sha256`；
+   - 旧备份没有对象索引时，至少严格执行对象数量/总字节校验；恢复对象时退化为大小相同即跳过。
+
+### 3.2 执行恢复
+
+```bash
+bash scripts/restore.sh var/backups/<时间戳>
+# 非交互环境或确认跳过提示：
+bash scripts/restore.sh var/backups/<时间戳> --yes
+# 强制重新写入所有对象（仍然执行进程检查与校验）：
+bash scripts/restore.sh var/backups/<时间戳> --yes --force
+```
+
+恢复流程：
+
+- 交互确认（`--yes` 仅跳过确认，不跳过运行中检查）。
+- 创建恢复前快照/回滚目录：默认 `var/backups/pre-restore-<UTC时间戳>/`（同一秒冲突时追加 PID；测试/运维可用环境变量 `HISPLATFORM_PRE_RESTORE_DIR` 指定确切目录）。目录权限 `700`。
+  - 在修改数据库前尽力快照当前对象：本地对象存储使用 `cp -al` 硬链接快照到 `<pre>/objects`；MinIO 后端调用 `backup_objects.py` 快照到 `<pre>/objects`（失败会告警并继续）。
+- **数据库替换顺序**：
+  1. 先把 `BACKUP_DB` 复制到目标数据库同目录的临时文件（`mktemp <db_dir>/.hsi.db.restore.XXXXXX`，确保与原库同一文件系统、权限 `600`），再次执行 `PRAGMA integrity_check` 与 manifest SHA-256 校验；失败则删除临时文件，不触碰当前库。
+  2. 把当前 `DB_PATH` 及其 `-wal`、`-shm`（若存在）完整移动到 `<pre>/hsi.db`、`<pre>/hsi.db-wal`、`<pre>/hsi.db-shm`。
+  3. 用 `mv -f` 将同目录临时库原子重命名替换到 `DB_PATH`，随后确认没有旧 `-wal/-shm` 残留并再次校验完整性/SHA-256。
+  4. 任一步失败都会尝试把已移动的旧库及 `-wal/-shm` 移回原位并退出非 `0`（若回滚也失败，按 `$PRE` 手动恢复）。
+- 调用 `scripts/restore_objects.py <backup>/objects` 恢复对象（`--force` 会透传）：
+  - 本地后端复制到 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`），使用同目录临时文件替换并设置 `600`；
+  - MinIO 后端使用 `put_file` 上传；上传后返回的 SHA-256 与索引不一致会报错；
+  - 目标已存在且大小相同：若有对象索引，必须按索引 `sha256`（本地计算目标文件 SHA-256；MinIO 用 `stat` 的 `sha256` 或 `etag`）确认内容一致才跳过，内容不符则重写；`--force` 无条件重写；旧备份无索引时退化为大小相同跳过；
+  - 对象备份目录为空时会明确输出提示并视为无需恢复（若索引记录了对象则报错）。
+- 恢复后校验目标对象存储：通过 `list_keys()` 列举当前对象，要求对象数量与 manifest 完全一致、每个备份对象的 key 存在且大小正确、总字节一致；不一致则尝试回滚数据库并退出非 `0`（目标存储中多余的孤儿对象也会导致数量校验失败，请先清理或确认后再恢复）。
+- 打印恢复前快照路径与“重启平台”提示。
+
+### 3.3 手动回滚
+
+如果恢复中途失败或恢复后发现需要退回恢复前状态，可按 `pre-restore` 快照手动回滚：
+
+```bash
+# 先确保平台已停止
+bash scripts/stop.sh
+
+# 假设 PRE 是恢复时输出的快照/回滚目录
+PRE=var/backups/pre-restore-<UTC时间戳>
+rm -f var/hsi.db var/hsi.db-wal var/hsi.db-shm
+cp -a "$PRE/hsi.db" var/hsi.db
+[ -f "$PRE/hsi.db-wal" ] && cp -a "$PRE/hsi.db-wal" var/hsi.db-wal
+[ -f "$PRE/hsi.db-shm" ] && cp -a "$PRE/hsi.db-shm" var/hsi.db-shm
+
+# 本地对象存储：把快照对象恢复回 var/objects（--force 会覆盖恢复期间写入的对象）
+python scripts/restore_objects.py "$PRE/objects" --force
+# 或手工：rm -rf var/objects && cp -a "$PRE/objects" var/objects
+
+# 重启并巡检
+bash scripts/start.sh
+python scripts/check_consistency.py
+```
+
+注意：MinIO 后端的 `<pre>/objects` 是 `backup_objects.py` 生成的副本，同样可用 `restore_objects.py "$PRE/objects" --force` 恢复。
+
+### 3.4 重启平台
+
+```bash
+bash scripts/start.sh
+```
+
+恢复后建议执行一次一致性巡检（见下一节）。
+
+## 4. 本地对象存储与 MinIO 说明
+
+- **`HISPLATFORM_STORAGE_BACKEND=local`**：对象位于 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`）。备份直接读取该目录下的文件，恢复时直接写回该目录。恢复脚本对 `var/objects` 的恢复前快照使用硬链接，因此要求 `var/backups`（或 `HISPLATFORM_PRE_RESTORE_DIR`）与 `var/objects` 位于同一文件系统；恢复时使用临时文件 + 原子替换，不会原地修改快照硬链接内容。
+- **`HISPLATFORM_STORAGE_BACKEND=minio`**：对象位于 MinIO bucket（默认 `hsi-platform`，由 `.env` 配置）。备份前请确保 MinIO 正在运行；脚本按 bucket 内实际对象键下载，恢复时按相同键上传。MinIO 不可用且平台回退 `local-fallback`（或 `health().ready == false`）时，备份/恢复脚本会中止。
+- 恢复不会修改 `.env` 或 MinIO 连接配置；如果备份来自另一套存储后端（例如备份时是本地存储，恢复目标是 MinIO），对象会按当前配置上传到当前后端，manifest 中的后端字段仅作记录。
+- 不要手工把 `.env`、数据库连接串、MinIO 密钥等复制进备份目录或提交到 Git。
+
+## 5. 一致性巡检与安全修复
+
+### 5.1 巡检命令
+
+```bash
+python scripts/check_consistency.py
+python scripts/check_consistency.py --json
+```
+
+巡检不修改数据。对象存储错误会被明确分类：`exists()` 只在对象确实不存在（本地 `FileNotFoundError`，MinIO 404/NoSuchKey）时返回 `False`；网络/权限/超时/回退等异常会向上抛出并由巡检记录，不会当成“对象缺失”。检查内容：
+
+1. **缺失对象**：遍历 `files` 表中的 `FileRecord`，调用对象存储 `exists()` 检查对象是否存在，统计 `file_record_count`、`missing_object_count`，样本最多 100 条（`id/object_key/filename/size`，并给出 total）。若 `exists()` 抛出异常，该记录不计入缺失，而是记录到 `object_store_error` / `object_store_errors`。
+2. **孤儿对象**：通过 `ObjectStore.list_keys()` 列举对象（本地后端递归遍历对象目录，排除符号链接文件和 `.tmp`/`.part` 残留；MinIO 使用 `list_objects_v2` 分页），与 `FileRecord.object_key` 比较，输出 `orphan_object_count` 与最多 100 条样本。
+3. **未被引用的 FileRecord**：检查 `Artifact`、`Checkpoint`、`DatasetFile`、`Paper`、`Split` 的 `file_id` 引用；没有引用的记录输出计数和样本（与 `services/files.py` 的 `cleanup_orphan_files` 引用表保持一致）。
+4. **不受管理的表**：列出 SQLite 中不属于 `Base.metadata.tables` 的表（排除 `sqlite_sequence`、`alembic_version`），例如旧版本遗留的 `agent_sessions`、`agent_messages` 空表。
+
+结果字段包括 `ok`、`object_store_error`、`objects_listing_available`、`summary` 计数以及各明细结构，可直接用于 `json.dumps(..., ensure_ascii=False, default=str)`。以下情况 `ok` 为 `false`：
+
+- 有缺失对象、未引用 FileRecord 或不受管理的表；
+- 任意 `exists()` 调用异常（`object_store_error` 非空，且 `objects_listing_available=false`）；
+- `list_keys()` 未实现/不可用/异常（`objects_listing_available=false`，`orphan_objects.error` 记录原因）。
+
+若配置 `HISPLATFORM_STORAGE_BACKEND=minio` 且对象存储健康检查显示 `backend == "local-fallback"`、非 `minio` 或 `ready == false`，脚本直接打印错误并以退出码 `2` 中止，避免在错误后端上巡检/修复（与 `backup_objects.py` / `restore_objects.py` 一致）。
+
+退出码（稳定约定）：
+
+- `0`：没有缺失对象、未引用 FileRecord、不受管理的表，对象存储可正常查询/列举；孤儿对象单独作为警告存在时仍可为 `0`。
+- `1`：发现上述任一问题（未带 `--fix` 时）；带 `--fix` 时表示修复后仍有遗留问题；对象列表不可用也会返回非 0。
+- `2`：参数、环境或数据库访问错误（包括 MinIO 回退拒绝继续，或修复因对象存储错误被拒绝）。
+
+### 5.2 `--fix` 的使用与风险
+
+```bash
+python scripts/check_consistency.py --fix
+```
+
+`--fix` 只执行一种保守修复：
+
+- 仅删除 **未被任何引用表引用，且对应对象确实缺失** 的 `FileRecord` 行。
+- `repair_missing_unreferenced` 在扫描或删除前重新检查时遇到任何对象存储异常（回退/瞬时错误/权限问题）会返回 `refused=true` 并拒绝删除；不会把异常当成对象缺失。
+- CLI 先执行一次 dry-run 得到候选 id，打印将删除的 id 列表；实际删除只允许删除 **dry-run 候选 id 与当前再次检查仍明确缺失的 id 的交集**，并在逐条删除前重新调用 `exists()` 确认对象仍明确不存在（若对象重新出现则跳过；若再次异常则拒绝整次修复），然后提交并重新输出巡检结果。
+- **绝不自动删除任何对象文件**；被引用的记录即使对象缺失也不会删除，仍会出现在巡检报告中。
+- **不会自动删除孤儿对象、不会删除不受管理的表**（旧表请人工确认后处理）。
+- 未被引用但对象仍然存在的记录不会自动删除，避免误删可能仍可复用的对象记录。
+- 删除 `FileRecord` 行是数据库写入操作，执行前建议先做一次完整备份（`bash scripts/backup.sh`）。如果是在生产库上操作，建议先停止 API 或确认没有并发上传/删除写入。
+
+`--json --fix` 会输出包含 `before`（修复前报告）、`dry_run`（含 `refused`/`candidate_ids`）、`repair`（实际删除结果或 `refused`）与 `after`（修复后报告）的 JSON 对象。

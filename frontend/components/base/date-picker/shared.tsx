@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useContext } from "react";
+import { useState, useContext } from "react";
 import {
   Button as RACButton,
   CalendarCell,
@@ -53,12 +53,14 @@ export function ChevronRight16({ className }: { className?: string }) {
   );
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function formatTriggerDate(date: CalendarDate, locale?: string) {
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }).format(
     date.toDate(getLocalTimeZone()),
   );
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function formatChipDate(date: CalendarDate) {
   return `${String(date.day).padStart(2, "0")}/${String(date.month).padStart(2, "0")}/${date.year}`;
 }
@@ -67,6 +69,7 @@ export function formatChipDate(date: CalendarDate) {
  *  null if the text isn't a valid date (out-of-range day/month is rejected
  *  up front; CalendarDate itself constrains impossible day-in-month combos
  *  like Feb 30). */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function parseChipDate(text: string): CalendarDate | null {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim());
   if (!match) return null;
@@ -275,18 +278,16 @@ export function DateChipInput({
   onCommit: (date: CalendarDate) => void;
 }) {
   const formatted = formatChipDate(date);
-  const [text, setText] = useState(formatted);
-
-  useEffect(() => {
-    setText(formatted);
-  }, [formatted]);
+  const [draft, setDraft] = useState({ formatted, text: formatted });
+  const text = draft.formatted === formatted ? draft.text : formatted;
+  const resetDraft = () => setDraft({ formatted, text: formatted });
 
   const commit = () => {
     const parsed = parseChipDate(text);
     if (parsed) {
       onCommit(parsed);
     } else {
-      setText(formatted);
+      resetDraft();
     }
   };
 
@@ -296,11 +297,11 @@ export function DateChipInput({
       dir="ltr"
       inputMode="numeric"
       value={text}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => setDraft({ formatted, text: event.target.value })}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
-        if (event.key === "Escape") setText(formatted);
+        if (event.key === "Escape") resetDraft();
       }}
       aria-label={label}
       className="w-[104px] rounded-2lg border border-border-button-default bg-background-primary-default px-2 py-2 text-body-medium text-text-primary shadow-xs outline-none transition-colors duration-100 ease-out focus-visible:border-border-button-active"
@@ -310,6 +311,7 @@ export function DateChipInput({
 
 /** Shared trigger-button chrome for both pickers (Figma's "Primary" button —
  *  calendar icon + formatted-value text, white surface, radius/2lg). */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const triggerButtonClassName = cx(
   "inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-2lg border border-border-button-default bg-background-primary-default p-2 shadow-xs outline-none",
   "transition-[background-color,border-color,box-shadow] duration-150 ease",
@@ -320,6 +322,7 @@ export const triggerButtonClassName = cx(
 
 /** Shared popover chrome (Figma's rounded/3xl, background/secondary/default
  *  "Calendar component" surface) for both pickers. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export const popoverClassName = cx(
   // Above the modal layer (z-100), like the menu surfaces.
   "z-110 origin-top rounded-3xl bg-background-secondary-default shadow-dropdown",

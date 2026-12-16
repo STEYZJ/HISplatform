@@ -14,9 +14,12 @@ from ..models import Dataset, Run, User, UserSession, utcnow
 from ..services.audit import record_auth_event
 from ..services.auth import (
     ROLES,
+    check_login_allowed,
+    clear_login_failures,
     create_session,
     current_user,
     hash_password,
+    record_login_failure,
     require_admin,
     require_user,
     user_payload,
@@ -24,6 +27,12 @@ from ..services.auth import (
 )
 
 router = APIRouter(prefix="/api", tags=["auth"])
+
+PASSWORD_HINT = "密码至少 8 位，建议 12 位以上并混合大小写字母、数字和符号"
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else ""
 
 
 class SetupPayload(BaseModel):
@@ -33,8 +42,8 @@ class SetupPayload(BaseModel):
 
 
 class LoginPayload(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=256)
 
 
 class UserCreatePayload(BaseModel):
@@ -86,6 +95,7 @@ def auth_status(request: Request, session: Session = Depends(get_db)):
             "setup_required": False,
             "authenticated": True,
             "user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True},
+            "password_hint": PASSWORD_HINT,
         }
     setup_required = int(session.scalar(select(func.count(User.id))) or 0) == 0
     user = _client_user(request, session)
@@ -95,6 +105,7 @@ def auth_status(request: Request, session: Session = Depends(get_db)):
         "setup_required": setup_required,
         "authenticated": user is not None,
         "user": user_payload(user) if user is not None else None,
+        "password_hint": PASSWORD_HINT,
     }
 
 
@@ -127,16 +138,34 @@ def setup(payload: SetupPayload, request: Request, response: Response, session: 
 def login(payload: LoginPayload, request: Request, response: Response, session: Session = Depends(get_db)):
     if get_settings().auth_disabled:
         return {"user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True}}
-    user = session.scalar(select(User).where(func.lower(User.username) == payload.username.strip().lower()))
+    ip = _client_ip(request)
+    username = payload.username.strip()
+    retry_after = check_login_allowed(ip, username)
+    if retry_after > 0:
+        record_auth_event(
+            request,
+            kind="login_blocked",
+            actor_username=username,
+            status_code=429,
+            detail="登录尝试过于频繁",
+        )
+        raise HTTPException(
+            429,
+            "登录尝试过于频繁，请稍后再试",
+            headers={"Retry-After": str(retry_after)},
+        )
+    user = session.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+        record_login_failure(ip, username)
         record_auth_event(
             request,
             kind="login_failed",
-            actor_username=payload.username.strip(),
+            actor_username=username,
             status_code=401,
             detail="用户名或密码错误",
         )
         raise HTTPException(401, "用户名或密码错误")
+    clear_login_failures(ip, username)
     token = create_session(session, user)
     session.commit()
     record_auth_event(request, kind="login", actor=user, status_code=200)

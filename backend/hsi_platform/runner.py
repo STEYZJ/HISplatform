@@ -17,7 +17,7 @@ from .services.files import put_path_as_file
 from .services.object_store import get_object_store
 from .services.model_assets import create_asset_for_run
 from .services.resources import ResourceSampler, gpu_index_for_run, save_run_resources
-from .services.runner_external import run_external_training
+from .services.runner_external import run_external_inference, run_external_training
 from .training.trainer import run_training
 
 
@@ -102,9 +102,12 @@ def execute_run(run_id: int) -> int:
             raise ValueError("Run has no model")
         store = get_object_store()
         if run.kind == "inference":
-            from .training.inference import run_inference
+            if model.source_type == "native":
+                from .training.inference import run_inference
 
-            summary = run_inference(session, run, store, work_dir)
+                summary = run_inference(session, run, store, work_dir)
+            else:
+                summary = run_external_inference(session, run, store, work_dir)
         elif model.source_type == "native":
             summary = run_training(session, run, store, work_dir)
         else:

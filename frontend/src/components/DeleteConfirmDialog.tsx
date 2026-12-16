@@ -22,10 +22,11 @@ export function DeleteConfirmDialog({
   onConfirm: () => void;
 }) {
   const [countdown, setCountdown] = useState(5);
-
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
     if (open) setCountdown(5);
-  }, [open]);
+  }
 
   useEffect(() => {
     if (!open || countdown <= 0) return;

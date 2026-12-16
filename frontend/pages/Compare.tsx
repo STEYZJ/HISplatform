@@ -32,14 +32,13 @@ export default function ComparePage() {
     enabled: started && initialRuns.length >= 2,
   });
   const payload = started ? preview.data : undefined;
-  const isLoading = started ? preview.isLoading : false;
 
   const series = useMemo(() => {
     if (!payload) return [];
     return Object.entries(payload.series).map(([runId, phases]) => {
       const points = phases.test?.length ? phases.test : phases.val || phases.train || [];
       const run = payload.runs.find((item) => String(item.id) === runId);
-      return { id: runId, label: run ? `#${run.id} ${run.model?.name || ""} seed ${run.seed}` : `#${runId}`, points };
+      return { id: runId, label: run ? `#${run.id} ${run.model?.name || ""} 种子 ${run.seed}` : `#${runId}`, points };
     });
   }, [payload]);
   const rows = payload?.summary_table || [];

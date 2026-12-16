@@ -17,6 +17,27 @@ from ..utils import read_json
 logger = logging.getLogger(__name__)
 
 
+# External adapter inference contract (YAML top-level ``inference`` mapping):
+#   inference:
+#     entry: infer.py                  # required for capabilities.inference=true
+#     checkpoint_flag: --checkpoint    # default
+#     dataset_flag: --dataset          # optional override of spec.dataset_flag
+#     data_root_flag: --data-root      # optional override of spec.data_root_flag
+#     seed_flag: --seed                # optional override of spec.seed_flag
+#     device_flag: --device            # optional override of spec.device_flag
+#     device_mode: name|cuda_index     # optional override of spec.device_mode
+#     output_flag: --output-root       # optional override of spec.output_flag
+#     run_id_flag: --run-id            # optional override of spec.run_id_flag
+#     fixed_args: [...]                # optional override of spec.fixed_args
+#     output_subdir: outputs           # optional override of spec.output_subdir
+#     labels_glob: '**/classification_labels.npy'  # 2D int labels: 0=background, 1..C classes
+#     map_glob: '**/classification_map.png'        # used only when no labels map is found
+# The inference command receives the checkpoint path, dataset slug/alias,
+# optional data root, seed, device, output dir and run id. It must write the
+# label map (HxW matching the dataset gt/cube) or a map image under output_dir;
+# the platform validates the shape and computes metrics against the dataset gt.
+
+
 @dataclass
 class AdapterSpec:
     slug: str
@@ -52,6 +73,7 @@ class AdapterSpec:
     artifacts: list[dict] = field(default_factory=list)
     doctor: dict = field(default_factory=dict)
     capabilities: dict = field(default_factory=dict)
+    inference: dict = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
     cwd_mode: str = "sandbox"
     runtime: str = ""
@@ -148,7 +170,96 @@ def _code_availability(value: Any) -> str:
     return "reproduction"
 
 
+def _boolish(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on", "是"}
+    return bool(value)
+
+
+_BOOLEAN_CAPABILITY_KEYS = frozenset(
+    {
+        "inference",
+        "sklearn",
+        "requires_patch",
+        "per_epoch_metrics",
+        "classification_map",
+        "checkpoints",
+    }
+)
+
+
+def normalize_capabilities(capabilities: dict | None) -> dict:
+    """Return capabilities with boolean flags normalized and inference always bool.
+
+    Legacy databases may store booleans as strings (for example ``"false"`` or
+    ``"0"``). Normalizing at sync/serialization time keeps API responses and
+    capability checks consistent.
+    """
+    normalized = dict(capabilities or {})
+    for key in _BOOLEAN_CAPABILITY_KEYS:
+        if key in normalized:
+            normalized[key] = _boolish(normalized[key])
+    normalized["inference"] = bool(normalized.get("inference", False))
+    return normalized
+
+
+def capability_truthy(capabilities: dict | None, key: str = "inference") -> bool:
+    if not isinstance(capabilities, dict):
+        return False
+    if key not in capabilities:
+        return False
+    return _boolish(capabilities.get(key))
+
+
+def _normalized_capabilities(capabilities: dict, inference: dict) -> dict:
+    """Never advertise inference without a configured inference entry.
+
+    An adapter must explicitly configure ``inference.entry``. A missing
+    ``capabilities.inference`` may be inferred as true only when the entry is
+    configured; an explicit false (including legacy strings) always wins.
+    """
+    raw = dict(capabilities or {})
+    normalized = normalize_capabilities(raw)
+    entry = str((inference or {}).get("entry") or "").strip()
+    if "inference" in raw:
+        requested = _boolish(raw.get("inference"))
+    else:
+        requested = True
+    normalized["inference"] = bool(entry) and requested
+    return normalized
+
+
+def _safe_relative_entry(entry: str, label: str = "inference.entry") -> str:
+    raw = str(entry or "").strip()
+    if not raw:
+        raise ValueError(f"{label} 未配置")
+    if os.path.isabs(raw) or Path(raw).is_absolute() or re.match(r"^[A-Za-z]:[\\/]", raw):
+        raise ValueError(f"{label} 必须为适配器源码目录内的相对路径，不能是绝对路径: {raw}")
+    if ".." in Path(raw).parts:
+        raise ValueError(f"{label} 不能使用 '..' 逃逸出适配器源码目录: {raw}")
+    return raw
+
+
+def _resolve_entry_path(source_path: Path, entry: str, label: str = "inference.entry") -> Path:
+    raw = _safe_relative_entry(entry, label)
+    base = Path(source_path).resolve()
+    resolved = (base / raw).resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise ValueError(f"{label} 解析后必须位于适配器源码目录内: {raw}") from exc
+    return resolved
+
+
 def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
+    raw_inference = data.get("inference")
+    inference = dict(raw_inference) if isinstance(raw_inference, dict) else {}
+    raw_entry = str(inference.get("entry") or "").strip()
+    if raw_entry:
+        _safe_relative_entry(raw_entry, "inference.entry")
+    capabilities = _normalized_capabilities(dict(data.get("capabilities") or {}), inference)
     return AdapterSpec(
         slug=str(data["slug"]).strip(),
         name=str(data.get("name", data["slug"])),
@@ -182,7 +293,8 @@ def _spec_from_dict(data: dict, path: Path) -> AdapterSpec:
         history=dict(data.get("history") or {}),
         artifacts=list(data.get("artifacts") or []),
         doctor=dict(data.get("doctor") or {}),
-        capabilities=dict(data.get("capabilities") or {}),
+        capabilities=capabilities,
+        inference=inference,
         meta=dict(data.get("meta") or {}),
         cwd_mode=str(data.get("cwd_mode", "sandbox")),
         runtime=str(data.get("runtime", "")),
@@ -219,9 +331,10 @@ def load_adapter(slug: str) -> AdapterSpec | None:
     return None
 
 
-def _device_value(spec: AdapterSpec, device: str) -> str:
+def _device_value(spec: AdapterSpec, device: str, device_mode: str | None = None) -> str:
     device = (device or "auto").lower()
-    if spec.device_mode == "cuda_index":
+    mode = str(device_mode or spec.device_mode or "name").lower()
+    if mode == "cuda_index":
         if device.startswith("cuda:"):
             return device.split(":", 1)[1]
         if device == "cuda":
@@ -279,6 +392,73 @@ def build_command(
             value = ",".join(str(v) for v in value)
         command.extend([str(cli), str(value)])
     command.extend(spec.fixed_args)
+    return command
+
+
+def build_inference_command(
+    spec: AdapterSpec,
+    *,
+    checkpoint_path: Path | str,
+    dataset_slug: str,
+    seed: int,
+    device: str,
+    output_dir: Path,
+    run_id: int,
+    data_root: str | None = None,
+    params: dict | None = None,
+) -> list[str]:
+    """Build the external inference command from the adapter's ``inference`` config.
+
+    ``params`` is accepted for forward compatibility; passing training
+    ``param_schema`` flags to inference scripts is intentionally optional and
+    currently left to ``inference.fixed_args``.
+    """
+    inference = dict(spec.inference or {})
+    entry = str(inference.get("entry") or "").strip()
+    if not entry:
+        raise ValueError(f"外部模型适配器 {spec.slug} 未配置 inference.entry，无法执行推理")
+    entry_path = _resolve_entry_path(spec.resolved_source_path, entry, f"{spec.slug} 的 inference.entry")
+    command: list[str] = [spec.effective_python, str(entry_path)]
+
+    checkpoint_flag = inference.get("checkpoint_flag", "--checkpoint")
+    if checkpoint_flag is None:
+        checkpoint_flag = "--checkpoint"
+    if checkpoint_flag:
+        command.extend([str(checkpoint_flag), str(checkpoint_path)])
+
+    def pick(name: str):
+        if name in inference:
+            return inference.get(name)
+        return getattr(spec, name, None)
+
+    dataset_flag = pick("dataset_flag")
+    if dataset_flag:
+        command.extend([str(dataset_flag), spec.dataset_arg_value(dataset_slug)])
+    data_root_flag = pick("data_root_flag")
+    if data_root_flag and data_root:
+        command.extend([str(data_root_flag), str(data_root)])
+    seed_flag = pick("seed_flag")
+    if seed_flag:
+        command.extend([str(seed_flag), str(int(seed))])
+    device_flag = pick("device_flag")
+    if device_flag:
+        mode = str(pick("device_mode") or "name")
+        command.extend([str(device_flag), _device_value(spec, device, mode)])
+    output_flag = pick("output_flag")
+    if output_flag:
+        command.extend([str(output_flag), str(output_dir)])
+    run_id_flag = pick("run_id_flag")
+    if run_id_flag:
+        command.extend([str(run_id_flag), f"platform_run_{run_id}"])
+    # Only inference.fixed_args belongs to the inference command; training
+    # spec.fixed_args may contain training-only flags and must not leak here.
+    fixed_args = inference.get("fixed_args")
+    if fixed_args is None:
+        fixed_args = []
+    elif isinstance(fixed_args, (str, bytes)):
+        fixed_args = [fixed_args]
+    for item in fixed_args:
+        command.append(str(item))
     return command
 
 

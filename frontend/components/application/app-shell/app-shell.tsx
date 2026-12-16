@@ -51,6 +51,7 @@ export {
 } from "@/components/application/app-shell/components-catalog";
 
 /** "" in a deployed starter, the site prefix on boardui.com. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useStarterBase(): string {
   const pathname = usePathname() ?? "";
   // Preserve an optional language prefix on the hosted preview. Installed
@@ -58,6 +59,7 @@ export function useStarterBase(): string {
   return pathname.match(/^((?:\/[a-z]{2}(?:-[a-zA-Z]{2})?)?\/templates\/chat-starter)(?:\/|$)/)?.[1] ?? "";
 }
 
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function starterNav(base: string): DashboardNavItem[] {
   return [
     { key: "chat", label: "Chat", icon: RiChatAiLine, href: base || "/" },
@@ -70,6 +72,7 @@ export function starterNav(base: string): DashboardNavItem[] {
 }
 
 /** The nav key of the page at the current URL. */
+// oxlint-disable-next-line react/only-export-components -- BoardUI template intentionally co-locates this public helper/constant with its component
 export function useStarterSelected(): string {
   const pathname = usePathname() ?? "";
   const base = useStarterBase();
