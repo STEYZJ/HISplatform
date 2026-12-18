@@ -209,6 +209,7 @@ HISPLATFORM_MODEL_RUNTIME=docker
 - `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 表示只有来自本机回环的 nginx 才允许覆盖 `X-Forwarded-*`（应用到限流、审计和真实客户端 IP 解析）；不要在不可信网络中放开过宽的代理范围。
 - 同源 nginx 部署无需 CORS，保持 `HISPLATFORM_CORS_ORIGINS` 为空；仅在确有跨域需求时配置 JSON 数组，不要使用通配符。
 - 安全响应头默认开启（CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`，以及 HTTPS 下的 HSTS）；`/orca*` 路径自动跳过 CSP 以兼容 Orca 内嵌客户端。如自定义 CSP 导致页面或 Orca 异常，可调整 `HISPLATFORM_CONTENT_SECURITY_POLICY` 或暂时设 `HISPLATFORM_SECURITY_HEADERS_ENABLED=false` 排查。
+- 外部 Agent（用户自己电脑上安装的 Orca / Claude Code / Codex / OpenCode 等）不需要在服务器额外安装或启动每用户运行时，也没有新增必填环境变量；用户通过 HTTPS 访问现有 `/api/mcp` 与 `/api/agent/gateway/v1/*`。若只使用用户自装 Agent，可将 `HISPLATFORM_AGENT_ORCA_MODE=off` 关闭内嵌共享 Orca 自动启动（不影响 MCP/网关/平台智能体）；相关配置与 Token scope 说明见第 7.6 节和 [`docs/external-agent.md`](external-agent.md)。
 - `HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS`（个人 API Base URL 允许指向本机/内网/保留地址的主机/IP/CIDR 逗号白名单；默认拒绝 SSRF 目标，连接本地 Ollama/vLLM 网关时显式配置）；`HISPLATFORM_AGENT_SECRET_KEY` 用于加密保存用户的个人模型 API Key 与 MFA TOTP 密钥。未设置时会自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或该 key 文件与数据库备份分开妥善保管；更换/丢失密钥后，数据库中的旧密文无法解密，用户需要重新保存 API Key。不要提交该 key 文件或 .env。
 - `HISPLATFORM_BACKUP_BASE` / `HISPLATFORM_BACKUP_KEEP` 提供默认备份目录与保留份数；systemd 备份 unit 中的 `Environment=HISPLATFORM_BACKUP_BASE=...` 作为进程环境变量优先于 `.env`。
 - 不要提交 `.env`，也不要把真实密钥写进命令历史、脚本或聊天记录。
@@ -495,6 +496,16 @@ sudo journalctl -u nginx -n 100 --no-pager
 ```
 
 手工修改 `/etc/nginx/conf.d/hisplatform.conf` 前先备份；如果通过 `install-systemd.sh --with-nginx` 重新安装，脚本会自动保留 `.bak.<时间戳>`。
+
+### 7.6 外部 Agent 接入（MCP 与个人模型网关，可选）
+
+外部 Agent 指用户在自己的电脑/终端上安装的 Agent（Orca、Claude Code、Codex、OpenCode 等），服务器只提供 HTTPS API，不需要安装或运行每个用户的 Agent 运行时；内嵌「Orca 智能体」页签仍是管理员在服务器上维护的共享运行时，二者边界见 [`docs/external-agent.md`](external-agent.md)。
+
+- **网络与反向代理**：无需新增端口或 systemd 服务，现有 nginx 443 模板已将 `/api/...` 反代到 `127.0.0.1:8010`，并配置 `proxy_buffering off`、`proxy_read_timeout 3600s` 等，可直接支持 `/api/mcp` 与 `/api/agent/gateway/v1/chat/completions` 的 SSE 流式响应；如使用自建反代，务必关闭响应缓冲并放宽读超时，且只暴露 443、不要直接暴露 8010。
+- **Token 与权限**：用户在「我的账号 → API Token」新建「外部 Agent 接入（读写 + 模型网关）」预设（`read,write,agent`）；MCP 与模型网关需要 `agent` scope，普通 `read,write` Token 仍可用于 SDK/API 但不能调用这两类端点。Token 明文只显示一次，保存后不可再查看；提醒用户不要把含 `hsi_pat_...` 的 MCP/Agent 配置提交到仓库或共享目录，泄露后立即在账户设置撤销。viewer 仅能使用 MCP 只读工具，写工具按角色拒绝；模型网关与 `GET /api/agent/external/config` 仅编辑者可用。
+- **模型网关与账本**：网关使用该用户在「个人 API 与走账」保存并加密的上游 API Key/模型与月度预算（OpenAI 兼容服务商；Anthropic/Google 不转换），调用记入个人 `agent_usage_events`，日志/错误脱敏 Key；不需要平台级额外 API Key。
+- **可选关闭内嵌 Orca**：若实验室只使用用户自装 Agent，可在 `.env` 设置 `HISPLATFORM_AGENT_ORCA_MODE=off`（或按需手动停止 Orca 实例）以避免服务器侧共享运行时占用资源；MCP、个人模型网关、平台智能体与 SDK 不依赖 Orca。
+- **升级与数据**：外部 Agent 接入复用既有 `api_tokens.scopes` 与 `agent_usage_events`，不新增数据库迁移（仍 `0001`–`0005`）；升级后无需新增环境变量，按第 11 节正常更新后端/前端并重启即可。
 
 ## 8. 备份、恢复、定时任务与日志轮转
 
@@ -805,7 +816,7 @@ sudo logrotate -d /etc/logrotate.d/hisplatform
 ls -l var/storage-encryption.key var/agent-llm.key 2>/dev/null || true
 ```
 
-逐项确认：`/api/health/detailed.ok=true`（磁盘 warning 时可接受但应尽快清理；关闭 API 内置调度器后 `scheduler.running=false` 属预期）；`/api/system.security.warnings` 中没有 `auth_disabled`、`cookie_secure`、监听 `0.0.0.0`、metrics token、trusted proxies、rate_limit、显式 `model_runtime=host` 等意外项；本机 `curl http://127.0.0.1:8010/metrics` 可用而经 nginx 从局域网访问返回 403；`hisplatform-backup.timer` 已启用且 `var/backups` 有可用备份；已单独备份 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 与 `HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key`；使用独立 Worker 时 `hisplatform-worker.service` active、`var/logs/worker.log` 有启动日志、`var/worker.lock` 唯一持有；SQLite 迁移版本为 `0005`；`.env` 权限 600、备份目录 700、密钥文件 600。
+逐项确认：`/api/health/detailed.ok=true`（磁盘 warning 时可接受但应尽快清理；关闭 API 内置调度器后 `scheduler.running=false` 属预期）；`/api/system.security.warnings` 中没有 `auth_disabled`、`cookie_secure`、监听 `0.0.0.0`、metrics token、trusted proxies、rate_limit、显式 `model_runtime=host` 等意外项；本机 `curl http://127.0.0.1:8010/metrics` 可用而经 nginx 从局域网访问返回 403；`hisplatform-backup.timer` 已启用且 `var/backups` 有可用备份；已单独备份 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 与 `HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key`；使用独立 Worker 时 `hisplatform-worker.service` active、`var/logs/worker.log` 有启动日志、`var/worker.lock` 唯一持有；SQLite 迁移版本为 `0005`；`.env` 权限 600、备份目录 700、密钥文件 600。如启用外部 Agent，可用含 `read,write,agent` scope 的 Token 验证 `POST https://<server-name>/api/mcp` 的 `initialize`/`tools/list` 与网关 `GET https://<server-name>/api/agent/gateway/v1/models`（流式可检查 SSE 不被缓冲）。
 
 ## 12. 故障排查
 
@@ -817,9 +828,10 @@ ls -l var/storage-encryption.key var/agent-llm.key 2>/dev/null || true
 | 登录后仍反复跳登录/401 | 启用 HTTPS 后确认 `HISPLATFORM_AUTH_COOKIE_SECURE=true` 且浏览器确实通过 HTTPS 访问；反过来，如果暂时用 HTTP 调试，`true` 会导致 Cookie 不发送；检查浏览器是否拦截 Cookie、后端日志/审计事件、系统时间是否正确 |
 | 上传返回 413 或连接中断 | 413 也可能来自用户存储配额：查看响应详情与 `GET /api/auth/quota`，由管理员调整 `HISPLATFORM_USER_STORAGE_QUOTA_GB`（模型包只在导入入口检查，暂不计入已用统计）；确认 nginx 配置为 `client_max_body_size 6g` 且已 `reload`；确认后端 5 GB 单文件上限、`HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`；检查磁盘空间、`proxy_request_buffering off` 与超时；大文件上传建议有线网络并关注浏览器超时 |
 | 接口返回 429（非登录接口） | 触发通用 API 限流（general 600/min、heavy 写 60/min、upload 30/min）；查看响应 `Retry-After` 与 `X-RateLimit-*` 头；等待窗口恢复或在 `.env` 调整 `HISPLATFORM_API_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`（设为 0 关闭对应桶）；注意 bot/脚本按客户端 IP 计数，限流状态在内存中重启清空；若所有客户端 IP 都解析为 127.0.0.1，检查 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 与 nginx 转发头 |
-| 个人 API / AI 工作流报错 | `400`：未配置/配置停用/API Key 解密失败或参数校验失败，前往「智能体 → 个人 API 与走账」重新保存并测试连接；`402`：本月预算已用尽（`monthly_budget` 按 UTC 自然月与配置币种统计），调整预算或等待下月；`404`：目标论文/数据集/模型/实验不存在；`502`：上游 LLM 服务返回错误或网络/响应异常，检查 Base URL、模型名、服务商状态与账号额度（错误信息已做密钥脱敏）。恢复数据库后若所有密钥解密失败，核对 `HISPLATFORM_AGENT_SECRET_KEY` / `var/agent-llm.key` 是否与备份前一致 |
+| 个人 API / AI 工作流报错 | `400`：未配置/配置停用/API Key 解密失败或参数校验失败，前往「智能体 → 个人 API 与走账」重新保存并测试连接；`402`：本月预算已用尽（`monthly_budget` 按 UTC 自然月与配置币种统计），调整预算或等待下月；`404`：目标论文/数据集/模型/实验不存在；`502`：上游 LLM 服务返回错误或网络/响应异常，检查 Base URL、模型名、服务商状态与账号额度（错误信息已做密钥脱敏）。恢复数据库后若所有密钥解密失败，核对 `HISPLATFORM_AGENT_SECRET_KEY` / `var/agent-llm.key` 是否与备份前一致；外部 Agent 模型网关使用同样的 OpenAI 风格错误 |
+| 外部 Agent 接入失败（MCP/网关） | `403`：Token 缺少 `agent` scope（需新建「外部 Agent 接入」Token）或用户是 viewer（网关/外部配置不可用；MCP 写工具被角色拒绝）；`400`：网关当前服务商不是 OpenAI 兼容或未配置个人 API；`402`：个人月度预算不足；`502`：上游 LLM 错误；stdio 客户端检查 `HISPLATFORM_BASE_URL` 可达、Token 有效与 Python 版本；流式中断检查 nginx `proxy_buffering off`/超时；详见 [`docs/external-agent.md`](external-agent.md) |
 | 独立 Worker/调度异常 | 先确认是否使用 `--with-worker`：`systemctl status hisplatform-worker.service`、`journalctl -u hisplatform-worker.service -n 200 --no-pager`、`tail -n 100 var/logs/worker.log`；检查 `var/worker.lock`（`ls -l`/`cat` 记录 PID）与 `ps`，确保只有一个 Worker/内置调度器持有锁。Worker 报“另一个调度器/Worker 已持有”是互斥保护；API 日志提示锁被占用时 API 会跳过内置调度器。未指定 `--with-worker` 时 API 默认内嵌调度器，不要额外启动 Worker；停止 Worker 后 API 不会自动接管，需要重启 API 或重新启动 Worker。修改 `.env` 后同时重启 API 与 Worker |
-| OIDC / MFA / API Token 登录问题 | 检查 `HISPLATFORM_OIDC_ENABLED`、issuer/client/redirect URI 是否完整，`HISPLATFORM_OIDC_REDIRECT_URI` 必须与 IdP 登记的 `https://<domain>/api/auth/oidc/callback` 完全一致；确认服务器时间准确（TOTP/ID Token 校验）、`HISPLATFORM_TRUSTED_PROXIES=127.0.0.1`、`HISPLATFORM_AUTH_COOKIE_SECURE=true` 与 HTTPS 域名一致；查看 `var/logs/api.log` 与审计事件。MFA 验证码错误检查设备时间/密钥，恢复码只能使用一次；API Token 需用 `Authorization: Bearer hsi_pat_...`，确认未过期/未撤销且用户未被停用 |
+| OIDC / MFA / API Token 登录问题 | 检查 `HISPLATFORM_OIDC_ENABLED`、issuer/client/redirect URI 是否完整，`HISPLATFORM_OIDC_REDIRECT_URI` 必须与 IdP 登记的 `https://<domain>/api/auth/oidc/callback` 完全一致；确认服务器时间准确（TOTP/ID Token 校验）、`HISPLATFORM_TRUSTED_PROXIES=127.0.0.1`、`HISPLATFORM_AUTH_COOKIE_SECURE=true` 与 HTTPS 域名一致；查看 `var/logs/api.log` 与审计事件。MFA 验证码错误检查设备时间/密钥，恢复码只能使用一次；API Token 需用 `Authorization: Bearer hsi_pat_...`，确认未过期/未撤销且用户未被停用；调用 MCP/网关还需 Token 含 `agent` scope（旧 `read,write` Token 需重建） |
 | 运行通知未收到 | Webhook/邮箱需用户在账号设置开启对应开关（`notify_on_success`/`notify_on_failure`）并填写地址；邮件还需平台设置 `HISPLATFORM_SMTP_HOST` 与 `HISPLATFORM_SMTP_FROM`，检查网络可达、端口/STARTTLS/认证与防火墙；通知失败只写 warning 日志（不重试），查看 `var/logs/api.log`/`worker.log` 和接收端日志；Webhook 接收端应返回 2xx |
 | 对象读取报 StorageDecryptError/对象打不开 | 检查 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或 `var/storage-encryption.key` 是否与写入该对象时一致、文件权限是否可读（600 且属主为服务用户）；丢失/更换存储密钥后已有 `HISENC1` 密文无法解密，需恢复原密钥文件；历史无 `HISENC1` 头的明文对象仍可读取。不要用 `restore`/备份脚本直接读取原始密文；备份归档是经平台解密后的明文。启用加密时预签名 URL 为空，使用 `/api/files/{id}` 或 `/download` |
 | `/metrics` 返回 403/401/404 | 403：来源非本机回环（未配置 token 时后端仅允许 loopback，且 nginx 模板对 `/metrics` 只 allow 127.0.0.1/::1）；401：配置了 `HISPLATFORM_METRICS_TOKEN` 但缺少或错误的 Authorization Bearer（不支持 `?token=`）；404：`HISPLATFORM_METRICS_ENABLED=false`。同机 Prometheus 直接抓 `127.0.0.1:8010` 并配置 `authorization`，远程抓取需在可信内网修改 nginx allow/deny 并启用 token |
@@ -842,7 +854,7 @@ ls -l var/storage-encryption.key var/agent-llm.key 2>/dev/null || true
 - **任务队列**：默认调度/自动任务/保留/告警在 API 进程内；可选独立 Worker 可避免 API 重启打断调度，但没有外部消息队列/远程 GPU worker；停止 Worker 后 API 不会自动接管调度（需重启 API 或启动另一 Worker），`var/worker.lock` 也只对同机生效。
 - **高可用**：nginx 到单后端；没有负载均衡、健康检查自动摘除/切换、主从复制或异地自动容灾；备份需要人工/外部脚本复制到异地。多 API + nginx LB 模板（`deploy/nginx/hisplatform-lb.conf.in`）与扩展步骤见 `docs/scaling.md`，但默认单机方案不启用。
 - **可观测性栈**：平台提供 `/metrics`、`/api/health/detailed`、请求 ID、结构化 JSON 日志、告警 Webhook 与运行通知，但不内置 Prometheus/Grafana/告警接收端与集中日志；需要实验室自行部署并配置抓取、存储与告警。
-- **安全隔离与加密**：外部模型默认在 Docker 沙箱运行（显式 `host` 回退为高风险）；对象存储默认 AES-256-GCM 应用层加密（`HISENC1`，密钥丢失即不可解密、`presigned_url` 禁用、备份归档为明文），数据库文件本身未做应用层加密，依赖磁盘/卷加密；平台有个人 API Token/MFA/OIDC，但没有多租户强隔离/行级安全/按接口粒度的 scope 授权/自动化密钥轮换。
+- **安全隔离与加密**：外部模型默认在 Docker 沙箱运行（显式 `host` 回退为高风险）；对象存储默认 AES-256-GCM 应用层加密（`HISENC1`，密钥丢失即不可解密、`presigned_url` 禁用、备份归档为明文），数据库文件本身未做应用层加密，依赖磁盘/卷加密；平台有个人 API Token（`read`/`write`/`agent` scope 及 MCP/网关端点级校验）/MFA/OIDC，但没有多租户强隔离/行级安全/按每个 REST 接口的细粒度 scope 授权/自动化密钥轮换。
 
 后续扩展方向（超出本文档部署脚本范围，参考 [`docs/scaling.md`](scaling.md)）：
 

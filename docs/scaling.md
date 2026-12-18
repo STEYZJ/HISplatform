@@ -10,6 +10,7 @@
 - SQLite 为单机单写入者，不适合多台机器共享；多 API 节点需使用共享数据库。当前自动化测试路径为 SQLite，PostgreSQL 需先在 staging 验证 Alembic 迁移（当前 `0001`–`0005`，47 张 ORM 业务表）与事务行为；通过 `pyproject.toml` 的可选 extra `pip install -e ".[postgres]"` 安装 `psycopg`，应用层 `_ensure_sqlite_columns` 仅用于 SQLite 旧库。
 - 对象存储静态加密默认开启（`HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true`，AES-256-GCM 分块 `HISENC1`）：多节点必须共享同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或同一份只读 `var/storage-encryption.key`），否则跨节点读取对方写入的密文对象会抛 `StorageDecryptError`；历史明文对象仍可兼容读取，启用加密时 `presigned_url()` 返回 `None`。
 - Orca 内嵌客户端为单机共享运行时；多节点时 `/orca/ws` 需要粘滞到同一 API 节点（示例 LB 使用 `ip_hash`），大规模使用建议单独部署 Orca 入口或限制单节点。
+- 外部 Agent 接入：`POST /api/mcp` 与 `/api/agent/gateway/v1/*` 本身是无状态 HTTP 端点，Token/会话、用户 `UserLLMConfig` 与用量账本持久化在共享数据库（月度预算由配置与账本计算），可路由到任意 API 节点；MCP 工具通过进程内 ASGI 转发到**当前节点**的同一 FastAPI 应用，因此复用该节点的角色、配额、内存限流与审计逻辑（用户/Token/会话状态来自数据库）。模型网关同样使用数据库账本（单写入者边界：SQLite 单机只建议单节点，多节点需 PostgreSQL），但并发预算预留沿用进程内内存键控（与平台原生智能体相同），跨节点同用户并发可能需要后续共享状态；上游模型 SSE 流式响应需要反向代理保持 `proxy_buffering off` 与较长读超时（现有 LB 模板已配置），长连接存在时扩缩容/摘除节点需考虑连接排空；内嵌 Orca 的 `/orca/ws` 粘滞要求仅针对共享 Orca，与用户自装外部 Agent 无关。
 - 平台定位单实验室内共享工作区；数据库中原有资源按团队共享（角色权限控制读写）。当前未启用数据库级多租户 RLS；若需要按组织隔离，需迁移到 PostgreSQL 并新增 `tenant_id` 与 RLS 策略，属于独立架构改造。自动伸缩也不是开箱即用：限流/登录失败状态在进程内存中，需要网关或共享存储。
 
 ## 2. 单机拆分：API + 独立 Worker（推荐第一步）
@@ -55,7 +56,7 @@
 2. **共享数据库**：多机部署需使用 PostgreSQL（SQLite 不能跨主机共享）。安装可选依赖：`pip install -e ".[postgres]"`（见 `pyproject.toml` 的 `postgres` extra），配置 `HISPLATFORM_DATABASE_URL=postgresql+psycopg://user:pass@host/hisplatform`；先在 staging 运行 `python -m pytest tests/test_migrations.py` 与 `alembic upgrade head`（当前 head `0005`，47 张 ORM 表）验证。旧 SQLite 数据可通过导出/导入脚本迁移（`scripts/check_consistency.py` 核对对象存储）。
 3. **统一加密密钥**：所有节点必须共用同一 `HISPLATFORM_AGENT_SECRET_KEY`（或共享只读 `var/agent-llm.key`），否则个人 API Key 与 MFA 密文无法互解；同时必须共用同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或同一份只读共享 `var/storage-encryption.key`），否则跨节点读取 `HISENC1` 密文对象会因密钥不一致抛出 `StorageDecryptError`。密钥通过受限 EnvironmentFile/密钥管理注入，不写入仓库、镜像或日志，并纳入离线备份；历史明文对象仍可兼容读取，但所有节点应保持相同 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED` 设置（默认 `true`）。
 4. **只启动一个 Worker**：所有 API 节点设置 `HISPLATFORM_EMBEDDED_SCHEDULER=false`，Worker 只在一个节点/容器运行；`var/worker.lock` 是**本地文件锁，只能约束同机**，无法协调跨主机调度，多机需保证编排层只调度一个 Worker 实例（例如 Kubernetes `replicas: 1` + `strategy: Recreate`，或 systemd 单节点）；不要在多个主机同时启动 Worker。
-5. **负载均衡**：基于 `deploy/nginx/hisplatform-lb.conf.in` 渲染 upstream；会话 Cookie 存数据库，API 无本地会话状态，但 Orca WebSocket 代理需要粘滞（模板默认 `ip_hash`；也可按部署使用专用入口）。
+5. **负载均衡**：基于 `deploy/nginx/hisplatform-lb.conf.in` 渲染 upstream；会话 Cookie、API Token、用户 LLM 配置与用量账本存数据库，API 无本地会话状态，但 Orca WebSocket 代理需要粘滞（模板默认 `ip_hash`；也可按部署使用专用入口）。外部 Agent 的 `/api/mcp` 与 `/api/agent/gateway/v1/*` 可跨节点路由；MCP 工具只转发到接收请求的同一节点 API，网关流式 SSE 依赖模板的 `proxy_buffering off`/长超时，且进程内预算预留不跨节点共享。
 6. **健康检查**：LB 使用 `GET /api/health`（`/api/v1/health` 也可通过别名访问）；Prometheus 抓取各节点 `/api/health/detailed` 与 `/metrics`（配置 `HISPLATFORM_METRICS_TOKEN`）。API 节点关闭内置调度器后其 `/api/health/detailed` 的 `scheduler.running=false` 属预期，需另行监控 Worker 进程/日志。
 7. **限流**：通用/登录限流为进程内存状态；多节点部署需要网关层（nginx `limit_req`、云 WAF）或引入共享 Redis 限流（当前未内置 Redis 依赖）。单机单节点不受影响。登录限流/告警节流同样不跨节点共享。
 8. **API 版本与健康检查**：`/api/v1/...` 别名为应用层 HTTP 中间件，对所有 API 节点一致生效并返回 `X-API-Version: v1`；无需在 LB 层做路径改写。
@@ -66,7 +67,7 @@
 - API 进程尽量无状态：会话、调度队列、用量账本在数据库，对象在共享存储；可基于 CPU/请求量水平扩容 API 副本（Kubernetes Deployment/HPA 或云容器服务）。
 - Worker 不能水平扩容：同一套数据库/对象存储只能有一个调度器拥有者；以单副本 Deployment/StatefulSet（`Recreate` 策略）运行，并限制资源；训练 GPU 并发由 `HISPLATFORM_MAX_CONCURRENT_RUNS` 与 GPU 设备选择控制。
 - GPU 训练节点：当前平台通过本机 `nvidia-smi` 与子进程调度，未内置远程 GPU Worker 协议；若需要跨机 GPU 池，需要把 runner 拆到 GPU 节点并通过共享存储/队列通信（属于后续架构扩展）。
-- 自动伸缩注意：Orca 内嵌运行时/终端与 tmux 会话依赖本机，不适合随 API 副本弹性扩缩；建议将 Orca 固定在单独节点或仅单副本启用。
+- 自动伸缩注意：Orca 内嵌运行时/终端与 tmux 会话依赖本机，不适合随 API 副本弹性扩缩；建议将 Orca 固定在单独节点或仅单副本启用。只使用外部 Agent（用户自装）时可通过 `HISPLATFORM_AGENT_ORCA_MODE=off` 关闭共享 Orca，API 副本更接近无状态；`/api/mcp` 与网关请求正常走任意节点，但网关 SSE 长连接与进程内预算预留仍按单节点状态处理（多节点同用户并发预算需共享状态或在网关侧限制）。
 - 云上静态加密：对象存储默认启用应用层 AES-256-GCM 分块加密（`HISENC1`，`HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true`），所有节点必须共享同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或同一份只读 `var/storage-encryption.key`，否则跨节点对象不可解密（`StorageDecryptError`）；兼容历史明文对象；启用加密时 `presigned_url()` 返回 `None`，不能依赖 S3 预签名链接。数据库文件/SQLite 本身未做应用层加密，静态加密仍依赖托管磁盘/数据库加密（EBS/KMS/PostgreSQL TDE、LUKS/云盘加密等），并配合 HTTPS 终止；个人 API Key/MFA 密文继续由共享的 `HISPLATFORM_AGENT_SECRET_KEY` 保护；备份脚本输出解密明文对象，备份卷/异地副本需额外加密。
 - 自动伸缩注意补充：无状态 API 可水平扩副本，但 Orca 需要粘滞、限流/登录失败状态不共享、通知/告警为进程内线程（随持有 `var/worker.lock` 的调度器进程存活）、Worker 不能多副本并发运行；这些边界未被编排层自动解决。
 
@@ -77,7 +78,8 @@
 - [ ] 所有节点同一 `HISPLATFORM_AGENT_SECRET_KEY` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或共享密钥文件）
 - [ ] 单一 Worker 实例；检查 `var/worker.lock`/日志；多主机由编排层保证单 Worker（本地 flock 不跨主机）
 - [ ] API 节点使用相同 `HISPLATFORM_EMBEDDED_SCHEDULER=false` 与加密配置
-- [ ] nginx LB 渲染并校验 WebSocket/SSE/大文件上传与 Orca 粘滞
+- [ ] nginx LB 渲染并校验 WebSocket/SSE/大文件上传与 Orca 粘滞（外部 Agent 网关 SSE 要求 `proxy_buffering off` 与长超时；MCP/网关跨节点无需粘滞）
+- [ ] 外部 Agent 使用多节点时确认共享数据库（PostgreSQL）承载 Token/用户配置/账本；如关闭共享 Orca 则设置 `HISPLATFORM_AGENT_ORCA_MODE=off`
 - [ ] Prometheus `/metrics` token 与告警 Webhook 配置
 - [ ] 备份任务只运行一份；备份卷加密；两类密钥单独离线备份；恢复演练
 - [ ] 升级/迁移前备份；升级后跑 `tests/test_migrations.py`、`alembic current`/`upgrade head`（head `0005`）、`check_consistency.py`

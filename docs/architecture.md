@@ -14,9 +14,10 @@ HISplatform 是一个面向高光谱图像（HSI）分类实验的本地实验�
 - 外部模型适配框架：通过 `adapters/*.yml` 描述外部仓库的入口、参数、输出和结果解析方式，以子进程方式运行外部模型的 Python 环境。`adapters/` 已登记 19 个外部模型，均完成 PaviaU 1 epoch smoke；外部推理提供可选 `inference:` 扩展点，但现有适配器均未配置入口，需逐个适配和验证。
 - 实验管理与分析：单次实验、多 seed 实验组、排队调度、GPU 选择、取消/重试、逐 epoch 指标、日志、产物和对比导出；基准矩阵/排行榜（`/api/benchmarks` 及 CSV/Markdown/LaTeX 导出）、参数笛卡尔积扫描（`POST /api/runs/sweep`，自动创建 RunGroup）、实验包 zip 导出/导入（`/api/runs/{id}/bundle`、`/api/runs/import-bundle`，含 `environment.json` 环境快照）。
 - 可视化：分类图 GeoTIFF 标签导出（`/api/runs/{id}/classification-map.tif`）、像元光谱曲线（`/api/dataset-versions/{id}/pixel-spectrum`）、split 地图 PNG（`/api/dataset-versions/{id}/split-map.png`）以及前端缩放/平移/叠加查看器。
-- 用户与权限：本地多用户账号（admin/researcher/viewer）、HttpOnly Cookie 会话、登录失败限流、密码提示和审计日志；TOTP MFA 与恢复码、OIDC SSO（PKCE/JWT 校验）、个人 API Token（`hsi_pat_` 前缀、哈希存储、scopes/过期/撤销）与按用户通知配置。
-- 个人 API 与独立走账：每用户可配置自己的 LLM 服务商/Base URL/模型/加密 API Key/参考单价/币种/月度预算，每次调用独立记入 `agent_usage_events`；管理员可查看全平台走账总览。该能力服务于平台原生智能体对话/后台任务、AI 流程工作流与 `/api/agent/llm/*`。
-- 平台原生智能体：内嵌平台智能体聊天与受控 JSON-Action 工具循环（`services/agent/personal_agent.py`）；后台自动任务优先使用创建者的个人 LLM 配置，否则回退 ZCode；Orca 仍作为独立嵌入式完整客户端保留，其运行时账号不接入平台计费。
+- 用户与权限：本地多用户账号（admin/researcher/viewer）、HttpOnly Cookie 会话、登录失败限流、密码提示和审计日志；TOTP MFA 与恢复码、OIDC SSO（PKCE/JWT 校验）、个人 API Token（`hsi_pat_` 前缀、哈希存储、`read`/`write`/`agent` scope 校验规范化、默认 `read,write`、过期/撤销；GET/HEAD/OPTIONS 需要 `read`、其他方法需要 `write`，`/api/mcp` 由工具级 scope 处理，MCP/模型网关需要 `agent`）与按用户通知配置。
+- 个人 API 与独立走账：每用户可配置自己的 LLM 服务商/Base URL/模型/加密 API Key/参考单价/币种/月度预算，每次调用独立记入 `agent_usage_events`；管理员可查看全平台走账总览。该能力服务于平台原生智能体对话/后台任务、AI 流程工作流、`/api/agent/llm/*` 与外部 Agent 个人模型网关（仅 OpenAI 兼容服务商）。
+- 平台原生智能体：内嵌平台智能体聊天与受控 JSON-Action 工具循环（`services/agent/personal_agent.py`）；后台自动任务优先使用创建者的个人 LLM 配置，否则回退 ZCode；Orca 内嵌页签仍是管理员维护的共享运行时，其运行时账号不接入平台计费。
+- 外部 Agent 接入：用户在自己电脑安装的 Agent（Orca/Claude Code/Codex/OpenCode 等）通过个人 API Token 访问平台；`POST /api/mcp` 提供 Streamable HTTP JSON-RPC 2.0 MCP 服务（20 个工具），`sdk/hsi_mcp.py` 提供零第三方依赖 stdio 桥接；`/api/agent/gateway/v1/models` 与 `/api/agent/gateway/v1/chat/completions` 提供个人 OpenAI 兼容模型网关（用户 `UserLLMConfig`、SSE/工具透传、个人账本与月度预算）；`GET /api/agent/external/config` 返回不含密钥的连接配置。详见 `docs/external-agent.md`。
 - 流程智能体：论文 AI 校对/补全（只补空白字段与建议标签）、数据集诊断、模型诊断、实验分析；每次调用创建 `AgentTask` 并计入个人账本。
 - 运行通知：runner 在 run 终态（completed/failed/cancelled）按用户配置触发 Webhook 与 SMTP 邮件通知；SMTP 服务器由平台级环境变量配置，发送失败不影响训练。
 - 数据库迁移：Alembic 迁移 `0001`–`0005`：`0001` 基线 42 张 ORM 业务表，`0002` 新增 `user_llm_configs`、`agent_usage_events`，`0003` 新增 `agent_chat_sessions`、`agent_chat_messages`，`0004` 为 `users` 增加 MFA/OIDC 字段，`0005` 新增 `api_tokens` 与通知设置字段；共 47 张 ORM 业务表（SQLite 含 `alembic_version` 共 48 张表）。`init_db()` 兼容空库、旧库和已版本化数据库，并在基线/兼容路径后继续 `upgrade head`。
@@ -41,9 +42,14 @@ flowchart LR
     API --> LLM[个人 API/LLM 客户端<br/>用量账本/预算]
     API --> AG[平台原生智能体<br/>个人聊天/工具循环]
     API --> WF[流程智能体<br/>paper/dataset/model/run]
+    API --> EXTAPI[外部 Agent 接入<br/>api/mcp.py + llm_gateway.py]
     API --> AN[基准矩阵/参数扫描/实验包/可视化]
+    EXTAG[用户自装 Agent<br/>Orca/Claude Code/Codex/OpenCode] -->|POST /api/mcp| API
+    EXTAG -->|/api/agent/gateway/v1/*| API
     AG --> LLM
     WF --> LLM
+    EXTAPI --> LLM
+    EXTAPI --> DB
     Q -->|spawn| RUN[runner 子进程<br/>python -m hsi_platform.runner]
     RUN --> NATIVE[原生训练/推理<br/>training/*]
     RUN --> EXT[外部适配器子进程<br/>services/runner_external.py]
@@ -69,8 +75,8 @@ flowchart LR
 ### 3.1 前端
 
 - 位置：`frontend`，React 19 + Vite 8 + TypeScript 7 + Tailwind CSS 4；组件使用 BoardUI 免费组件（源码位于 `frontend/components`，基于 React Aria Components），设计 token 在 `frontend/styles/globals.css`。
-- 页面：`frontend/pages`，包含仪表盘、数据集/模型/资产、运行/新建运行（含参数扫描与实验包导入）、基准矩阵（`/benchmark`）、对比、智能体（平台原生对话/Orca/个人 API 与走账）、设置等；布局与页面框架：`frontend/src/layout/AppFrame.tsx`；图表、运行表格、分类图查看器、光谱曲线、split 地图、MFA/API Token/通知设置组件：`frontend/src/components`。
-- 登录与账户：登录页支持 MFA 验证码/恢复码与 OIDC SSO 按钮；账户设置包含 MFA 管理、API Token 管理和运行通知设置（Webhook/SMTP 邮箱）。
+- 页面：`frontend/pages`，包含仪表盘、数据集/模型/资产、运行/新建运行（含参数扫描与实验包导入）、基准矩阵（`/benchmark`）、对比、智能体（四个分段：平台智能体/外部 Agent/Orca 智能体/个人 API 与走账）、设置等；布局与页面框架：`frontend/src/layout/AppFrame.tsx`；图表、运行表格、分类图查看器、光谱曲线、split 地图、ExternalAgentPanel、MFA/API Token/通知设置组件：`frontend/src/components`；外部 Agent 配置片段生成与 scope 解析纯函数在 `frontend/lib/external-agent.ts`（配 `external-agent.test.ts`）。
+- 登录与账户：登录页支持 MFA 验证码/恢复码与 OIDC SSO 按钮；账户设置包含 MFA 管理、API Token 管理（scope 预设「SDK/CLI（读写）」「外部 Agent 接入（读写+模型网关）」「只读查询」）和运行通知设置（Webhook/SMTP 邮箱）。
 - 开发模式：Vite 端口 5174，`frontend/vite.config.ts` 将 `/api` 代理到 `http://127.0.0.1:8010`。
 - 生产模式：`npm run build` 输出 `frontend/dist`；FastAPI 在 `main.py` 中挂载 `/assets`，其余非 `/api` 路径回退到 `index.html`，由同一个 8010 端口提供页面和 API。页面路由通过 `React.lazy` 懒加载，Vite 构建按 `react-vendor`/`react-aria`/`recharts`/`icons`/`ai-sdk`/`motion` 等拆包（入口约 128.6KB，无 >500KB 警告）。
 - 数据请求：`frontend/lib/api.ts` 封装 REST 请求；运行中的 run 通过 `/api/runs/{id}/events` 的 Server-Sent Events 接收状态和日志增量。
@@ -90,7 +96,7 @@ flowchart LR
 
 中间件链（外到内）：`ApiVersionAliasMiddleware`（HTTP 层把 `/api/v1` 与 `/api/v1/...` 重写到 `/api...`，并给响应补 `X-API-Version: v1`）→ `ObservabilityMiddleware`（请求 ID、可信代理真实 IP、安全响应头、访问日志、HTTP 指标、未捕获异常兜底）→ `CORSMiddleware`（默认 origins 为空）→ `RateLimitMiddleware`（通用 API 限流）→ 审计中间件 → 路由。
 
-路由挂载：`observability`（`/metrics`、`/api/health/detailed`、`POST /api/client-errors`）、`auth`（含 MFA/OIDC/API Token/通知设置）、`orca_proxy`，以及带写操作角色依赖的 `agent`、`system`、`datasets`、`models`、`runs`、`benchmarks`、`visualization`、`groups`、`model_assets`、`comparisons`、`papers`、`knowledge`、`files`、`search`、`split_presets`、`audit`。API 文档在 `/api/docs`，健康检查在 `/api/health`。
+路由挂载：`observability`（`/metrics`、`/api/health/detailed`、`POST /api/client-errors`）、`auth`（含 MFA/OIDC/API Token/通知设置）、`orca_proxy`、`mcp`（`POST /api/mcp`），以及带写操作角色依赖的 `agent`、`system`、`datasets`、`models`、`runs`、`benchmarks`、`visualization`、`groups`、`model_assets`、`comparisons`、`papers`、`knowledge`、`files`、`search`、`split_presets`、`audit`。API 文档在 `/api/docs`，健康检查在 `/api/health`。`/api/mcp` 不套用外层 `require_editor_for_write`，而是用 `require_agent_scope` 校验真实账号与 `agent` scope，并在工具转发到既有 REST 接口时复用目标接口的角色/配额/限流/审计；`agent.py` 另提供 `GET /api/agent/external/config`（仅编辑者）与 `/api/agent/gateway/v1/models`、`/chat/completions`。
 
 默认配置来自 `backend/hsi_platform/config.py`，支持 `.env` 和 `HISPLATFORM_*` 环境变量。`scripts/start.sh` 会加载仓库根目录的 `.env`。代码、`scripts/start.sh` 与部署模板默认均为 8010 端口，本地 `.env` 可覆盖。服务器部署通常由 `deploy/systemd/hisplatform.service` 以 `--no-proxy-headers --no-access-log` 启动 uvicorn（访问日志由应用中间件输出，避免 uvicorn 重复记录 query），并依赖应用层 `HISPLATFORM_TRUSTED_PROXIES` 处理代理头。
 
@@ -181,11 +187,11 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 
 当前 `adapters/` 有 19 个 YAML 适配器；上述框架支持 `python_env`、`data_root_flag`、`split_seed_flag`、`extra_seed_args`、`sandbox_links` 和 Docker 运行时。19 个外部模型均已完成真实 1 epoch smoke（PaviaU，详见 `docs/model-matrix.md`），但各仓库数据/输出差异大，仍需逐模型验证完整训练；外部推理入口尚未配置。
 
-### 3.8 AI 智能体（平台原生智能体与 Orca Web 客户端）
+### 3.8 AI 智能体（平台原生、外部 Agent 与 Orca Web 客户端）
 
-平台提供两条并行的智能体路径：平台原生个人智能体（受控聊天/工具循环，见 3.12）与 Orca 嵌入式完整客户端；两者并列存在、互不替代。
+平台提供三条并行的智能体路径：平台原生个人智能体（受控聊天/工具循环，见 3.12）、用户自装外部 Agent（通过 MCP 与个人模型网关接入，见 3.19）与 Orca 嵌入式完整客户端；三者并列存在、互不替代。
 
-- **Orca 内嵌客户端**：Orca 是完整的 agent 开发环境，平台通过 `orca pair --json` 取得 Orca 自带的 `webClientUrl`，在「智能体 → Orca 智能体」页用 iframe 嵌入。
+- **Orca 内嵌客户端（管理员维护的共享运行时）**：Orca 是完整的 agent 开发环境，平台通过 `orca pair --json` 取得 Orca 自带的 `webClientUrl`，在「智能体 → Orca 智能体」页用 iframe 嵌入。
 - `services/agent/providers.py` 只做三件事：探测 Orca 二进制与运行时（`status` / `worktree current` / `agent installed`）、把当前仓库注册为 Orca 工作区（`repo add`）、生成带配对数据的 Orca Web URL（`pair --address`）。
 - 会话、模型/CLI 路由（Claude、Codex、OpenCode 等）、工具调用、终端、worktree、权限、插件、自动化和移动端配对全部由 Orca 提供，平台不复制这些能力。
 - Orca 作为手动智能体 UI 随平台启停；`services/agent/orca_runtime.py` attach-first，仅停止平台自己启动的实例。
@@ -193,8 +199,8 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 平台提供受控的业务 API：`/api/agent/adapt/literature`、`/api/agent/adapt/paper/{id}`、`/api/agent/adapt/dataset`、`/api/agent/adapt/model`，以及 `GET /api/agent/health`。Orca 内的 agent 可以通过这些 API 补全文献、生成数据集桥接、诊断适配器。
 - **平台原生个人智能体**：`services/agent/personal_agent.py` 提供按用户隔离的聊天会话（`agent_chat_sessions`/`agent_chat_messages`）与 JSON-Action 工具循环（`list_files`、`read_file`、`write_file`、`run_cli`、`finish`）。聊天场景只读（禁止写文件）；后台任务允许写白名单目录 `adapters/`、`vendor/models/`、`var/model_packages/` 与任务目录 `var/work/agent/tasks/<id>/`；`run_cli` 仅允许 `models`/`datasets`/`papers`/`overview`/`health` 子命令，不经过 shell，默认 120 秒超时；路径限制在仓库内并拒绝 `.git`、`.env*`、`*.db*`、密钥文件与符号链接逃逸。
 - **后台自动任务与走账**：`services/agent/task_queue.py` 的 `AgentTaskWorker` 处理 `agent_tasks`；若任务创建者存在且启用了个人 LLM 配置，优先调用 `personal_agent.run_personal_task()` 使用创建者的个人 API 并计入其账本，否则回退 `services/agent/zcode_runner.py` 调 `zcode -p`（DeepSeek）；agent 通过 `hsi-cli`/平台服务层读写。设置页可按功能切回旧实现或关闭。
-- **边界**：平台原生聊天、后台任务（个人 API 路径）、AI 工作流均使用个人 LLM 配置并计入 `agent_usage_events`；**Orca 内嵌客户端自身的对话仍通过本机 Orca 运行时使用 Orca 配置的模型/CLI 路由，不读取个人 API 配置，也不计入 `agent_usage_events`**（Orca 运行时账号不由平台计费）。
-- 安全边界：`GET /api/agent/orca/web` 与平台原生智能体聊天接口仅对非 viewer 用户开放；配对 URL 等价于 Orca 的完整控制权，不能写入日志或仓库。Orca 自身仍按它的权限模型控制终端和文件；个人 API 配置与 AI 工作流同样仅对非 viewer（admin/researcher）开放。
+- **边界**：平台原生聊天、后台任务（个人 API 路径）、AI 工作流与外部 Agent 模型网关均使用个人 LLM 配置并计入 `agent_usage_events`；**Orca 内嵌客户端自身的对话仍通过服务器上的共享 Orca 运行时使用 Orca 配置的模型/CLI 路由，不读取个人 API 配置，也不计入 `agent_usage_events`**（Orca 运行时账号不由平台计费）。
+- 安全边界：`GET /api/agent/orca/web`、平台原生智能体聊天接口、`/api/agent/external/config` 与外部 Agent 模型网关仅对非 viewer 用户开放；MCP 端点对 viewer 开放只读工具（写工具被角色规则拒绝）。配对 URL 等价于 Orca 的完整控制权，不能写入日志或仓库。Orca 自身仍按它的权限模型控制终端和文件；个人 API 配置与 AI 工作流同样仅对非 viewer（admin/researcher）开放。
 
 ### 3.9 认证、权限与审计
 
@@ -202,7 +208,7 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - 权限：除 `/api/health` 以及 `/api/auth/status`、`/api/auth/setup`、`/api/auth/login`、`/api/auth/logout`、`/api/auth/oidc/status`、`/api/auth/oidc/login`、`/api/auth/oidc/callback` 等公开认证接口外，其余 `/api/*` 需要登录；写操作（非 GET/HEAD/OPTIONS）由后端校验角色，`viewer` 只读；用户管理接口 `/api/users` 仅管理员。测试可用 `HISPLATFORM_AUTH_DISABLED=1` 绕过认证（仅测试环境）。
 - **MFA（TOTP + 恢复码）**：`users.mfa_enabled` 为真时登录需 `mfa_code` 或 `recovery_code`，未提供返回 401 且响应头 `X-MFA-Required: 1`。`POST /api/auth/mfa/setup` 生成 TOTP 密钥与 `otpauth://` URL（issuer 由 `HISPLATFORM_MFA_ISSUER` 配置，默认 `HISplatform`）；`POST /api/auth/mfa/enable` 校验 6 位验证码后生成 8 个一次性恢复码，数据库仅保存 SHA-256 哈希列表；`POST /api/auth/mfa/disable` 需密码并校验验证码或恢复码。`mfa_secret_encrypted` 使用与个人 API Key 相同的 Fernet 加密辅助函数，密钥来自 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`；密钥丢失时需用恢复码或管理员重置。TOTP 按 RFC 6238（HMAC-SHA1、6 位、30 秒周期，允许前后各 1 个时间窗）。
 - **OIDC 单点登录**：由 `HISPLATFORM_OIDC_ENABLED`（默认 `false`）、`HISPLATFORM_OIDC_ISSUER`、`HISPLATFORM_OIDC_CLIENT_ID`、`HISPLATFORM_OIDC_CLIENT_SECRET`、`HISPLATFORM_OIDC_REDIRECT_URI` 等配置启用；`HISPLATFORM_OIDC_PROVIDER_NAME` 默认 `SSO`，`HISPLATFORM_OIDC_SCOPES` 默认 `openid profile email`。`GET /api/auth/oidc/login` 从 issuer 的 `.well-known/openid-configuration` 发现端点，使用 PKCE、state 与 nonce（密封在 HttpOnly state Cookie 中，路径 `/api/auth/oidc`、有效期 600 秒），跳转到提供方授权页；回调固定为 `https://<domain>/api/auth/oidc/callback`（需与提供方登记的 redirect URI 及 `HISPLATFORM_OIDC_REDIRECT_URI` 完全一致，部署在可信反向代理后还需正确配置 `HISPLATFORM_TRUSTED_PROXIES` 与 `HISPLATFORM_AUTH_COOKIE_SECURE`）。回调校验 state、用授权码换 token、验证 ID Token（JWKS 签名、iss/aud/exp/nonce，支持 RS256/384/512 与 ES256/384），按 `oidc_subject`、`email`、用户名匹配已有账号或按 `HISPLATFORM_OIDC_AUTO_CREATE_USERS=true` 自动创建（默认角色 `HISPLATFORM_OIDC_DEFAULT_ROLE=researcher`，`groups` 命中 `HISPLATFORM_OIDC_ADMIN_GROUP` 时映射 admin），成功创建本地会话并跳转首页，失败跳转 `/?oidc_error=...`。
-- **个人 API Token**：`api_tokens` 表按用户保存多枚 Token；明文格式为 `hsi_pat_<随机串>`，只在创建响应中返回一次，数据库只保存 SHA-256 摘要 `token_hash` 与展示前缀 `token_prefix`。请求可用 `Authorization: Bearer <token>`（或 Cookie 会话）认证，作为当前用户参与角色权限校验（viewer 仍只读）；Token 有过期时间（创建可选 1–3650 天）、撤销时间（删除接口设置 `revoked_at`）与 `last_used_at`（60 秒节流更新），已过期、已撤销或用户停用即拒绝。当前 `scopes` 字段默认 `read,write`，随 Token 元数据返回并持久化。
+- **个人 API Token**：`api_tokens` 表按用户保存多枚 Token；明文格式为 `hsi_pat_<随机串>`，只在创建响应中返回一次，数据库只保存 SHA-256 摘要 `token_hash` 与展示前缀 `token_prefix`。请求可用 `Authorization: Bearer <token>`（或 Cookie 会话）认证，作为当前用户参与角色权限校验（viewer 仍只读）；Token 有过期时间（创建可选 1–3650 天）、撤销时间（删除接口设置 `revoked_at`）与 `last_used_at`（60 秒节流更新），已过期、已撤销或用户停用即拒绝。`scopes` 字段已存在（无需新迁移），仅允许 `read`/`write`/`agent`，创建时接受列表或逗号字符串并校验规范化（空/非法 400，默认 `read,write`）；前端创建面板提供「外部 Agent 接入」`read,write,agent` 与「只读查询」`read` 预设。执行规则：`require_user` 对 GET/HEAD/OPTIONS 要求 `read`、其它方法要求 `write`（`/api/mcp` 例外，由工具级 scope/角色处理）；`require_agent_scope` 要求真实用户账号 ID 与 `agent` scope，`/api/mcp`、`/api/agent/gateway/v1/*`、`/api/agent/external/config` 使用该依赖（网关与外部配置再要求编辑者）；旧的 `read,write` Token 仍可用于普通 API 与 SDK/CLI，但调用 MCP/网关会返回 403。
 - 登录限流：`services/auth.py` 的内存滑动窗口限流器维护 `(IP, 用户名)`、全局用户名、全局 IP 三个桶，默认 15 分钟内分别失败 5 / 5 / 20 次后锁定 15 分钟（`HISPLATFORM_LOGIN_MAX_FAILURES` / `HISPLATFORM_LOGIN_USERNAME_MAX_FAILURES` / `HISPLATFORM_LOGIN_IP_MAX_FAILURES` / `HISPLATFORM_LOGIN_FAILURE_WINDOW_MINUTES` / `HISPLATFORM_LOGIN_LOCKOUT_MINUTES`）；超限时 `/api/auth/login` 返回 HTTP 429 和 `Retry-After` 秒数；成功登录清除 `(IP, 用户名)` 与用户名计数（保留 IP 桶）。清理只淘汰真正过期条目，不淘汰活跃失败/锁定条目；登录请求用户名/密码有长度上限；Uvicorn 启动带 `--no-proxy-headers` 防止本地 X-Forwarded-For 改写客户端 IP。限流状态在 API 进程内存中，重启会清空，不跨进程共享。
 - 密码提示：`/api/auth/status` 返回 `password_hint`（“密码至少 8 位，建议 12 位以上并混合大小写字母、数字和符号”）；前端登录、创建管理员、我的账号和用户管理页面展示该提示。
 - 会话活跃时间：`current_user()` 更新 `user_sessions.last_seen_at`，但按 `HISPLATFORM_LAST_SEEN_UPDATE_SECONDS`（默认 300 秒）节流，并在端点执行前提交，避免长时间持有 SQLite 写锁。
@@ -232,11 +238,11 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 
 - **配置表与密钥**：`user_llm_configs`（每用户 1 行）保存 provider/base_url/model/api_key_encrypted/api_key_last4/api_key_set_at/输入输出参考价/currency/monthly_budget/enabled。API Key 使用 `cryptography.fernet` 加密：优先从环境变量 `HISPLATFORM_AGENT_SECRET_KEY` 做 SHA-256 后 base64url 派生 Fernet key；未设置时读取或生成 `var/agent-llm.key`（创建 `0600`，读取时尝试收紧权限）。接口响应只返回 `has_api_key` 与 `****abcd` 掩码，永不返回明文或密文；更新配置时同服务商且 Base URL 不变时 `api_key` 留空保留旧密文；切换服务商或 Base URL 必须重新填写 Key（防止旧 Key 被发送给新地址）；Base URL 默认拒绝 loopback/私网/链路本地/保留地址（防 SSRF，`HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS` 白名单可放行本地网关）且拒绝 query/fragment；删除配置清除密钥但保留历史用量账本。密钥丢失/更换会导致旧密文解密失败（`API Key 解密失败，请重新保存配置`），MFA TOTP 密钥也使用同一 Fernet 密钥，因此需单独备份环境变量或 key 文件。
 - **服务商与计价**：预设支持 deepseek、openai、anthropic、google、moonshot、qwen、zhipu、custom（OpenAI 兼容）；API 风格支持 OpenAI 兼容 `/chat/completions`、Anthropic `/v1/messages`（`x-api-key` + `anthropic-version`）、Google `:generateContent`（`?key=`）。参考价单位为每百万 token，优先使用用户配置价（输入或输出任一 >0 即视为已配置），否则匹配服务商预设（模型名精确/前缀/后缀），都未知则价格为 0 并在 meta 标记 `pricing_known=false`。Base URL 校验 http/https、长度与无内嵌凭据；模型/币种/预算/价格均有校验。
-- **调用与账本**：`llm_client.chat_completion()` 校验 Base URL 安全策略并检查用户配置/启用/密钥/月度预算（按 UTC 自然月与配置币种汇总 `agent_usage_events.total_cost`，结合本次 prompt 与 max_tokens 保守预估和并发预留做预算检查，不足抛 `LLMBudgetExceeded`，API 映射 402）；发送请求并解析内容与 token 用量，缺失 token 时按字符数/4 估算并在 meta 标记 `usage_estimated=true`；每次成功或失败都独立 `commit` 一条 `agent_usage_events`（provider/model/operation/tokens/input_cost/output_cost/total_cost/currency/价格快照/status/error/request_id/meta），即使工作流后续回滚也保留扣费记录。错误文本会脱敏 API Key 与 query 中的 key；上游 HTTP >=400、非 JSON 或网络异常映射为 `LLMUpstreamError`（502），配置缺失/停用/解密失败映射 400，目标不存在映射 404。
+- **调用与账本**：`llm_client.chat_completion()` 校验 Base URL 安全策略并检查用户配置/启用/密钥/月度预算（按 UTC 自然月与配置币种汇总 `agent_usage_events.total_cost`，结合本次 prompt 与 max_tokens 保守预估和并发预留做预算检查，不足抛 `LLMBudgetExceeded`，API 映射 402）；发送请求并解析内容与 token 用量，缺失 token 时按字符数/4 估算并在 meta 标记 `usage_estimated=true`；每次成功或失败都独立 `commit` 一条 `agent_usage_events`（provider/model/operation/tokens/input_cost/output_cost/total_cost/currency/价格快照/status/error/request_id/meta），即使工作流后续回滚也保留扣费记录。错误文本会脱敏 API Key 与 query 中的 key；上游 HTTP >=400、非 JSON 或网络异常映射为 `LLMUpstreamError`（502），配置缺失/停用/解密失败映射 400，目标不存在映射 404。外部 Agent 模型网关（3.19）复用同一配置、密钥解密、计价与预算预留机制，`operation` 为 `gateway.chat`/`gateway.chat.stream`。
 - **接口**：`GET/PUT/DELETE /api/agent/llm/config`、`POST /api/agent/llm/config/test`（用已保存配置发最小请求，operation=`config:test`，计入账本）、`GET /api/agent/llm/usage?month=YYYY-MM&limit=&offset=`（个人汇总/预算/明细）、`GET /api/agent/llm/billing?month=`（仅管理员，全用户汇总与总计，按币种分列）。认证禁用（user_id 为 None）返回 400，viewer 无权限，配置/用量仅本人。
 - **平台原生智能体聊天与工具循环**：`services/agent/personal_agent.py` 通过 `/api/agent/chat/sessions`（列/建/删）、`/api/agent/chat/sessions/{id}/messages`（查/发）提供按用户隔离的对话，消息与操作/用量快照写入 `agent_chat_sessions`/`agent_chat_messages`。模型按 JSON-Action 协议逐步返回 `list_files`/`read_file`/`write_file`/`run_cli`/`finish`；聊天只读且不写文件；后台自动任务允许写白名单目录（`adapters/`、`vendor/models/`、`var/model_packages/`、任务目录）并受仓库内相对路径、敏感文件（`.git`、`.env*`、`*.db*`、密钥）、符号链接逃逸校验。`run_cli` 以无 shell 子进程运行 `python -m hsi_platform.cli`，顶层子命令仅允许 `models`、`datasets`、`papers`、`overview`、`health`，默认 120 秒超时、输出截断。每次工具循环调用都记入用户账本；后台任务创建者启用个人 LLM 配置时走该配置，否则回退 ZCode。
 - **流程工作流**：`POST /api/agent/workflows/paper/{id}?apply=true|false`、`/dataset/{id}`、`/model/{id}`、`/run/{id}`。每次调用创建 `AgentTask`（kind 分别 `llm_paper`/`llm_dataset`/`llm_model`/`llm_run`，status=running，成功后 succeeded 并写入 result_json/usage/provider/model/usage_event_id/latency_ms，失败置 failed 并记录 error），再调用 `chat_completion`，结果解析为 JSON（解析失败保留原文摘要并标记 `parse_error`）。论文工作流只补空白的 authors/venue/year/doi/abstract，并最多添加 5 个不重复的 suggested_tags；**不覆盖已有字段，不修改 status/title/notes/url**；`apply=false` 时只返回建议不写回。数据集/模型/实验工作流返回诊断/分析 JSON，不修改业务实体。前端在论文/数据集/模型/实验详情页分别提供「AI 校对/补全」「AI 诊断」「AI 诊断」「AI 分析」按钮与结果弹窗，错误提示会引导去「智能体 → 个人 API 与走账」配置或调整预算。
-- **与 Orca 的边界**：个人 API 和账本用于平台原生智能体对话、其后台任务（个人 API 路径）、平台流程智能体与 `/api/agent/llm/*`；Orca 内嵌客户端仍通过本机 Orca 运行时提供完整会话/工具/终端能力，Orca 对话使用 Orca 自身配置的模型，不读取个人 API，也不计入个人账本（Orca 运行时账号不由平台计费）；后台任务无可用个人 API 时回退 ZCode 执行。不要将两者混同为同一套模型配置或账本。
+- **与 Orca/外部 Agent 的边界**：个人 API 和账本用于平台原生智能体对话、其后台任务（个人 API 路径）、平台流程智能体、`/api/agent/llm/*` 与外部 Agent 个人模型网关；Orca 内嵌客户端仍通过服务器上的共享 Orca 运行时提供完整会话/工具/终端能力，Orca 对话使用 Orca 自身配置的模型，不读取个人 API，也不计入个人账本（Orca 运行时账号不由平台计费）；后台任务无可用个人 API 时回退 ZCode 执行。用户在自己电脑上安装的 Agent 使用个人 API Token 调用 MCP/网关，由平台按该 Token 所属用户鉴权与记账；不要将三者混同为同一套模型配置或账本。
 
 ### 3.13 备份、恢复与一致性巡检
 
@@ -275,6 +281,17 @@ SQLite 适合单机、单写入者的本地实验平台。默认 `HISPLATFORM_MA
 - **systemd 集成**：`deploy/install-systemd.sh --with-worker` 安装 `hisplatform-worker.service` 与 `hisplatform.service.d/worker.conf` drop-in（`HISPLATFORM_EMBEDDED_SCHEDULER=false`），Worker 日志追加到 `var/logs/worker.log`；单机默认仍使用 API 内置调度器。
 - **API v1 别名**：`main.py` 的 `ApiVersionAliasMiddleware` 将 HTTP 请求 `/api/v1` 或 `/api/v1/...` 透明重写到 `/api...`（同步改写 `raw_path`），并在响应缺少 `X-API-Version` 时补 `v1`；它是别名兼容层，不改变内部路由、审计/文档路径或认证规则；WebSocket 不经过该 HTTP 重写。
 - **扩展模板**：`deploy/nginx/hisplatform-lb.conf.in` 提供多 API 节点 upstream 示例（`ip_hash` 以粘滞 Orca WebSocket），`docs/scaling.md` 说明 PostgreSQL 可选 extra（`pip install -e ".[postgres]"`，需在 staging 验证迁移/事务）、共享对象存储、共享加密密钥、单 Worker、进程内限流和 Orca 粘滞边界。默认单机部署不启用这些扩展。
+
+### 3.19 外部 Agent 接入（平台 MCP 与个人模型网关）
+
+- **定位与边界**：用户在自己电脑或任意机器安装 Agent（Orca、Claude Code、Codex、OpenCode 等），通过 HTTPS 访问平台；服务器不为每个用户运行 Agent 运行时，也不绑定某个 Agent 产品。内嵌「Orca 智能体」页签仍是管理员在服务器上维护的共享运行时（账号/模型/计费由 Orca 管理，不写入平台个人账本）；需要用户自带 Agent 与个人账本的场景使用「外部 Agent」。完整用户文档见 `docs/external-agent.md`。
+- **Token scope 与权限**：`api_tokens.scopes` 仅允许 `read`/`write`/`agent`，创建时接受列表或逗号字符串并规范化持久化（默认 `read,write`，空/非法 400）；UI 提供「外部 Agent 接入」`read,write,agent` 与「只读查询」`read` 预设。`require_user` 对 GET/HEAD/OPTIONS 要求 `read`、其它方法要求 `write`（`/api/mcp` 单独处理）；`require_agent_scope` 要求真实账号 ID 与 `agent` scope；模型网关 `GET` 需要 `read` + `agent`、`POST` 需要 `write` + `agent`（Cookie 会话仅编辑者，`_external_agent_user` 拒绝 viewer）。旧 `read,write` Token 仍可访问普通 API/SDK，MCP 与网关需重新创建含 `agent` 的 Token。
+- **外部配置端点**：`GET /api/agent/external/config`（仅编辑者）返回 `configured`/`enabled`/`provider`/`provider_label`/`model`/`api_style`、`gateway.supported/reason/base_url_path/models_path/chat_completions_path`、`mcp.endpoint_path/transport/stdio_bridge`、`required_token_scopes`；不返回 API Key 或密文。前端 `ExternalAgentPanel` 据此展示 Token 要求、MCP HTTP/stdio 片段与网关环境变量，`frontend/lib/external-agent.ts` 提供纯函数生成配置与解析 scope。
+- **MCP 服务端**：`POST /api/mcp`（`api/mcp.py`）为 Streamable HTTP JSON-RPC 2.0（不提供 GET SSE），支持协议 `2024-11-05`/`2025-03-26`/`2025-06-18`；方法包括 `initialize`、`notifications/*`（返回 202 空响应）、`ping`、`tools/list`、`tools/call` 与批量请求，未知工具/非法参数返回 JSON-RPC `-32602`。鉴权使用个人 API Token（需要 `agent` scope，且用户有真实账号 ID；浏览器 Cookie 会话也可访问，viewer 仅能调用只读工具）；写工具在转发后的 REST 接口按角色拒绝。当前提供 20 个工具：`platform_overview`、`list_datasets`、`get_dataset`、`list_models`、`get_model`、`list_splits`、`create_split`、`list_runs`、`get_run`、`get_run_metrics`、`get_run_logs`、`create_run`、`create_sweep`、`cancel_run`、`retry_run`、`get_benchmarks`、`get_leaderboard`、`list_papers`、`get_paper`、`update_paper`。工具调用通过 `httpx.ASGITransport` 在平台进程内向同一 FastAPI 应用转发到既有 REST 路径（携带原始 `Authorization`/`Cookie` 头），因此复用全部角色权限、存储/并发配额、通用限流与审计；不暴露数据库或服务器文件。成功结果返回 `content`（JSON 文本）与 `structuredContent`（对象或 `{"items":[...]}`）；目标接口 4xx/5xx 时返回 `isError: true` 及 HTTP 状态/去重后的错误详情。该端点不套用外层写权限中间件，由工具级路径自行校验。
+- **stdio 桥接**：`sdk/hsi_mcp.py` 仅使用 Python 标准库，按行读取 stdin 的 MCP JSON-RPC 并转发到 `POST {base}/api/mcp`（`Authorization: Bearer`），把响应写回 stdout；支持环境变量 `HISPLATFORM_BASE_URL`/`HSI_API_URL` 与 `HISPLATFORM_TOKEN`/`HSI_API_TOKEN`/`API_TOKEN`，以及 `--base-url`/`--token`/`--timeout` 参数；不打印 Token。HTTP 连接/鉴权错误转为 JSON-RPC error，通知类消息无响应时不输出。
+- **个人模型网关**：`GET /api/agent/gateway/v1/models` 返回当前用户配置的模型列表（OpenAI `/v1/models` 兼容）；`POST /api/agent/gateway/v1/chat/completions` 接收 OpenAI Chat Completions 请求，使用该用户 `UserLLMConfig` 中保存并解密的上游 API Key 与 Base URL，`model` 强制替换为个人配置模型（保留 `requested_model` 到 meta），仅允许 `api_style=openai` 的服务商（deepseek/openai/qwen/moonshot/zhipu/custom），Anthropic/Google 返回 400 并提示改用直连账号+仅用 MCP；不提供 `/responses` 或 embeddings 端点。支持 `messages`、`tools`、`tool_choice`、`temperature`、`max_tokens`/`max_completion_tokens` 与 `stream=true`（SSE 原样透传 `data:` 事件）；预检/上游打开前错误返回 OpenAI 风格 `{"error":{"message","type","code"}}`（400 `invalid_request_error`、402 `insufficient_quota`、502 `upstream_error`），流式在开始传输前失败也返回 502。
+- **网关账本、预算与流式清理**：调用前用与平台原生智能体相同的保守预估 + 并发预留检查月度预算（`reserve_gateway_budget`，不足 402）；非流式解析上游 `usage`，缺失按字符数估算并在 meta 标记 `usage_estimated`；流式由 `GatewayStream` 统计 SSE 内容/usage，并在结束、异常或客户端断流时通过 `BackgroundTasks`/`close()` 保证只记录一次账本并释放预算。每次成功/失败写入 `agent_usage_events`（`gateway.chat` 或 `gateway.chat.stream`，含 provider/model/tokens/费用/币种/价格快照/status/error/request_id/meta，其中 meta 记 `requested_model`/`usage_estimated`/`latency_ms`），错误文本与日志脱敏 API Key。若 Agent 直接使用自己的模型账号（不指向平台网关），费用发生在用户服务商侧，平台账本不记录该模型 token，只记录 MCP 工具调用与审计。
+- **数据模型**：`api_tokens.scopes` 与 `agent_usage_events` 均为既有字段/表，外部 Agent 功能未新增迁移或表（仍迁移 `0001`–`0005`、47 张 ORM 业务表，SQLite 含 `alembic_version` 共 48 张）。
 
 ## 4. 数据流
 
@@ -530,6 +547,37 @@ runner 将 run 置为 completed/failed/cancelled
       -> 失败仅记录 warning，不重试，不改变 run 状态
 ```
 
+### 4.15 外部 Agent 接入与模型网关数据流
+
+```text
+用户电脑（自装 Orca / Claude Code / Codex / OpenCode / ...）
+   ├─ MCP：POST /api/mcp（Authorization: Bearer hsi_pat_...，scopes 含 read/write/agent）
+   │   -> require_agent_scope（真实账号 + agent scope，viewer 可调只读工具）
+   │   -> JSON-RPC 2.0：initialize / ping / tools/list / tools/call / notifications/* / batch
+   │   -> 参数校验 + 映射到既有 REST 方法与路径
+   │   -> httpx.ASGITransport 进程内调用同一 FastAPI app（透传 Authorization/Cookie）
+   │   -> 目标接口执行角色校验/配额/限流/审计
+   │   -> content JSON 文本 + structuredContent；HTTP 错误转 isError=true；未知工具 -32602
+   │   （仅 stdio 客户端：python sdk/hsi_mcp.py 按行转发到同一 /api/mcp）
+   │
+   └─ 个人模型网关（OpenAI 兼容，可选）
+       -> GET /api/agent/gateway/v1/models
+       -> POST /api/agent/gateway/v1/chat/completions（stream 可 true）
+          -> require_user（read/write）+ require_agent_scope（agent）+ 编辑者校验（拒绝 viewer）
+          -> 读取 UserLLMConfig，解密个人 API Key；仅允许 api_style=openai
+          -> 忽略请求模型，改用个人配置模型；保留 tools/tool_choice 等字段
+          -> reserve_gateway_budget：保守 prompt + max_tokens 上限预估，检查 UTC 月度预算与并发预留
+          -> 上游 /chat/completions
+             非流式：解析 usage（缺失按字符估算）-> 写入 agent_usage_events(gateway.chat)
+             流式：GatewayStream 透传 SSE，统计内容/usage，结束/异常/断流时
+                   写入 agent_usage_events(gateway.chat.stream) 并释放预算
+          -> 成功/失败均记账（价格快照/币种/request_id/meta: requested_model/usage_estimated/latency_ms）
+          -> 错误统一 OpenAI 风格：400 invalid_request_error / 402 insufficient_quota / 502 upstream_error
+          -> 上游 Key 与 Token 不出现在响应或日志；流式打开前失败返回 502
+```
+
+内嵌 Orca 页签仍是管理员维护的服务器共享运行时，不走上述个人 Token/MCP/网关账本；外部 Agent 直连自己的模型账号时，平台只记录 MCP 工具调用与审计，不记录模型 token。
+
 ## 5. 数据库 3NF 设计
 
 ### 5.1 设计原则
@@ -545,7 +593,7 @@ runner 将 run 置为 completed/failed/cancelled
 
 ### 5.2 表清单（47 张）
 
-以下为 `backend/hsi_platform/models.py` 中 ORM 定义的 47 张业务表：Alembic 基线 `0001` 创建 42 张；`0002_agent_llm` 新增 `user_llm_configs`、`agent_usage_events` 2 张；`0003_personal_agent` 新增 `agent_chat_sessions`、`agent_chat_messages` 2 张；`0004_auth_mfa_oidc` 为 `users` 增加 MFA/OIDC 字段（无新表）；`0005_api_tokens_notifications` 新增 `api_tokens` 1 张并为 `users` 增加通知字段。当前本地库 `alembic_version=0005`，SQLite 连同 `alembic_version` 共 48 张表。旧本地库可能包含不属于 ORM 的遗留表（例如 `agent_sessions`、`agent_messages` 空表）：`init_db()` 和 Alembic 不会自动删除这些表，`scripts/check_consistency.py` 会将其报告为 `unmanaged_tables`，需要人工确认后处理。旧库也可能残留未引用且对象缺失的 FileRecord 或孤儿对象，同样由巡检报告，`--fix` 只清理未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
+以下为 `backend/hsi_platform/models.py` 中 ORM 定义的 47 张业务表：Alembic 基线 `0001` 创建 42 张；`0002_agent_llm` 新增 `user_llm_configs`、`agent_usage_events` 2 张；`0003_personal_agent` 新增 `agent_chat_sessions`、`agent_chat_messages` 2 张；`0004_auth_mfa_oidc` 为 `users` 增加 MFA/OIDC 字段（无新表）；`0005_api_tokens_notifications` 新增 `api_tokens` 1 张并为 `users` 增加通知字段。当前本地库 `alembic_version=0005`，SQLite 连同 `alembic_version` 共 48 张表。外部 Agent 接入复用既有 `api_tokens.scopes` 与 `agent_usage_events`，未新增迁移或表（仍为 `0001`–`0005`、47 张 ORM 业务表）。旧本地库可能包含不属于 ORM 的遗留表（例如 `agent_sessions`、`agent_messages` 空表）：`init_db()` 和 Alembic 不会自动删除这些表，`scripts/check_consistency.py` 会将其报告为 `unmanaged_tables`，需要人工确认后处理。旧库也可能残留未引用且对象缺失的 FileRecord 或孤儿对象，同样由巡检报告，`--fix` 只清理未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
 
 #### 文件与数据集
 
@@ -616,7 +664,7 @@ runner 将 run 置为 completed/failed/cancelled
 | --- | --- | --- |
 | `users` | 平台账号、角色、密码哈希与扩展认证/通知设置 | `id` PK；`username` UNIQUE；`display_name`、`password_hash`、`role`、`is_active`；`email`（索引）、`oidc_subject`（索引）、`mfa_enabled`、`mfa_secret_encrypted`（Fernet 密文，与个人 API Key 同一密钥）、`mfa_recovery_codes`（哈希 JSON 列表）；`notify_webhook_url`、`notify_email`、`notify_on_success`、`notify_on_failure`；`created_at`、`last_login_at` |
 | `user_sessions` | 登录会话 | `id` PK；`user_id` FK；`token_hash` UNIQUE；`created_at`、`expires_at`、`last_seen_at` |
-| `api_tokens` | 个人 API Token（只保存摘要和前缀） | `id` PK；`user_id` FK users CASCADE；`name`、`token_prefix`（索引）、`token_hash` UNIQUE（SHA-256，索引）、`scopes`（默认 `read,write`）、`expires_at`、`last_used_at`、`revoked_at`、`created_at`；索引 `(user_id, created_at)` |
+| `api_tokens` | 个人 API Token（只保存摘要和前缀） | `id` PK；`user_id` FK users CASCADE；`name`、`token_prefix`（索引）、`token_hash` UNIQUE（SHA-256，索引）、`scopes`（默认 `read,write`；允许 `read`/`write`/`agent` 逗号分隔规范化值）、`expires_at`、`last_used_at`、`revoked_at`、`created_at`；索引 `(user_id, created_at)` |
 
 #### 对比与审计
 
@@ -749,13 +797,14 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 
 ## 7. API 概览
 
-所有业务接口以 `/api` 为前缀；HTTP 层同时支持 `/api/v1/...` 透明别名（重写到 `/api/...` 并返回 `X-API-Version: v1`）。详细 schema 以 `/api/docs` 为准（OpenAPI 快照当前 114 paths，184399 bytes）。
+所有业务接口以 `/api` 为前缀；HTTP 层同时支持 `/api/v1/...` 透明别名（重写到 `/api/...` 并返回 `X-API-Version: v1`）。详细 schema 以 `/api/docs` 为准（OpenAPI 快照当前 118 paths，187340 bytes）。
 
 | 分组 | 端点 |
 | --- | --- |
 | 认证与用户 | `GET /api/auth/status`、`POST /api/auth/setup`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET/PATCH /api/auth/me`、`GET /api/auth/quota`、`GET /api/auth/team`、`GET/POST /api/users`、`PATCH /api/users/{id}`、`POST /api/auth/mfa/setup`、`POST /api/auth/mfa/enable`、`POST /api/auth/mfa/disable`、`GET /api/auth/oidc/status`、`GET /api/auth/oidc/login`、`GET /api/auth/oidc/callback`、`GET/POST /api/auth/tokens`、`DELETE /api/auth/tokens/{id}`、`GET/PUT /api/auth/notifications` |
 | 系统与可观测性 | `GET /api/health`、`GET /api/health/detailed`、`GET /metrics`（无 `/api` 前缀）、`POST /api/client-errors`、`GET /api/system`（含 `security` 段）、`GET /api/gpus`、`GET /api/storage`、`GET /api/meta/training-schema`、`GET /api/dashboard` |
-| 智能体与走账 | `GET /api/agent/health`、`GET /api/agent/overview`、Orca 状态/接入/配对/启停 `/api/agent/orca/*`、`GET/POST /api/agent/adapt/*`、`GET /api/agent/tasks`、`POST /api/agent/tasks/{id}/retry`、`GET/PUT/DELETE /api/agent/llm/config`、`POST /api/agent/llm/config/test`、`GET /api/agent/llm/usage`、`GET /api/agent/llm/billing`（管理员）、`POST /api/agent/workflows/{paper,dataset,model,run}/{id}`、`GET/POST /api/agent/chat/sessions`、`DELETE /api/agent/chat/sessions/{id}`、`GET/POST /api/agent/chat/sessions/{id}/messages` |
+| 智能体与走账 | `GET /api/agent/health`、`GET /api/agent/overview`、Orca 状态/接入/配对/启停 `/api/agent/orca/*`、`GET/POST /api/agent/adapt/*`、`GET /api/agent/tasks`、`POST /api/agent/tasks/{id}/retry`、`GET/PUT/DELETE /api/agent/llm/config`、`POST /api/agent/llm/config/test`、`GET /api/agent/llm/usage`、`GET /api/agent/llm/billing`（管理员）、`POST /api/agent/workflows/{paper,dataset,model,run}/{id}`、`GET/POST /api/agent/chat/sessions`、`DELETE /api/agent/chat/sessions/{id}`、`GET/POST /api/agent/chat/sessions/{id}/messages`、`GET /api/agent/external/config`（编辑者） |
+| 外部 Agent / MCP | `POST /api/mcp`（Streamable HTTP JSON-RPC 2.0，需 `agent` scope，20 个工具映射既有 REST）、`GET /api/agent/gateway/v1/models`、`POST /api/agent/gateway/v1/chat/completions`（OpenAI 兼容网关，需 `agent` + read/write，编辑者） |
 | 数据集 | `GET /api/datasets`、`POST /api/datasets/ingest`、`POST /api/datasets/upload`、`GET/PATCH /api/datasets/{id}`、`DELETE /api/datasets/{id}`（仅管理员）、`GET /api/datasets/{id}/versions`、`GET /api/dataset-versions/{id}`、`GET /api/dataset-versions/{id}/files`、`GET/POST /api/dataset-versions/{id}/splits`、`DELETE /api/splits/{id}`、`GET /api/dataset-versions/{id}/pixel-spectrum`、`GET /api/dataset-versions/{id}/split-map.png` |
 | 模型 | `GET /api/models`、`POST /api/models/sync`、`GET /api/models/{id}`、`DELETE /api/models/{id}`（仅管理员，软删除）、`POST /api/models/{id}/doctor` |
 | 模型资产 | `GET /api/model-assets`、`GET /api/model-assets/groups`、`PATCH /api/model-assets/{id}`、`DELETE /api/model-assets/{id}`（仅管理员） |
@@ -785,6 +834,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 ## 9. 部署与运行边界
 
 - 默认部署仍是**单机单 API**：API 绑定 `127.0.0.1:8010`（代码、`scripts/start.sh` 与部署模板默认均为 8010，可由 `.env` 覆盖），默认内嵌调度器/后台任务，使用 SQLite + 本地/MinIO 对象存储。平台已内置本地多用户认证与角色权限（admin/researcher/viewer）、MFA、OIDC SSO、个人 API Token、登录失败限流、通用 API 限流、安全响应头、可信代理、配额和 HttpOnly 会话 Cookie；仍定位为实验室单机平台，不应直接暴露到公网，远程访问请通过同机 nginx + HTTPS 或 SSH 隧道，并开启 `HISPLATFORM_AUTH_COOKIE_SECURE=true`。OIDC 启用时回调地址需为 `https://<domain>/api/auth/oidc/callback` 并与提供方登记一致，反代后正确设置 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1`。
+- 外部 Agent 由用户在自己的电脑上运行，服务器无需安装或为每个用户启动 Agent 运行时；用户通过 HTTPS 访问 `POST /api/mcp` 与 `/api/agent/gateway/v1/*`，反向代理需保持 `proxy_buffering off` 与足够超时（模板已配置）以支持模型网关 SSE。内嵌 Orca 仍是服务器本机共享运行时，若只需要用户自装 Agent，可设置 `HISPLATFORM_AGENT_ORCA_MODE=off` 或关闭 Orca 自动启动（见 `docs/deployment.md`）。
 - 推荐的生产部署使用 `deploy/install-systemd.sh` 安装 systemd 单元、备份 timer、logrotate 与可选 nginx 配置（80→443、TLS、SSE/WebSocket、大文件上传、`/metrics` 仅本机），以非 root 用户运行 uvicorn，App 只监听 `127.0.0.1`；`HISPLATFORM_TRUSTED_PROXIES=127.0.0.1`、`HISPLATFORM_HSTS_ENABLED=true`、默认 `HISPLATFORM_MODEL_RUNTIME=docker`，并按需设置 `HISPLATFORM_AGENT_SECRET_KEY`、`HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或妥善备份自动生成的 `var/agent-llm.key` 与 `var/storage-encryption.key`）与备份基准/保留份数。需要将调度/后台任务从 API 拆出时使用 `--with-worker`（安装 `hisplatform-worker.service` 与 API drop-in）；多 API/LB 与 PostgreSQL 属于可选扩展，见 `docs/scaling.md`。完整步骤、TLS/防火墙/监控/升级/故障排查见 `docs/deployment.md`，备份恢复与密钥备份见 `docs/backup-restore.md`，模板说明见 `deploy/README.md`。
 - `scripts/start.sh` 会启动 MinIO、按需构建前端、追加日志并启动 uvicorn、等待 `/api/health`；`scripts/stop.sh` 停止 API 和 MinIO；systemd 部署后不要同时运行脚本实例。独立 Worker 由 `python -m hsi_platform.worker` 或 `hisplatform-worker.service` 管理（默认不启动，API 内置调度器即可）。
 - `scripts/dev.sh` 用于开发：启动 Vite 5174 和 uvicorn 8010；Vite 代理同样指向 8010。
@@ -795,7 +845,7 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 ## 10. 已知限制与后续演进
 
 1. **外部适配器训练与推理**：`adapters/` 已有 19 个 YAML 适配器，均完成 PaviaU 1 epoch smoke，但各仓库数据布局、输出目录、日志和结果格式差异较大，仍需逐个模型/数据集验证完整训练，不能把 doctor 通过或单次 smoke 当作全场景可用。外部推理只有扩展点：当前 19 个适配器均未配置 `inference.entry`，`capabilities.inference` 为 false，需逐个配置并在真实模型上验证。
-2. **自动化测试与 E2E**：后端 pytest 共 214 个用例；前端 vitest 共 12 个测试文件、148 个用例（另有 `npm run test:coverage` 覆盖率门槛）；OpenAPI 快照 114 paths（184399 bytes）；CI 覆盖后端 pytest（`--cov=hsi_platform --cov-fail-under=55`）、OpenAPI 契约、前端 lint/test/coverage/build 与 Playwright 页面冒烟 E2E，固定 Node 22.12.0 与 `.github/constraints.txt` 关键包版本。表单提交、拖拽上传等交互仍需要更完整的 E2E（现有 Playwright 主要为页面 smoke）。
+2. **自动化测试与 E2E**：后端 pytest 共 221 个用例（新增 `tests/test_external_agent.py` 7 项）；前端 vitest 共 13 个测试文件、155 个用例（另有 `npm run test:coverage` 覆盖率门槛，当前通过）；OpenAPI 快照 118 paths（187340 bytes）；CI 覆盖后端 pytest（`--cov=hsi_platform --cov-fail-under=55`）、OpenAPI 契约、前端 lint/test/coverage/build 与 Playwright 页面冒烟 E2E，固定 Node 22.12.0 与 `.github/constraints.txt` 关键包版本。表单提交、拖拽上传等交互仍需要更完整的 E2E（现有 Playwright 主要为页面 smoke）。
 3. **开发端口**：`scripts/dev.sh`、`frontend/vite.config.ts` 和 `.env` 均使用 8010；修改端口时需三处同步。
 4. **前端构建**：`scripts/start.sh` 在 `frontend/dist/index.html` 不存在或前端源码更新时会构建；也可手动 `cd frontend && npm run build`（需要已安装依赖）。
 5. **`files` 历史孤儿记录与孤儿对象**：删除 run/dataset 时会通过 `cleanup_orphan_files` 清理关联的 FileRecord，但历史数据仍可能保留未引用 FileRecord 或孤儿对象；`scripts/check_consistency.py` 可以报告它们，`--fix` 只删除未引用且对象缺失的 FileRecord，不删除对象文件和遗留表。
@@ -809,9 +859,10 @@ bucket 由 `HISPLATFORM_MINIO_BUCKET` 指定，默认 `hsi-platform`。key 使�
 13. **内存限流状态**：登录限流（`LoginRateLimiter`）与通用 API 限流（`SlidingWindowRateLimiter`）都在 API 进程内，重启清空且不跨多进程/多实例共享；面向单机部署足够，多实例需共享存储（如 Redis）或网关限流。
 14. **外部模型取消可能不彻底**：`runner_external.py` 用 `start_new_session=True` 启动外部进程，形成独立进程组；调度器按 runner 的进程组发 SIGTERM/SIGKILL 时不一定能覆盖外部子进程。接入外部模型后需要验证取消行为，必要时记录并管理外部进程组。
 15. **备份/恢复需要停机与独立密钥备份**：`scripts/restore.sh` 要求 API 停止（使用独立 Worker 时也应先停止 Worker），且在 MinIO 后端、大数据量下的恢复耗时和空间占用需实际演练；备份不包含 `.env`、凭据、`HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key` 或 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key`。启用对象存储加密时备份归档对象是解密后的明文（除非备份卷/磁盘加密），密钥需与备份分开保管；恢复后需确认配置、存储后端与两类密钥一致，否则旧 API Key/MFA 密文或已有加密对象无法解密（用户需重新保存 API Key，加密对象可能需原密钥）。
-16. **个人 API 与 Orca 的关系**：个人 API 与账本服务于平台原生智能体对话/后台任务（个人 API 路径）、平台流程智能体与 `/api/agent/llm/*`；Orca 内嵌客户端仍使用本机 Orca 运行时及其自身模型配置，不读取个人 API，也不计入个人账本；后台任务无可用个人 LLM 配置时回退 ZCode。Orca 仍是共享的本机桌面运行时，其会话、权限和工具不受平台个人账本/月度预算约束。
+16. **个人 API、外部 Agent 与 Orca 的关系**：个人 API 与账本服务于平台原生智能体对话/后台任务（个人 API 路径）、平台流程智能体、`/api/agent/llm/*` 与外部 Agent 个人模型网关；Orca 内嵌页签仍是管理员在服务器上维护的共享运行时，使用自身模型配置，不读取个人 API，也不计入个人账本；后台任务无可用个人 LLM 配置时回退 ZCode。外部 Agent 是用户在自己机器上运行并通过 MCP/网关接入的客户端，不是服务器端共享运行时；其模型/工具使用的权限、配额与审计按 Token 所属用户执行。
 17. **模型包配额统计**：模型包导入入口会按上传/解压大小检查用户存储配额（超限 413），但解压到 `var/model_packages/` 的文件未登记 FileRecord，当前不计入 `GET /api/auth/quota` 的已用统计；历史无 owner 的共享数据集/论文也不归属个人配额。
 18. **告警与客户端错误**：`AlertWorker` 依赖持有 `var/worker.lock` 的调度器进程存活（默认 API，或独立 Worker），该进程停止时不会发送磁盘/对象存储/数据库告警；客户端错误上报依赖浏览器能访问 `/api/client-errors`，前端按 10 秒签名去重、每页上限 20 条，可能丢弃高峰期重复错误；审计中客户端错误 detail 最长 4000 字符并会截断。
 19. **密钥与依赖边界**：`cryptography` 为加密依赖；API Key、MFA TOTP 密钥只在服务端内存中解密、日志和错误文本会脱敏，但若主机/服务用户被攻破仍可能读取进程内存、`var/agent-llm.key` 或 `var/storage-encryption.key`，需用系统权限与磁盘加密保护；`HISPLATFORM_AGENT_SECRET_KEY` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 建议通过环境变量/受限 EnvironmentFile 提供。
 20. **对象存储加密边界**：AES-256-GCM 分块加密（`HISENC1`）默认开启且对旧明文对象向后兼容，但密钥丢失/更换后已有加密对象不可解密（`StorageDecryptError`），当前没有自动密钥轮换/批量重加密工具；启用加密时 `presigned_url()` 返回 `None`，不能依赖 S3 预签名直链；备份脚本输出明文对象且数据库文件本身未做应用层加密，需依赖备份卷/数据库磁盘加密；多节点必须共享同一密钥。
-21. **认证增强边界**：MFA OIDC 依赖服务器时钟、提供方可达性与严格的 redirect URI 配置，OIDC 发现文档/JWKS 缓存在进程内存；API Token 的 `scopes` 目前默认 `read,write` 并随元数据保存/返回，权限仍按所属用户角色执行（viewer 只读），未实现按接口粒度的 scope 授权；SSO 自动创建用户的初始角色/管理员组映射由环境变量决定。通知为终态 best-effort 事件，无持久化重试队列/多 SMTP 配置，SMTP 为平台级全局设置。
+21. **认证增强边界**：MFA OIDC 依赖服务器时钟、提供方可达性与严格的 redirect URI 配置，OIDC 发现文档/JWKS 缓存在进程内存；API Token 的 `scopes` 已限制为 `read`/`write`/`agent` 并校验规范化，按请求方法与 agent 端点执行（`/api/mcp` 工具级读写、网关/外部配置需 `agent` 且编辑者可用），但仍不是针对每个 REST 接口的细粒度 scope，权限主体仍按所属用户角色执行（viewer 只读）；SSO 自动创建用户的初始角色/管理员组映射由环境变量决定。通知为终态 best-effort 事件，无持久化重试队列/多 SMTP 配置，SMTP 为平台级全局设置。
+22. **外部 Agent 接入边界**：个人模型网关只兼容 OpenAI Chat Completions 风格（`/models`、`/chat/completions`，不支持 Anthropic/Google 协议转换，也不提供 `/responses` 或 embeddings 端点）；Agent 直连自己的模型服务商账号时费用在服务商侧，平台不记录该模型 token，只记录 MCP 工具调用/审计；MCP 提供 20 个工具，不包含用户管理/平台设置等管理员专属操作；stdio 桥接需要用户机器有 Python 与仓库脚本（或直接使用远程 HTTP MCP）；当前仅支持个人 API Token Bearer 认证，不支持 OAuth 动态客户端注册；内嵌 Orca 仍为共享运行时，不纳入个人账本。
