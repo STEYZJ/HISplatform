@@ -1,12 +1,22 @@
 import type {
+  AgentChatMessageList,
+  AgentChatSendResponse,
+  AgentChatSession,
   AgentHealth,
   AgentTask,
+  ApiTokenCreatePayload,
+  ApiTokenCreateResult,
+  ApiTokenItem,
+  AuthLoginPayload,
   AuthStatus,
   PlatformSettingsResponse,
   OrcaStatus,
   OrcaWebClient,
   AuditLog,
   AuthUser,
+  BenchmarkQueryParams,
+  BenchmarkResponse,
+  BundleImportResponse,
   ComparisonPayload,
   Dashboard,
   Dataset,
@@ -19,6 +29,10 @@ import type {
   LLMConfigUpdate,
   LLMUsageOverview,
   LLMWorkflowResponse,
+  MfaDisablePayload,
+  MfaDisableResult,
+  MfaEnableResult,
+  MfaSetupResult,
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
@@ -28,8 +42,13 @@ import type {
   PaperList,
   PaperMetadata,
   SearchResults,
+  SweepPayload,
+  SweepResponse,
   TmuxSession,
   ModelInfo,
+  NotificationSettings,
+  NotificationSettingsUpdate,
+  PixelSpectrum,
   RunDeleteResult,
   RunDetail,
   RunSummary,
@@ -37,32 +56,82 @@ import type {
   StorageInfo,
   SystemInfo,
 } from "@/types";
+import { filterQueryString } from "@/lib/benchmark";
 
 const BASE = "/api";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-    ...init,
-  });
-  if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("/auth/")) {
-      window.dispatchEvent(new Event("hsi:unauthorized"));
-    }
-    let detail = `${response.status} ${response.statusText}`;
-    try {
-      const payload = await response.json();
-      detail = payload.detail || payload.message || detail;
-    } catch {
-      // ignore
-    }
-    throw new Error(detail);
+function formatErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => formatErrorDetail(item)).filter(Boolean).join("；");
   }
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.msg === "string") {
+      const loc = Array.isArray(record.loc)
+        ? record.loc.filter((part) => !["body", "query", "path"].includes(String(part))).join(".")
+        : "";
+      return loc ? `${loc}: ${record.msg}` : record.msg;
+    }
+    if (typeof record.message === "string") return record.message;
+    if (typeof record.detail === "string") return record.detail;
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return "";
+    }
+  }
+  return detail === null || detail === undefined ? "" : String(detail);
+}
+
+async function responseError(response: Response, path: string): Promise<Error> {
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    window.dispatchEvent(new Event("hsi:unauthorized"));
+  }
+  let detail = `${response.status} ${response.statusText}`;
+  try {
+    const payload = await response.json();
+    const text = formatErrorDetail(payload?.detail ?? payload?.message);
+    if (text) detail = text;
+  } catch {
+    // ignore non-JSON error bodies
+  }
+  return new Error(detail);
+}
+
+function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const encoded = header.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;]+)/i);
+  if (encoded?.[1]) {
+    try {
+      return decodeURIComponent(encoded[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      // fall through to plain filename
+    }
+  }
+  const plain = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)/i);
+  const raw = plain?.[1] || plain?.[2];
+  return raw ? raw.trim() : null;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers ?? undefined);
+  if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (!response.ok) throw await responseError(response, path);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+async function fetchFile(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await fetch(`${BASE}${path}`);
+  if (!response.ok) throw await responseError(response, path);
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition")),
+  };
 }
 
 function qs(params: Record<string, string | number | boolean | null | undefined>) {
@@ -79,12 +148,26 @@ export const api = {
   authStatus: () => request<AuthStatus>("/auth/status"),
   authSetup: (payload: { username: string; display_name: string; password: string }) =>
     request<{ user: AuthUser }>("/auth/setup", { method: "POST", body: JSON.stringify(payload) }),
-  authLogin: (payload: { username: string; password: string }) =>
+  authLogin: (payload: AuthLoginPayload) =>
     request<{ user: AuthUser }>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  authMfaSetup: () =>
+    request<MfaSetupResult>("/auth/mfa/setup", { method: "POST" }),
+  authMfaEnable: (code: string) =>
+    request<MfaEnableResult>("/auth/mfa/enable", { method: "POST", body: JSON.stringify({ code }) }),
+  authMfaDisable: (payload: MfaDisablePayload) =>
+    request<MfaDisableResult>("/auth/mfa/disable", { method: "POST", body: JSON.stringify(payload) }),
   authLogout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   authMe: () => request<{ user: AuthUser }>("/auth/me"),
   updateMe: (payload: { display_name?: string; current_password?: string; new_password?: string }) =>
     request<{ user: AuthUser }>("/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
+  authTokens: () => request<{ items: ApiTokenItem[] }>("/auth/tokens"),
+  authCreateToken: (payload: ApiTokenCreatePayload = {}) =>
+    request<ApiTokenCreateResult>("/auth/tokens", { method: "POST", body: JSON.stringify(payload) }),
+  authRevokeToken: (id: number) =>
+    request<{ ok: boolean }>(`/auth/tokens/${id}`, { method: "DELETE" }),
+  authNotifications: () => request<NotificationSettings>("/auth/notifications"),
+  authUpdateNotifications: (payload: NotificationSettingsUpdate) =>
+    request<NotificationSettings>("/auth/notifications", { method: "PUT", body: JSON.stringify(payload) }),
   teamUsers: () => request<{ users: AuthUser[] }>("/auth/team"),
   users: () => request<{ items: AuthUser[] }>("/users"),
   createUser: (payload: { username: string; display_name: string; password: string; role: string }) =>
@@ -106,6 +189,10 @@ export const api = {
   dataset: (id: number) => request<Dataset>(`/datasets/${id}`),
   datasetVersion: (id: number) => request<DatasetVersion>(`/dataset-versions/${id}`),
   datasetFiles: (versionId: number) => request<any[]>(`/dataset-versions/${versionId}/files`),
+  datasetVersionPixelSpectrum: (versionId: number, x: number, y: number) =>
+    request<PixelSpectrum>(`/dataset-versions/${versionId}/pixel-spectrum${qs({ x, y })}`),
+  datasetVersionSplitMapUrl: (versionId: number, splitId: number) =>
+    `${BASE}/dataset-versions/${versionId}/split-map.png${qs({ split_id: splitId })}`,
   patchDataset: (id: number, payload: Record<string, unknown>) =>
     request<Dataset>(`/datasets/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteDataset: (id: number) => request(`/datasets/${id}`, { method: "DELETE" }),
@@ -181,6 +268,35 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  sweepRuns: (payload: SweepPayload) =>
+    request<SweepResponse>("/runs/sweep", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  runBundleUrl: (id: number, options: { include_checkpoints?: boolean; light?: boolean } = {}) =>
+    `${BASE}/runs/${id}/bundle${qs({
+      include_checkpoints: options.include_checkpoints ?? true,
+      light: options.light ?? false,
+    })}`,
+  runClassificationMapTifUrl: (id: number) => `${BASE}/runs/${id}/classification-map.tif`,
+  runClassificationMapTif: (id: number) => fetchFile(`/runs/${id}/classification-map.tif`),
+  importRunBundle: (file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return request<BundleImportResponse>("/runs/import-bundle", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  benchmarks: (params: BenchmarkQueryParams = {}) => {
+    const query = filterQueryString(params);
+    return request<BenchmarkResponse>(`/benchmarks${query ? `?${query}` : ""}`);
+  },
+  benchmarkExportUrl: (params: BenchmarkQueryParams = {}, format = "csv") =>
+    `${BASE}/benchmarks/export?${filterQueryString({ ...params, format })}`,
+  benchmarkExport: (params: BenchmarkQueryParams = {}, format = "csv") =>
+    fetchFile(`/benchmarks/export?${filterQueryString({ ...params, format })}`),
 
   groups: () => request<GroupInfo[]>("/groups"),
   group: (id: number) => request<GroupInfo>(`/groups/${id}`),
@@ -235,6 +351,30 @@ export const api = {
     request<Record<string, any>>("/agent/adapt/model", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  agentChatSessions: (params: { limit?: number; offset?: number } = {}) =>
+    request<{ items: AgentChatSession[]; total: number }>(
+      `/agent/chat/sessions${qs({
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      })}`,
+    ),
+  agentChatCreateSession: (title?: string) =>
+    request<AgentChatSession>("/agent/chat/sessions", {
+      method: "POST",
+      body: JSON.stringify(title ? { title } : {}),
+    }),
+  agentChatDeleteSession: (id: string | number) =>
+    request<{ ok: boolean }>(`/agent/chat/sessions/${encodeURIComponent(String(id))}`, {
+      method: "DELETE",
+    }),
+  agentChatMessages: (id: string | number) =>
+    request<AgentChatMessageList>(`/agent/chat/sessions/${encodeURIComponent(String(id))}/messages`),
+  agentChatSend: (id: string | number, content: string) =>
+    request<AgentChatSendResponse>(`/agent/chat/sessions/${encodeURIComponent(String(id))}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
     }),
 
   agentLlmConfig: () => request<LLMConfig>("/agent/llm/config"),
@@ -359,7 +499,7 @@ function postFormWithProgress<T>(
       } else {
         try {
           const detail = JSON.parse(xhr.responseText);
-          reject(new Error(detail.detail || xhr.statusText));
+          reject(new Error(formatErrorDetail(detail.detail ?? detail.message) || xhr.statusText));
         } catch {
           reject(new Error(xhr.statusText));
         }

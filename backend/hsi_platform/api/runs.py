@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import math
+import tempfile
 from datetime import date, datetime, time, timezone
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -39,11 +44,75 @@ from ..services.run_queue import get_scheduler
 from ..services.splits import create_split_record
 from ..services.records import set_run_params, set_run_tags
 from ..services.model_registry import native_training_schema
+from ..services.repro import BundleImportError, import_run_bundle, write_run_bundle
+from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
 from .serializers import file_url, run_metrics_payload, run_summary, split_summary
 
 router = APIRouter(prefix="/api", tags=["runs"])
 
 TERMINAL = {"completed", "failed", "cancelled"}
+
+
+class SweepCreate(BaseModel):
+    model_id: int
+    dataset_version_id: int
+    split_id: int | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweep: dict[str, Any] = Field(default_factory=dict)
+    seeds: list[int] | None = None
+    seed: int = 42
+    repeats: int = Field(default=1, ge=1, le=32)
+    device: str = "auto"
+    stage: str = ""
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+
+    @field_validator("device")
+    @classmethod
+    def check_device(cls, value: str) -> str:
+        value = (value or "auto").strip()
+        allowed = {"auto", "cpu"}
+        if value in allowed or value.startswith("cuda:") or value.isdigit():
+            return value
+        raise ValueError("device must be auto, cpu, an integer GPU index or cuda:N")
+
+
+def _build_sweep_combinations(sweep: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    if not isinstance(sweep, dict) or not sweep:
+        raise HTTPException(400, "sweep 不能为空")
+    keys = sorted(sweep.keys(), key=lambda item: str(item))
+    normalized_keys: list[str] = []
+    values_list: list[list[Any]] = []
+    for key in keys:
+        if not isinstance(key, str) or not key.strip():
+            raise HTTPException(400, "sweep 参数名不能为空")
+        if len(key) > 128:
+            raise HTTPException(400, f"sweep 参数名过长：{key[:64]}...")
+        values = sweep[key]
+        if not isinstance(values, list) or not values:
+            raise HTTPException(400, f"sweep 参数 {key} 必须是非空列表")
+        if len(values) > 20:
+            raise HTTPException(400, f"sweep 参数 {key} 的取值数量不能超过 20")
+        seen: set[tuple[str, Any]] = set()
+        for value in values:
+            if isinstance(value, (list, dict, tuple, set)):
+                raise HTTPException(400, f"sweep 参数 {key} 的取值必须是标量")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise HTTPException(400, f"sweep 参数 {key} 包含非法数值")
+            marker = (type(value).__name__, value)
+            if marker in seen:
+                raise HTTPException(400, f"sweep 参数 {key} 存在重复取值：{value}")
+            seen.add(marker)
+        normalized_keys.append(key)
+        values_list.append(values)
+    total_combos = math.prod(len(values) for values in values_list)
+    if total_combos > 200:
+        raise HTTPException(400, "参数组合数不能超过 200")
+    combinations = [
+        {key: value for key, value in zip(normalized_keys, combo)}
+        for combo in itertools.product(*values_list)
+    ]
+    return combinations, int(total_combos)
 
 
 def _default_split_config(version: DatasetVersion) -> dict:
@@ -365,12 +434,214 @@ def create_runs(payload: RunCreate, session: Session = Depends(get_db), user=Dep
     }
 
 
+@router.post("/runs/sweep")
+def create_sweep(
+    payload: SweepCreate,
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    combinations, combos_count = _build_sweep_combinations(payload.sweep)
+    seeds = (
+        payload.seeds
+        if payload.seeds is not None
+        else [payload.seed + i for i in range(payload.repeats)]
+    )
+    if not seeds:
+        raise HTTPException(400, "seeds 不能为空")
+    if len(set(seeds)) != len(seeds):
+        raise HTTPException(400, "Seeds must be unique")
+    total_runs = combos_count * len(seeds)
+    if total_runs > 400:
+        raise HTTPException(400, "总实验数（组合数 × seeds）不能超过 400")
+
+    version = session.get(DatasetVersion, payload.dataset_version_id)
+    if version is None:
+        raise HTTPException(404, "Dataset version not found")
+    model = session.get(ModelRegistry, payload.model_id)
+    if model is None:
+        raise HTTPException(404, "Model not found")
+    _validate_model_dataset(session, model, version)
+    if payload.split_id is not None:
+        split = session.get(Split, payload.split_id)
+        if split is None or split.dataset_version_id != version.id:
+            raise HTTPException(400, "Split does not belong to the selected dataset version")
+    else:
+        split = None
+
+    base_params = {**(model.defaults or {}), **(payload.params or {})}
+    external_spec = load_adapter(model.slug) if model.source_type == "external" else None
+    resolved_combos: list[dict[str, Any]] = []
+    for combination in combinations:
+        combo_params = {**base_params, **combination}
+        if external_spec is not None:
+            try:
+                combo_params = external_spec.validate_params(combo_params)
+            except Exception as exc:
+                raise HTTPException(400, f"Invalid parameters: {exc}") from exc
+        resolved_combos.append(combo_params)
+
+    ensure_run_concurrency(session, user, additional_runs=total_runs)
+
+    if split is None:
+        try:
+            split = create_split_record(
+                session, version, _default_split_config(version)
+            )
+            session.flush()
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(400, f"Could not create split: {exc}") from exc
+
+    dataset_name = version.dataset.name if version.dataset else str(version.id)
+    group = RunGroup(
+        name=f"Sweep: {model.name} · {dataset_name}",
+        dataset_version_id=version.id,
+        model_id=model.id,
+        stage=payload.stage,
+        notes=payload.notes,
+    )
+    session.add(group)
+    session.flush()
+
+    training_keys = (
+        {item["key"] for item in native_training_schema()}
+        if model.source_type == "native"
+        else set()
+    )
+    created: list[Run] = []
+    for index, combo_params in enumerate(resolved_combos, start=1):
+        model_params = {
+            key: value
+            for key, value in combo_params.items()
+            if not str(key).startswith("_") and key not in training_keys
+        }
+        training_params = {
+            key: value for key, value in combo_params.items() if key in training_keys
+        }
+        for seed in seeds:
+            run = Run(
+                name=f"{model.name} · {dataset_name} · sweep {index} · seed {seed}",
+                kind="train",
+                group_id=group.id,
+                dataset_version_id=version.id,
+                split_id=split.id,
+                model_id=model.id,
+                owner_id=getattr(user, "id", None),
+                seed=int(seed),
+                device=payload.device,
+                status="queued",
+                stage=payload.stage,
+                notes=payload.notes,
+            )
+            session.add(run)
+            session.flush()
+            set_run_params(session, run, "model", model_params)
+            if training_params:
+                set_run_params(session, run, "training", training_params)
+            set_run_tags(session, run, payload.tags)
+            created.append(run)
+    session.commit()
+    get_scheduler().wake()
+    return {
+        "group": {"id": group.id, "name": group.name, "seeds": seeds},
+        "runs": [run_summary(session, run) for run in created],
+        "total": len(created),
+        "combos": combos_count,
+        "seeds": seeds,
+    }
+
+
+@router.post("/runs/import-bundle")
+def import_bundle(
+    file: UploadFile = File(...),
+    session: Session = Depends(get_db),
+    user=Depends(require_user),
+):
+    with tempfile.TemporaryDirectory(prefix="hsi-bundle-upload-") as tmpdir:
+        upload_path = Path(tmpdir) / "bundle.zip"
+        size = 0
+        with open(upload_path, "wb") as handle:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(400, f"实验包超过 {limit_label(MAX_UPLOAD_BYTES)} 上限")
+                handle.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "实验包为空")
+        try:
+            result = import_run_bundle(
+                session,
+                upload_path,
+                owner_id=getattr(user, "id", None),
+                filename=file.filename or "bundle.zip",
+            )
+        except BundleImportError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    run = result["run"]
+    return {
+        "run": run_summary(session, run, detail=True),
+        "imported": result["imported"],
+        "warnings": result["warnings"],
+    }
+
+
 @router.get("/runs/{run_id}")
 def get_run(run_id: int, session: Session = Depends(get_db)):
     run = session.get(Run, run_id)
     if run is None:
         raise HTTPException(404, "Run not found")
     return run_summary(session, run, detail=True)
+
+
+@router.get("/runs/{run_id}/bundle")
+def download_run_bundle(
+    run_id: int,
+    include_checkpoints: bool = True,
+    include_artifacts: bool = True,
+    light: bool = False,
+    session: Session = Depends(get_db),
+):
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    temp = tempfile.NamedTemporaryFile(prefix=f"hsi-run-{run.id}-bundle-", suffix=".zip", delete=False)
+    temp.close()
+    bundle_path = Path(temp.name)
+    try:
+        write_run_bundle(
+            session,
+            run,
+            bundle_path,
+            include_checkpoints=include_checkpoints,
+            include_artifacts=include_artifacts,
+            light=light,
+        )
+        size = bundle_path.stat().st_size
+    except Exception as exc:
+        bundle_path.unlink(missing_ok=True)
+        raise HTTPException(500, f"导出实验包失败：{exc}") from exc
+
+    filename = f"run-{run.id}-bundle.zip"
+
+    def _stream_bundle():
+        try:
+            with open(bundle_path, "rb") as handle:
+                while chunk := handle.read(1024 * 1024):
+                    yield chunk
+        finally:
+            try:
+                bundle_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    return StreamingResponse(
+        _stream_bundle(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(size),
+        },
+    )
 
 
 @router.get("/runs/{run_id}/metrics")

@@ -84,6 +84,10 @@ export interface AuthUser {
   display_name: string;
   role: UserRole;
   is_active: boolean;
+  /** 是否启用双因素认证；旧后端可能不返回，按未启用处理。 */
+  mfa_enabled?: boolean;
+  /** 账号邮箱（可选，旧后端可能不返回）。 */
+  email?: string;
   created_at?: string | null;
   last_login_at?: string | null;
   run_count?: number;
@@ -572,12 +576,95 @@ export interface StorageInfo {
   warnings?: string[];
 }
 
+export interface OidcStatus {
+  enabled: boolean;
+  provider_name: string;
+  login_url: string;
+}
+
 export interface AuthStatus {
   setup_required: boolean;
   authenticated: boolean;
   user: AuthUser | null;
   /** 后端返回的密码策略提示（可选，兼容旧后端）。 */
   password_hint?: string | null;
+  /** OIDC 单点登录状态（可选，兼容旧后端）。 */
+  oidc?: OidcStatus;
+}
+
+export interface AuthLoginPayload {
+  username: string;
+  password: string;
+  mfa_code?: string;
+  recovery_code?: string;
+}
+
+export interface MfaSetupResult {
+  secret: string;
+  otpauth_url: string;
+  issuer: string;
+  account: string;
+}
+
+export interface MfaEnableResult {
+  ok: boolean;
+  recovery_codes: string[];
+  mfa_enabled: boolean;
+}
+
+export interface MfaDisablePayload {
+  password: string;
+  code?: string;
+  recovery_code?: string;
+}
+
+export interface MfaDisableResult {
+  ok: boolean;
+  mfa_enabled: boolean;
+}
+
+export interface ApiTokenItem {
+  id: number;
+  name: string;
+  token_prefix: string;
+  scopes: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string | null;
+}
+
+export interface ApiTokenCreatePayload {
+  name?: string;
+  expires_days?: number | null;
+}
+
+export interface ApiTokenCreateResult {
+  token: string;
+  item: ApiTokenItem;
+}
+
+export interface NotificationSettings {
+  webhook_url: string;
+  email: string;
+  on_success: boolean;
+  on_failure: boolean;
+}
+
+export interface NotificationSettingsUpdate {
+  webhook_url?: string;
+  email?: string;
+  on_success?: boolean;
+  on_failure?: boolean;
+}
+
+export interface PixelSpectrum {
+  x: number;
+  y: number;
+  bands: number;
+  class_id: number | null;
+  values: (number | null)[];
+  truncated?: boolean;
 }
 
 export interface RunActivity {
@@ -886,4 +973,159 @@ export interface LLMWorkflowResponse {
   result: Record<string, any>;
   applied: LLMWorkflowApplied;
   usage: LLMUsage;
+}
+
+export interface AgentChatOperation {
+  tool: string;
+  summary: string;
+  /** Some tool-loop payloads report the tool name as `action`; tolerate both. */
+  action?: string;
+  step?: number;
+  ok?: boolean;
+  args?: unknown;
+}
+
+export interface AgentChatUsage {
+  provider?: string;
+  model?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  input_cost?: number;
+  output_cost?: number;
+  total_cost?: number;
+  currency?: string;
+}
+
+export interface AgentChatSession {
+  id: string | number;
+  title: string;
+  provider?: string;
+  model?: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  message_count?: number;
+}
+
+export interface AgentChatMessage {
+  id: string | number;
+  role: "user" | "assistant";
+  content: string;
+  operations?: AgentChatOperation[];
+  usage?: AgentChatUsage | null;
+  created_at?: string | null;
+}
+
+export interface AgentChatMessageList {
+  session: AgentChatSession;
+  items: AgentChatMessage[];
+}
+
+export interface AgentChatSendResponse {
+  session: AgentChatSession;
+  user_message: AgentChatMessage;
+  reply: AgentChatMessage;
+  usage?: AgentChatUsage;
+}
+
+export type BenchmarkMetric = "oa" | "aa" | "kappa";
+
+export type BenchmarkQueryValue = string | number | boolean | null | undefined;
+
+export type BenchmarkQueryParams = Record<string, BenchmarkQueryValue>;
+
+export interface BenchmarkDataset {
+  id: number;
+  slug: string;
+  name: string;
+}
+
+export interface BenchmarkModel {
+  id: number;
+  slug: string;
+  name: string;
+  base_model?: string;
+  family: string;
+  source_type: "native" | "external" | string;
+  variant_label?: string;
+  code_availability?: string;
+}
+
+export interface BenchmarkCell {
+  model_id: number;
+  dataset_id: number;
+  dataset_slug: string;
+  runs_count: number;
+  mean: number | null;
+  std: number | null;
+  min: number | null;
+  max: number | null;
+  best: number | null;
+  best_run_id: number | null;
+  mean_aa: number | null;
+  mean_kappa: number | null;
+  avg_duration_sec: number | null;
+  last_run_at: string | null;
+}
+
+export interface BenchmarkRankingRow {
+  rank: number;
+  model_id: number;
+  slug: string;
+  name: string;
+  family: string;
+  source_type: "native" | "external" | string;
+  datasets_count: number;
+  runs_count: number;
+  mean_metric: number | null;
+  mean_rank: number | null;
+  best_metric: number | null;
+}
+
+export interface BenchmarkSummary {
+  models_count: number;
+  datasets_count: number;
+  runs_count: number;
+  cells_count: number;
+}
+
+export interface BenchmarkResponse {
+  filters: Record<string, unknown>;
+  datasets: BenchmarkDataset[];
+  models: BenchmarkModel[];
+  cells: BenchmarkCell[];
+  ranking: BenchmarkRankingRow[];
+  summary: BenchmarkSummary;
+}
+
+export type SweepValue = string | number | boolean;
+
+export interface SweepPayload {
+  model_id: number;
+  dataset_version_id: number;
+  split_id: number | null;
+  params?: Record<string, unknown>;
+  sweep: Record<string, Array<SweepValue>>;
+  seeds?: number[];
+  device?: string;
+  stage?: string;
+  tags?: string[];
+  notes?: string;
+}
+
+export interface SweepResponse {
+  group: { id: number; name: string } | null;
+  runs: RunSummary[];
+  total: number;
+  combos: number;
+  seeds: number[];
+}
+
+export interface BundleImportResponse {
+  run: RunDetail;
+  imported: {
+    artifacts: number;
+    checkpoints: number;
+  };
+  warnings: string[];
 }

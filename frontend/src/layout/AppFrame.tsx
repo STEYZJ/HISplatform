@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
+  RiBarChart2Line,
   RiBookOpenLine,
   RiBox3Line,
   RiCloseLine,
@@ -23,6 +24,7 @@ import { cx } from "@/utils/cx";
 const NAV: DashboardNavItem[] = [
   { key: "dashboard", label: "仪表盘", icon: RiDashboardLine, href: "/" },
   { key: "runs", label: "实验记录", icon: RiFlaskLine, href: "/runs" },
+  { key: "benchmark", label: "基准矩阵", icon: RiBarChart2Line, href: "/benchmark" },
   { key: "datasets", label: "数据集", icon: RiDatabase2Line, href: "/datasets" },
   { key: "models", label: "模型库", icon: RiBox3Line, href: "/models" },
   { key: "assets", label: "模型资产", icon: RiContrastLine, href: "/model-assets" },
@@ -35,6 +37,7 @@ const NAV: DashboardNavItem[] = [
 function selectedKey(path: string): string {
   if (path === "/") return "dashboard";
   if (path.startsWith("/runs")) return "runs";
+  if (path.startsWith("/benchmark")) return "benchmark";
   if (path.startsWith("/datasets")) return "datasets";
   if (path.startsWith("/models") || path.startsWith("/model-assets")) {
     return path.startsWith("/model-assets") ? "assets" : "models";

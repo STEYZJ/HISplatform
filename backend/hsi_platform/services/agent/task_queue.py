@@ -11,9 +11,16 @@ from sqlalchemy import select
 
 from ...db import get_session_factory
 from ...models import AgentTask, utcnow
+from . import personal_agent
+from .llm_config import get_config
 from .zcode_runner import cancel_current, run_task
 
 logger = logging.getLogger(__name__)
+
+
+def run_personal_task(task_id: int) -> dict[str, Any]:
+    """个人 API 任务执行入口（便于测试替换，默认委托 personal_agent）。"""
+    return personal_agent.run_personal_task(task_id)
 
 
 def enqueue_task(
@@ -126,16 +133,26 @@ class AgentTaskWorker:
             task.claimed_at = utcnow()
             task.started_at = utcnow()
             task.error = ""
+            use_personal_llm = False
+            if task.created_by is not None:
+                config = get_config(session, int(task.created_by))
+                use_personal_llm = bool(config is not None and config.enabled)
             session.commit()
             task_id = task.id
         try:
-            result = run_task(task_id)
+            if use_personal_llm:
+                result = run_personal_task(task_id)
+            else:
+                result = run_task(task_id)
             status = str(result.get("status") or "succeeded")
             if status not in {"succeeded", "failed"}:
                 status = "succeeded"
             error = str(result.get("error") or "")
             if status == "failed" and not error:
-                error = "ZCode 任务返回 failed"
+                if result.get("agent") == "personal-llm":
+                    error = "个人智能体任务返回 failed"
+                else:
+                    error = "ZCode 任务返回 failed"
         except Exception as exc:
             logger.exception("Agent task %s failed", task_id)
             status = "failed"

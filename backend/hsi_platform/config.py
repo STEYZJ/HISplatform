@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{PROJECT_ROOT / 'var' / 'hsi.db'}"
 
     storage_backend: str = "minio"  # minio | local
+    # 对象存储静态加密（AES-256-GCM 分块流式，兼容历史明文对象）
+    storage_encryption_enabled: bool = True
+    # 可选主密钥（来自环境/受限 EnvironmentFile）；为空时使用/生成 var/storage-encryption.key
+    storage_encryption_key: str = ""
     minio_endpoint: str = "127.0.0.1:9000"
     minio_access_key: str = "hsiadmin"
     minio_secret_key: str = "change-me"
@@ -43,8 +47,9 @@ class Settings(BaseSettings):
     adapters_dir: Path = PROJECT_ROOT / "adapters"
 
     max_concurrent_runs: int = 1
+    embedded_scheduler: bool = True  # false: 由独立 python -m hsi_platform.worker 运行调度器
     default_device: str = "auto"
-    model_runtime: str = "host"  # host | docker
+    model_runtime: str = "docker"  # docker（默认沙箱）| host（受信任环境回退）
     runner_mode: str = "tmux"  # tmux | process
 
     # The sidebar agent is Orca's own web client. The platform only detects the
@@ -64,6 +69,21 @@ class Settings(BaseSettings):
     auth_cookie_name: str = "hsi_session"
     auth_session_days: int = 7
     auth_cookie_secure: bool = False
+
+    # TOTP 双因素认证（MFA）
+    mfa_issuer: str = "HISplatform"
+
+    # OIDC 单点登录（SSO）
+    oidc_enabled: bool = False
+    oidc_provider_name: str = "SSO"
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = ""
+    oidc_scopes: str = "openid profile email"
+    oidc_auto_create_users: bool = True
+    oidc_default_role: str = "researcher"  # researcher | viewer | admin
+    oidc_admin_group: str = ""  # 可选：groups claim 命中该组时映射 admin，多个用逗号分隔
 
     # Security / monitoring thresholds shared across modules.
     disk_warn_percent: int = 85
@@ -114,6 +134,15 @@ class Settings(BaseSettings):
     alert_webhook_url: str = ""
     alert_min_interval_seconds: int = 300
     alert_check_interval_seconds: int = 60
+
+    # 实验/任务通知（Webhook + SMTP 邮件）
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    notification_timeout_seconds: int = 8
 
     # 通用 API 限流与配额（与其它模块共享的配置项）
     rate_limit_enabled: bool = True

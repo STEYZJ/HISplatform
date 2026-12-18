@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -12,6 +13,18 @@ from typing import BinaryIO, Iterator
 
 from ..config import get_settings
 from ..utils import ensure_within, guess_content_type, sha256_bytes, sha256_file
+from .storage_crypto import (
+    HEADER_LENGTH,
+    StorageDecryptError,
+    decrypt_bytes,
+    decrypt_file,
+    decrypt_stream_to,
+    encrypt_bytes,
+    encrypt_file,
+    is_encrypted_bytes,
+    iter_decrypted_file,
+    plaintext_size_from_head,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +99,10 @@ class ObjectStore:
 
     def download_to(self, key: str, path: Path | str) -> Path:
         raise NotImplementedError
+
+    def read_head(self, key: str, length: int = 64) -> bytes:
+        """读取对象开头若干字节（用于识别加密头），默认回退为 read_bytes。"""
+        return self.read_bytes(key)[: max(0, int(length))]
 
     def read_bytes(self, key: str, max_size: int | None = None) -> bytes:
         raise NotImplementedError
@@ -185,6 +202,10 @@ class LocalObjectStore(ObjectStore):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self._path(key), target)
         return target
+
+    def read_head(self, key: str, length: int = 64) -> bytes:
+        with open(self._path(key), "rb") as handle:
+            return handle.read(max(0, int(length)))
 
     def read_bytes(self, key: str, max_size: int | None = None) -> bytes:
         path = self._path(key)
@@ -327,6 +348,17 @@ class MinioObjectStore(ObjectStore):
         self.client.download_file(self.bucket, key, str(target))
         return target
 
+    def read_head(self, key: str, length: int = 64) -> bytes:
+        length = max(1, int(length))
+        response = self.client.get_object(
+            Bucket=self.bucket, Key=key, Range=f"bytes=0-{length - 1}"
+        )
+        body = response["Body"]
+        try:
+            return body.read(length)
+        finally:
+            body.close()
+
     def read_bytes(self, key: str, max_size: int | None = None) -> bytes:
         if max_size is not None:
             info = self.stat(key)
@@ -402,6 +434,178 @@ class MinioObjectStore(ObjectStore):
             return None
 
 
+class EncryptedObjectStore(ObjectStore):
+    """对象存储静态加密包装：写时加密、读时解密，兼容历史明文对象。"""
+
+    def __init__(self, inner: ObjectStore) -> None:
+        super().__init__()
+        self.inner = inner
+        self.backend_name = inner.backend_name
+        self.status = inner.health()
+
+    def health(self) -> dict:
+        return self.inner.health()
+
+    def list_keys(self) -> list[str]:
+        return self.inner.list_keys()
+
+    def read_head(self, key: str, length: int = 64) -> bytes:
+        return self.inner.read_head(key, length)
+
+    def _raw_plaintext_size(self, key: str) -> tuple[int, bool]:
+        raw_size = int(self.inner.object_size(key))
+        try:
+            head = self.inner.read_head(key, HEADER_LENGTH)
+        except Exception:
+            return raw_size, False
+        parsed = plaintext_size_from_head(head)
+        if parsed is None:
+            return raw_size, False
+        return int(parsed), True
+
+    def object_size(self, key: str) -> int:
+        size, _encrypted = self._raw_plaintext_size(key)
+        return size
+
+    def stat(self, key: str) -> dict:
+        info = self.inner.stat(key)
+        raw_size, encrypted = self._raw_plaintext_size(key)
+        if not encrypted:
+            return info
+        # 计算明文 SHA-256 与大小（流式，避免一次性加载大对象）。
+        digest = hashlib.sha256()
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            raw_path = Path(tmp.name)
+        try:
+            self.inner.download_to(key, raw_path)
+            for chunk in iter_decrypted_file(raw_path, 1024 * 1024):
+                digest.update(chunk)
+        finally:
+            raw_path.unlink(missing_ok=True)
+        return {
+            "key": key,
+            "size": raw_size,
+            "content_type": info.get("content_type", "application/octet-stream"),
+            "sha256": digest.hexdigest(),
+            "etag": info.get("etag", ""),
+            "encrypted": True,
+        }
+
+    def put_bytes(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str | None = None,
+        filename: str = "",
+    ) -> StoredObject:
+        raw = bytes(data)
+        ciphertext = encrypt_bytes(raw)
+        stored = self.inner.put_bytes(key, ciphertext, content_type=content_type, filename=filename)
+        return StoredObject(
+            key=key,
+            sha256=sha256_bytes(raw),
+            size=len(raw),
+            content_type=stored.content_type or content_type or guess_content_type(filename or key),
+        )
+
+    def put_file(
+        self,
+        key: str,
+        path: Path | str,
+        content_type: str | None = None,
+        filename: str = "",
+    ) -> StoredObject:
+        source = Path(path)
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            temp_path = Path(tmp.name)
+        try:
+            digest, size = encrypt_file(source, temp_path)
+            stored = self.inner.put_file(
+                key,
+                temp_path,
+                content_type=content_type,
+                filename=filename or source.name,
+            )
+        finally:
+            temp_path.unlink(missing_ok=True)
+        return StoredObject(
+            key=key,
+            sha256=digest,
+            size=size,
+            content_type=stored.content_type or content_type or guess_content_type(filename or source.name),
+        )
+
+    def put_fileobj(
+        self,
+        key: str,
+        fileobj: BinaryIO,
+        content_type: str | None = None,
+        filename: str = "",
+    ) -> StoredObject:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=Path(filename or key).suffix) as tmp:
+            shutil.copyfileobj(fileobj, tmp, length=1024 * 1024)
+            temp_path = Path(tmp.name)
+        try:
+            return self.put_file(key, temp_path, content_type=content_type, filename=filename)
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+    def download_to(self, key: str, path: Path | str) -> Path:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            raw_path = Path(tmp.name)
+        try:
+            self.inner.download_to(key, raw_path)
+            decrypt_file(raw_path, target)
+        finally:
+            raw_path.unlink(missing_ok=True)
+        return target
+
+    def read_bytes(self, key: str, max_size: int | None = None) -> bytes:
+        size, encrypted = self._raw_plaintext_size(key)
+        if max_size is not None and size > max_size:
+            raise ValueError(f"Object too large to read: {key}")
+        raw = self.inner.read_bytes(key)
+        if not encrypted:
+            return raw
+        return decrypt_bytes(raw)
+
+    def iter_bytes(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            raw_path = Path(tmp.name)
+        try:
+            self.inner.download_to(key, raw_path)
+            yield from iter_decrypted_file(raw_path, chunk_size=chunk_size)
+        finally:
+            raw_path.unlink(missing_ok=True)
+
+    def delete(self, key: str) -> None:
+        self.inner.delete(key)
+
+    def exists(self, key: str) -> bool:
+        return self.inner.exists(key)
+
+    def copy(self, source_key: str, target_key: str) -> StoredObject:
+        info = self.stat(source_key)
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            temp_path = Path(tmp.name)
+        try:
+            self.download_to(source_key, temp_path)
+            stored = self.put_file(
+                target_key,
+                temp_path,
+                content_type=info.get("content_type", "application/octet-stream"),
+            )
+            return stored
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+    def presigned_url(self, key: str, expires_seconds: int = 3600) -> str | None:
+        # 加密对象不能直接通过预签名 URL 读取密文。
+        return None
+
+
 _store: ObjectStore | None = None
 _store_lock = threading.Lock()
 
@@ -428,7 +632,12 @@ def get_object_store() -> ObjectStore:
     if _store is None:
         with _store_lock:
             if _store is None:
-                _store = create_object_store()
+                base = create_object_store()
+                settings = get_settings()
+                if bool(getattr(settings, "storage_encryption_enabled", False)):
+                    _store = EncryptedObjectStore(base)
+                else:
+                    _store = base
     return _store
 
 

@@ -13,6 +13,7 @@ from sqlalchemy import select
 from ..config import get_settings
 from ..db import get_session_factory
 from ..models import AuditEvent, User, UserSession, utcnow
+from .auth import API_TOKEN_PREFIX, authenticate_api_token
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,10 @@ def request_meta(request: Any) -> dict:
 
 
 def _token_from_headers(cookie_header: str, authorization: str) -> str | None:
+    if authorization.lower().startswith("bearer "):
+        bearer = authorization[7:].strip()
+        if bearer:
+            return bearer
     if cookie_header:
         cookies = SimpleCookie()
         try:
@@ -61,8 +66,6 @@ def _token_from_headers(cookie_header: str, authorization: str) -> str | None:
         item = cookies.get(get_settings().auth_cookie_name)
         if item is not None and item.value:
             return item.value
-    if authorization.lower().startswith("bearer "):
-        return authorization[7:].strip()
     return None
 
 
@@ -76,6 +79,8 @@ def _actor(session, cookie_header: str, authorization: str) -> User | None:
         )
     )
     if record is None:
+        if token.startswith(API_TOKEN_PREFIX):
+            return authenticate_api_token(session, token)
         return None
     user = session.get(User, record.user_id)
     return user if user is not None and user.is_active else None

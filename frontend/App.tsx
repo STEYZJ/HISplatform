@@ -14,6 +14,7 @@ const PaperDetailPage = lazy(() => import("@/pages/PaperDetail"));
 const KnowledgePage = lazy(() => import("@/pages/Knowledge"));
 const RunsPage = lazy(() => import("@/pages/Runs"));
 const NewRunPage = lazy(() => import("@/pages/NewRun"));
+const BenchmarkPage = lazy(() => import("@/pages/Benchmark"));
 const RunDetailPage = lazy(() => import("@/pages/RunDetail"));
 const ComparePage = lazy(() => import("@/pages/Compare"));
 const GroupDetailPage = lazy(() => import("@/pages/GroupDetail"));
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/papers/:id" element={<PaperDetailPage />} />
         <Route path="/knowledge" element={<KnowledgePage />} />
         <Route path="/runs" element={<RunsPage />} />
+        <Route path="/benchmark" element={<BenchmarkPage />} />
         <Route path="/runs/new" element={<NewRunGuard />} />
         <Route path="/runs/:id" element={<RunDetailPage />} />
         <Route path="/groups/:id" element={<GroupDetailPage />} />

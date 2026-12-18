@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { RiArrowRightLine } from "@remixicon/react";
+import { RiAddLine, RiArrowRightLine, RiDeleteBinLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
@@ -11,8 +11,18 @@ import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { ParamField } from "@/src/components/ParamField";
+import { SwitchField } from "@/src/components/SwitchField";
 import { KeyValue, SectionHeader, Surface } from "@/src/components/ui";
 import { SplitConfigurator, emptySplitSelection, splitConfigPayload, type SplitSelection } from "@/src/components/SplitConfigurator";
+import {
+  SWEEP_MAX_COMBOS,
+  SWEEP_MAX_TOTAL_RUNS,
+  buildSweepPreview,
+  expandSeeds,
+  fixedParamsForSweep,
+  sweepSelectableSpecs,
+  type SweepRowState,
+} from "@/lib/benchmark";
 import type { ParamSpec } from "@/types";
 import { tagLabel } from "@/lib/tags";
 
@@ -61,6 +71,8 @@ export default function NewRunPage() {
   const [device, setDevice] = useState("auto");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sweepEnabled, setSweepEnabled] = useState(false);
+  const [sweepRows, setSweepRows] = useState<SweepRowState[]>([]);
 
   const model = models?.find((item) => item.id === modelId) || null;
   const familyOptions = useMemo(() => {
@@ -133,6 +145,13 @@ export default function NewRunPage() {
     setSplitSelection(emptySplitSelection());
   }
 
+  const [sweepModelId, setSweepModelId] = useState<number | null>(model?.id ?? null);
+  const currentSweepModelId = model?.id ?? null;
+  if (sweepModelId !== currentSweepModelId) {
+    setSweepModelId(currentSweepModelId);
+    if (sweepRows.length) setSweepRows([]);
+  }
+
   const [defaultsSource, setDefaultsSource] = useState<{
     modelId: number | null;
     trainingMeta: typeof trainingMeta;
@@ -160,6 +179,28 @@ export default function NewRunPage() {
   const schema: ParamSpec[] = model ? (model.source_type === "native" ? [...(model.param_schema || []), ...(trainingMeta?.native || [])] : model.param_schema || []) : [];
   const modelSchema = schema.filter((item) => !EXPERIMENT_PARAM_KEYS.has(item.key));
   const experimentParams = schema.filter((item) => EXPERIMENT_PARAM_KEYS.has(item.key));
+  const sweepSpecs = sweepSelectableSpecs(schema);
+  const sweepSeeds = expandSeeds(seed, repeats);
+  const sweepPreview = buildSweepPreview(sweepRows, sweepSpecs, sweepSeeds.length);
+  const usedSweepKeys = new Set(sweepRows.map((row) => row.key));
+
+  const toggleSweep = (enabled: boolean) => {
+    setSweepEnabled(enabled);
+    if (enabled) {
+      setDatasetIds((prev) => (prev.length > 1 ? [prev[0]] : prev));
+    }
+  };
+  const addSweepRow = () => {
+    const nextSpec = sweepSpecs.find((item) => !usedSweepKeys.has(item.key));
+    if (!nextSpec) return;
+    setSweepRows((prev) => [...prev, { key: nextSpec.key, values: "" }]);
+  };
+  const removeSweepRow = (index: number) => {
+    setSweepRows((prev) => prev.filter((_, itemIndex) => itemIndex !== index));
+  };
+  const updateSweepRow = (index: number, patch: Partial<SweepRowState>) => {
+    setSweepRows((prev) => prev.map((row, itemIndex) => itemIndex === index ? { ...row, ...patch } : row));
+  };
 
   const updateDatasetSelection = (next: number[]) => {
     setDatasetIds(next);
@@ -168,6 +209,10 @@ export default function NewRunPage() {
     }
   };
   const toggleDataset = (id: number) => {
+    if (sweepEnabled) {
+      updateDatasetSelection(datasetIds.length === 1 && datasetIds[0] === id ? [] : [id]);
+      return;
+    }
     updateDatasetSelection(datasetIds.includes(id) ? datasetIds.filter((item) => item !== id) : [...datasetIds, id]);
   };
 
@@ -175,6 +220,56 @@ export default function NewRunPage() {
     if (!model || !selectedDatasets.length) return;
     if (selectedDatasets.some((item) => !item.latest_version)) {
       toast("所选数据集缺少可训练版本");
+      return;
+    }
+    if (sweepEnabled) {
+      if (selectedDatasets.length !== 1) {
+        toast("参数 Sweep 仅支持单个数据集");
+        return;
+      }
+      if (!["existing", "auto"].includes(splitSelection.mode)) {
+        toast("参数 Sweep 仅支持自动划分或已有划分");
+        return;
+      }
+      if (splitSelection.mode === "existing" && !splitSelection.splitId) {
+        toast("请选择已有划分");
+        return;
+      }
+      if (!sweepRows.length) {
+        toast("启用参数 Sweep 时至少需要添加一个参数");
+        return;
+      }
+      if (sweepPreview.errors.length) {
+        toast(`Sweep 参数校验失败：${sweepPreview.errors.join("；")}`);
+        return;
+      }
+      if (sweepPreview.combos < 1 || sweepPreview.total < 1) {
+        toast("Sweep 参数至少需要一个有效取值");
+        return;
+      }
+      const dataset = selectedDatasets[0];
+      setLoading(true);
+      try {
+        const result = await api.sweepRuns({
+          model_id: model.id,
+          dataset_version_id: dataset.latest_version!.id,
+          split_id: splitSelection.mode === "existing" && splitSelection.splitId
+            ? Number(splitSelection.splitId)
+            : null,
+          params: fixedParamsForSweep(values, Object.keys(sweepPreview.sweep)),
+          sweep: sweepPreview.sweep,
+          seeds: sweepSeeds,
+          device,
+          notes,
+        });
+        queryClient.invalidateQueries();
+        toast(`已创建 ${result.total} 条实验`);
+        navigate(result.group ? `/groups/${result.group.id}` : "/runs");
+      } catch (error) {
+        toast(`创建 Sweep 失败：${(error as Error).message}`);
+      } finally {
+        setLoading(false);
+      }
       return;
     }
     if (multiple && (["existing", "manual"] as SplitSelection["mode"][]).includes(splitSelection.mode)) {
@@ -282,10 +377,23 @@ export default function NewRunPage() {
               <KeyValue label="数据集" value={selectedDatasets.length ? <span className="break-normal" title={datasetNames}>{datasetRailLabel}</span> : "—"} />
               <KeyValue label="版本" value={multiple ? "各自最新版本" : availableVersion ? `v${availableVersion.version}` : "—"} />
               <KeyValue label="数据划分" value={splitSummary} />
-              <KeyValue label="重复次数" value={`${repeats} 个 · 种子 ${seed}–${Number(seed) + Number(repeats) - 1}`} />
+              <KeyValue
+                label="重复次数"
+                value={sweepEnabled
+                  ? `${sweepSeeds.length} 个 · 种子 ${sweepSeeds[0]}–${sweepSeeds[sweepSeeds.length - 1]}`
+                  : `${repeats} 个 · 种子 ${seed}–${Number(seed) + Number(repeats) - 1}`}
+              />
+              {sweepEnabled && (
+                <KeyValue
+                  label="参数 Sweep"
+                  value={sweepRows.length
+                    ? `${sweepPreview.combos} 组合 × ${sweepSeeds.length} 种子 = ${sweepPreview.total} 条`
+                    : "未配置参数"}
+                />
+              )}
             </div>
             <Button className="mt-4 w-full" leadingIcon={RiArrowRightLine} onClick={submit} disabled={loading || !model || !selectedDatasets.length}>
-              {loading ? "提交中…" : "提交并加入队列"}
+              {loading ? "提交中…" : sweepEnabled ? "提交 Sweep 并加入队列" : "提交并加入队列"}
             </Button>
           </Surface>
           <Surface>
@@ -319,7 +427,7 @@ export default function NewRunPage() {
         <RadioGroup
           aria-label="选择模型"
           value={modelId ? String(modelId) : ""}
-          onChange={(value) => setModelId(Number(value))}
+          onChange={(value) => { setModelId(Number(value)); setSweepRows([]); }}
           className="mt-3 grid max-h-[422px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3"
         >
           {visibleModels.map((item) => (
@@ -343,10 +451,16 @@ export default function NewRunPage() {
       <Surface>
         <SectionHeader
           title="2 · 数据集与划分"
-          subtitle={model ? `${selectedDatasets.length} / ${compatibleDatasets.length} 个数据集已选` : "先选择模型"}
+          subtitle={model
+            ? sweepEnabled
+              ? `参数 Sweep 模式 · 单选数据集 · ${selectedDatasets.length} / ${compatibleDatasets.length}`
+              : `${selectedDatasets.length} / ${compatibleDatasets.length} 个数据集已选`
+            : "先选择模型"}
           actions={compatibleDatasets.length ? (
             <>
-              <Button size="small" variant="secondary" onClick={() => updateDatasetSelection(compatibleDatasets.map((item) => item.id))}>全选</Button>
+              {!sweepEnabled && (
+                <Button size="small" variant="secondary" onClick={() => updateDatasetSelection(compatibleDatasets.map((item) => item.id))}>全选</Button>
+              )}
               <Button size="small" variant="secondary" onClick={() => updateDatasetSelection([])}>清空</Button>
             </>
           ) : undefined}
@@ -379,6 +493,11 @@ export default function NewRunPage() {
             })}
           </div>
         )}
+        {sweepEnabled && compatibleDatasets.length > 0 && (
+          <p className="mt-3 text-caption-1-medium text-text-tertiary">
+            参数 Sweep 仅支持单个数据集：选择其他数据集会替换当前选择。
+          </p>
+        )}
         {availableVersion && (
           <div className="mt-5">
             <SplitConfigurator
@@ -390,6 +509,11 @@ export default function NewRunPage() {
             {multiple && (
               <p className="mt-3 text-caption-1-medium text-text-tertiary">
                 已选多个数据集：将按相同模型参数分别在每个数据集上创建实验；已有划分和手动每类仅支持单数据集。
+              </p>
+            )}
+            {sweepEnabled && (
+              <p className={`mt-3 text-caption-1-medium ${["existing", "auto"].includes(splitSelection.mode) ? "text-text-tertiary" : "text-status-rose-text"}`}>
+                参数 Sweep 仅支持自动划分或已有划分；如需使用其他划分方式，请先关闭 Sweep 或在数据集详情中保存划分。
               </p>
             )}
           </div>
@@ -415,7 +539,7 @@ export default function NewRunPage() {
       </Surface>
 
       <Surface>
-        <SectionHeader title="4 · 实验设置" subtitle="训练、种子与备注" />
+        <SectionHeader title="4 · 实验设置" subtitle={sweepEnabled ? "训练、种子、Sweep 与备注" : "训练、种子与备注"} />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
           <Input label="重复次数（多种子）" type="number" value={repeats} onChange={setRepeats} />
@@ -443,6 +567,103 @@ export default function NewRunPage() {
             </div>
           </div>
         )}
+        <div className="mt-5 rounded-2xl bg-background-primary-default p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-body-large-medium text-text-primary">参数 Sweep（可选）</h3>
+              <p className="mt-0.5 text-caption-1-medium text-text-tertiary">
+                添加多个参数取值批量创建实验：组合数 × 种子数 = 总实验数（上限 {SWEEP_MAX_COMBOS} 组合 / {SWEEP_MAX_TOTAL_RUNS} 条实验）。
+              </p>
+            </div>
+            <SwitchField
+              label="启用参数 Sweep"
+              isSelected={sweepEnabled}
+              onChange={toggleSweep}
+              className="w-full sm:w-56"
+            />
+          </div>
+          {sweepEnabled && (
+            <div className="mt-4 flex flex-col gap-3">
+              {!sweepSpecs.length && (
+                <p className="text-body-regular text-text-tertiary">
+                  当前模型没有可用于 Sweep 的参数（布尔类型参数不参与 Sweep）。
+                </p>
+              )}
+              {sweepRows.map((row, index) => {
+                const spec = sweepSpecs.find((item) => item.key === row.key);
+                const options = sweepSpecs.filter((item) => item.key === row.key || !usedSweepKeys.has(item.key));
+                return (
+                  <div key={`${row.key}-${index}`} className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto]">
+                    <Select
+                      label={`参数 ${index + 1}`}
+                      selectedKey={row.key}
+                      onSelectionChange={(key) => updateSweepRow(index, { key: String(key) })}
+                    >
+                      {options.map((item) => (
+                        <SelectItem key={item.key} id={item.key}>{item.label}（{item.key}）</SelectItem>
+                      ))}
+                    </Select>
+                    <Input
+                      label="取值（逗号分隔）"
+                      value={row.values}
+                      onChange={(value) => updateSweepRow(index, { values: value })}
+                      placeholder={spec
+                        ? `当前 ${String(values[spec.key] ?? "未设置")}；如 0.001, 0.0005`
+                        : "如 10, 20, 30"}
+                      hint={spec?.help}
+                    />
+                    <Button
+                      variant="secondary"
+                      className="self-end"
+                      aria-label={`删除 Sweep 参数 ${index + 1}`}
+                      onClick={() => removeSweepRow(index)}
+                    >
+                      <RiDeleteBinLine className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                );
+              })}
+              <div>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  leadingIcon={RiAddLine}
+                  onClick={addSweepRow}
+                  disabled={!sweepSpecs.length || sweepRows.length >= sweepSpecs.length}
+                >
+                  添加 Sweep 参数
+                </Button>
+              </div>
+              {!sweepRows.length && sweepSpecs.length > 0 && (
+                <p className="text-caption-1-medium text-text-tertiary">
+                  至少添加一个参数，并在取值中输入逗号分隔的多个值（支持 int / float / str / select）。
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-background-secondary-default/60 px-3 py-2 text-caption-1-medium text-text-tertiary">
+                <span>
+                  组合数 <span className="font-mono text-body-medium text-text-primary">{sweepPreview.combos}</span>
+                </span>
+                <span>×</span>
+                <span>
+                  种子 <span className="font-mono text-body-medium text-text-primary">{sweepSeeds.length}</span>
+                  （{sweepSeeds.join(", ")}）
+                </span>
+                <span>=</span>
+                <span>
+                  总实验数{" "}
+                  <span className={`font-mono text-body-medium ${sweepPreview.total > SWEEP_MAX_TOTAL_RUNS ? "text-status-rose-text" : "text-text-primary"}`}>
+                    {sweepPreview.total}
+                  </span>
+                </span>
+              </div>
+              {sweepPreview.errors.length > 0 && (
+                <div className="rounded-xl bg-status-rose-background px-3 py-2 text-caption-1-medium text-status-rose-text">
+                  {sweepPreview.errors.join("；")}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <div className="mt-3">
           <Input label="备注" value={notes} onChange={setNotes} placeholder="这一轮实验的目的…" />
         </div>

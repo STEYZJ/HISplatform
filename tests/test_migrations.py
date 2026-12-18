@@ -17,7 +17,7 @@ from hsi_platform.db import (
 from hsi_platform.models import User
 
 ROOT = Path(__file__).resolve().parents[1]
-LATEST_REVISION = "0002"
+LATEST_REVISION = "0005"
 
 
 def _alembic_config(url: str) -> Config:

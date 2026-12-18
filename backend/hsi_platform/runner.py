@@ -16,9 +16,22 @@ from .models import Artifact, Run, utcnow
 from .services.files import put_path_as_file
 from .services.object_store import get_object_store
 from .services.model_assets import create_asset_for_run
+from .services import notifications as _notifications
 from .services.resources import ResourceSampler, gpu_index_for_run, save_run_resources
 from .services.runner_external import run_external_inference, run_external_training
 from .training.trainer import run_training
+
+
+def dispatch_run_notification_thread(*args, **kwargs):
+    """Indirection so tests can monkeypatch either this module or the service."""
+    return _notifications.dispatch_run_notification_thread(*args, **kwargs)
+
+
+def _notify_run_safely(run_id: int, status: str) -> None:
+    try:
+        dispatch_run_notification_thread(run_id, status)
+    except Exception:
+        pass
 
 
 class Tee:
@@ -84,6 +97,7 @@ def execute_run(run_id: int) -> int:
             run.finished_at = utcnow()
             run.error = "cancelled before start"
             session.commit()
+            _notify_run_safely(run_id, "cancelled")
             return 0
         run.status = "running"
         run.started_at = utcnow()
@@ -127,13 +141,16 @@ def execute_run(run_id: int) -> int:
                 print("warning: could not create model asset", flush=True)
         _upload_log(session, run, store, log_path)
         session.commit()
+        _notify_run_safely(run_id, "completed")
         print(f"=== run {run_id} completed in {run.duration_sec:.1f}s ===", flush=True)
         return 0
     except Exception as exc:
         session.rollback()
         run = session.get(Run, run_id)
+        final_status: str | None = None
         if run is not None:
-            run.status = "cancelled" if run.cancel_requested else "failed"
+            final_status = "cancelled" if run.cancel_requested else "failed"
+            run.status = final_status
             run.finished_at = utcnow()
             run.duration_sec = time.time() - started
             run.pid = None
@@ -144,6 +161,8 @@ def execute_run(run_id: int) -> int:
             except Exception:
                 pass
             session.commit()
+        if final_status is not None:
+            _notify_run_safely(run_id, final_status)
         print(traceback.format_exc(), file=old_stderr, flush=True)
         return 1
     finally:

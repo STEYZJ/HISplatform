@@ -30,6 +30,7 @@ from ..services.object_store import ObjectStore
 from ..services.preview import classification_map_png, confusion_matrix_png
 from ..services.splits import load_split_record
 from ..services.records import save_final_metrics, set_run_summary
+from ..services.repro import collect_environment_snapshot
 from ..utils import append_jsonl, write_json
 from .metrics import classification_metrics
 from .native_models import NATIVE_MODELS, build_native_model
@@ -609,10 +610,12 @@ def run_training(
         "training": options,
     }
     write_json(work_dir / "summary.json", summary)
+    write_json(work_dir / "environment.json", collect_environment_snapshot())
     for filename, kind in [
         ("history.jsonl", "history"),
         ("config.json", "config"),
         ("summary.json", "summary"),
+        ("environment.json", "environment"),
     ]:
         path = work_dir / filename
         if path.is_file():

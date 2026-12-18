@@ -4,12 +4,13 @@ import json
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AgentTask, ModelRegistry, Paper
+from ..services.agent import personal_agent
 from ..schemas import AgentAdaptRequest, AgentPaperEnrichRequest
 from ..services.agent.agent_datasets import dataset_compatibility, prepare_bridge_for_adapter
 from ..services.agent.agent_models import adapter_analysis
@@ -556,3 +557,90 @@ def agent_workflow_run(
     except (WorkflowNotFound, LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
         raise _llm_http_exception(exc) from exc
     return _workflow_response(outcome)
+
+
+def _chat_http_exception(exc: Exception) -> HTTPException:
+    if isinstance(exc, personal_agent.AgentChatNotFound):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(400, str(exc))
+    return _llm_http_exception(exc)
+
+
+@router.get("/agent/chat/sessions")
+def agent_chat_list_sessions(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    return personal_agent.list_chat_sessions(
+        session, user_id, limit=limit, offset=offset
+    )
+
+
+@router.post("/agent/chat/sessions")
+def agent_chat_create_session(
+    payload: dict | None = Body(default=None),
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    data = payload if isinstance(payload, dict) else {}
+    title = data.get("title", "")
+    if title is not None and not isinstance(title, str):
+        raise HTTPException(400, "会话标题必须为文本")
+    try:
+        return personal_agent.create_chat_session(
+            session, user_id, title or ""
+        )
+    except Exception as exc:
+        raise _chat_http_exception(exc) from exc
+
+
+@router.delete("/agent/chat/sessions/{session_id}")
+def agent_chat_delete_session(
+    session_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        personal_agent.delete_chat_session(session, user_id, session_id)
+    except Exception as exc:
+        raise _chat_http_exception(exc) from exc
+    return {"ok": True}
+
+
+@router.get("/agent/chat/sessions/{session_id}/messages")
+def agent_chat_get_messages(
+    session_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        return personal_agent.get_chat_messages(session, user_id, session_id)
+    except Exception as exc:
+        raise _chat_http_exception(exc) from exc
+
+
+@router.post("/agent/chat/sessions/{session_id}/messages")
+def agent_chat_send_message(
+    session_id: int,
+    payload: dict | None = Body(default=None),
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    data = payload if isinstance(payload, dict) else {}
+    content = data.get("content")
+    if not isinstance(content, str):
+        raise HTTPException(400, "消息内容必须为文本")
+    try:
+        return personal_agent.send_chat_message(
+            session, user_id, session_id, content
+        )
+    except Exception as exc:
+        raise _chat_http_exception(exc) from exc

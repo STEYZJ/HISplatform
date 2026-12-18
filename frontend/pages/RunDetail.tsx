@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { RiArrowLeftLine, RiDownload2Line, RiRefreshLine, RiStopCircleLine, RiMagicLine } from "@remixicon/react";
+import { RiArchiveLine, RiArrowLeftLine, RiDownload2Line, RiRefreshLine, RiStopCircleLine, RiMagicLine } from "@remixicon/react";
 import { api, subscribeRunEvents, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
+import { ClassificationMapViewer } from "@/src/components/ClassificationMapViewer";
 import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
@@ -24,10 +25,19 @@ export default function RunDetailPage() {
   const [metric, setMetric] = useState<"oa" | "aa" | "kappa" | "loss">("oa");
   const [logs, setLogs] = useState("");
   const [logsRunId, setLogsRunId] = useState<number | null>(null);
+  const [exportingTiff, setExportingTiff] = useState(false);
   const { data: run } = useQuery({
     queryKey: ["run", runId],
     queryFn: () => api.run(runId),
     refetchInterval: (q) => (q.state.data && ["running", "starting", "queued"].includes(q.state.data.status) ? 4000 : false),
+  });
+  const datasetVersionId = run?.dataset?.version_id;
+  const { data: datasetVersion } = useQuery({
+    queryKey: ["run-dataset-version", datasetVersionId],
+    queryFn: () => api.datasetVersion(datasetVersionId as number),
+    enabled: typeof datasetVersionId === "number",
+    retry: false,
+    staleTime: 60_000,
   });
   const active = run ? ["queued", "starting", "running", "cancelling"].includes(run.status) : false;
   const currentRunId = run?.id;
@@ -58,12 +68,49 @@ export default function RunDetailPage() {
   const perClass = (run?.metrics?.per_class_accuracy || {}) as Record<string, number>;
   const classes = (run?.dataset?.class_names || []) as string[];
   const map = run?.artifacts.find((item) => item.kind === "classification_map");
+  const hasClassificationLabels = run?.artifacts.some(
+    (item) =>
+      item.kind === "classification_labels" ||
+      item.name.toLowerCase().endsWith("classification_labels.npy"),
+  ) ?? false;
+  const canExportTiff = hasClassificationLabels || run?.status === "completed";
   const checkpoints = run?.checkpoints || [];
   const imported = run?.tags.includes("imported") ?? false;
   const modelCapabilities = run?.model?.capabilities || {};
   const modelSupportsInference = modelCapabilities.inference === true;
 
   if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
+
+  const exportBundle = () => {
+    const link = document.createElement("a");
+    link.href = api.runBundleUrl(run.id);
+    link.download = `run-${run.id}-bundle.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast("开始下载实验包");
+  };
+
+  const exportGeoTiff = async () => {
+    if (exportingTiff) return;
+    setExportingTiff(true);
+    try {
+      const { blob, filename } = await api.runClassificationMapTif(run.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || `run-${run.id}-classification-map.tif`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("已开始下载 GeoTIFF");
+    } catch (error) {
+      toast.error(`导出 GeoTIFF 失败：${(error as Error).message}`);
+    } finally {
+      setExportingTiff(false);
+    }
+  };
 
   return (
     <AppFrame
@@ -72,6 +119,17 @@ export default function RunDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/runs")}>返回</Button>
+          <Button variant="secondary" leadingIcon={RiArchiveLine} onClick={exportBundle}>导出实验包</Button>
+          {canExportTiff && (
+            <Button
+              variant="secondary"
+              leadingIcon={RiDownload2Line}
+              onClick={() => void exportGeoTiff()}
+              disabled={exportingTiff}
+            >
+              {exportingTiff ? "导出中…" : "导出 GeoTIFF"}
+            </Button>
+          )}
           {!imported && canEdit && (active ? (
             <Button variant="danger" leadingIcon={RiStopCircleLine} onClick={async () => { await api.cancelRun(run.id); toast("已请求取消"); queryClient.invalidateQueries({ queryKey: ["run", run.id] }); }}>取消</Button>
           ) : (
@@ -182,16 +240,34 @@ export default function RunDetailPage() {
         </Surface>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-2">
         <Surface><SectionHeader title="逐类精度" /><div className="mt-3"><PerClassBars classes={classes} values={perClass} height={Math.max(320, classes.length * 30)} /></div></Surface>
         <Surface><SectionHeader title="混淆矩阵" /><div className="mt-3">{run.metrics?.confusion_matrix?.length ? <ConfusionMatrix matrix={run.metrics.confusion_matrix} classNames={classes} /> : <EmptyState title="暂无混淆矩阵" />}</div></Surface>
-        <Surface>
-          <SectionHeader title="分类图" actions={map ? <a className="inline-flex items-center gap-1 text-caption-1-medium text-accent-400" href={map.download_url}><RiDownload2Line className="size-4" />下载</a> : null} />
-          <div className="mt-3">
-            {map ? <img src={map.url} alt="分类图" className="max-h-[420px] w-full rounded-xl object-contain" /> : <EmptyState title="暂无分类图" />}
-          </div>
-        </Surface>
       </div>
+
+      <Surface>
+        <SectionHeader
+          title="分类图"
+          subtitle={map ? "拖拽平移 · 滚轮缩放 · 双击重置；可叠加数据集原图对比" : undefined}
+          actions={map ? (
+            <a className="inline-flex items-center gap-1 text-caption-1-medium text-accent-400" href={map.download_url}>
+              <RiDownload2Line className="size-4" />下载原 PNG
+            </a>
+          ) : null}
+        />
+        <div className="mt-3">
+          {map ? (
+            <ClassificationMapViewer
+              key={map.id}
+              mapUrl={map.url}
+              previewUrl={datasetVersion?.preview_rgb_url ?? null}
+              alt="分类图"
+            />
+          ) : (
+            <EmptyState title="暂无分类图" />
+          )}
+        </div>
+      </Surface>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Surface>

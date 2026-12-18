@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { RiAddLine, RiDeleteBinLine, RiFlaskLine } from "@remixicon/react";
-import { api, toast } from "@/lib/api";
+import { RiAddLine, RiDeleteBinLine, RiFileUploadLine, RiFlaskLine } from "@remixicon/react";
+import { api, MAX_UPLOAD_BYTES, UPLOAD_LIMIT_LABEL, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
@@ -25,6 +25,8 @@ export default function RunsPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteCountdown, setDeleteCountdown] = useState(5);
   const [deleting, setDeleting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [filters, setFilters] = useState<RunFilterState>(() => ({
     ...EMPTY_RUN_FILTERS,
     modelId: searchParams.get("model_id") || "",
@@ -85,11 +87,62 @@ export default function RunsPage() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const { data: groups } = useQuery({ queryKey: ["groups"], queryFn: api.groups });
 
+  const handleImportBundle = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".zip")) {
+      toast("请选择 .zip 格式的实验包");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast(`实验包大小超过 ${UPLOAD_LIMIT_LABEL} 限制，无法导入`);
+      return;
+    }
+    setImporting(true);
+    try {
+      const result = await api.importRunBundle(file);
+      const warnings = result.warnings?.length ? `；${result.warnings.join("；")}` : "";
+      toast(`已导入实验 #${result.run.id}：${result.imported.artifacts} 个产物、${result.imported.checkpoints} 个权重文件${warnings}`);
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      queryClient.invalidateQueries({ queryKey: ["benchmarks"] });
+      navigate(`/runs/${result.run.id}`);
+    } catch (error) {
+      toast(`导入实验包失败：${(error as Error).message}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <AppFrame
       title="实验记录"
       eyebrow="实验记录"
-      actions={canEdit ? <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button> : undefined}
+      actions={canEdit ? (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".zip,application/zip"
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={handleImportBundle}
+          />
+          <Button
+            variant="secondary"
+            leadingIcon={RiFileUploadLine}
+            disabled={importing}
+            title={`导入 .zip 实验包（最大 ${UPLOAD_LIMIT_LABEL}）`}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {importing ? "导入中…" : "导入实验包"}
+          </Button>
+          <Button leadingIcon={RiAddLine} onClick={() => navigate("/runs/new")}>新建实验</Button>
+        </>
+      ) : undefined}
     >
       <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(key as "runs" | "groups")}>
         <TabList aria-label="实验视图">

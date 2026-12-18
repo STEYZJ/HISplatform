@@ -12,6 +12,9 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SectionHeader, Surface } from "@/src/components/ui";
+import { MfaSettings } from "@/src/components/MfaSettings";
+import { ApiTokensPanel } from "@/src/components/ApiTokensPanel";
+import { NotificationSettingsPanel } from "@/src/components/NotificationSettingsPanel";
 import { Tag } from "@/src/components/Tag";
 import { tagLabel } from "@/lib/tags";
 import { formatDate } from "@/lib/format";
@@ -100,6 +103,12 @@ export function AccountSettings() {
           保存账号设置
         </Button>
       </Surface>
+
+      <MfaSettings enabled={Boolean(user.mfa_enabled)} onChanged={refresh} />
+
+      <ApiTokensPanel />
+
+      <NotificationSettingsPanel />
     </div>
   );
 }

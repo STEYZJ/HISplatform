@@ -16,12 +16,13 @@ import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { EmptyState, Surface } from "@/src/components/ui";
 import { AgentApiWorkspace } from "@/src/components/agent/AgentApiWorkspace";
+import { PlatformChatPanel } from "@/src/components/agent/PlatformChatPanel";
 
 const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
 
 export default function AgentPage() {
   const { canEdit, user } = useAuth();
-  const [section, setSection] = useState<"orca" | "api">("orca");
+  const [section, setSection] = useState<"agent" | "orca" | "api">("agent");
   const [busy, setBusy] = useState(false);
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -182,8 +183,8 @@ export default function AgentPage() {
   return (
     <AppFrame
       title="智能体"
-      eyebrow="Orca"
-      actions={(
+      eyebrow={section === "agent" ? "平台智能体" : section === "api" ? "个人 API 与走账" : "Orca"}
+      actions={section === "orca" ? (
         <>
           <Chip
             color={status?.ready ? "lime" : status?.installed ? "yellow" : "rose"}
@@ -213,7 +214,7 @@ export default function AgentPage() {
             </Button>
           )}
         </>
-      )}
+      ) : undefined}
     >
       <Surface className="flex flex-wrap items-center justify-between gap-3 p-3">
         <SegmentedControl
@@ -221,9 +222,10 @@ export default function AgentPage() {
           selectedKeys={new Set([section])}
           onSelectionChange={(keys) => {
             const next = [...keys][0];
-            if (next === "orca" || next === "api") setSection(next);
+            if (next === "agent" || next === "orca" || next === "api") setSection(next);
           }}
         >
+          <SegmentedControlItem id="agent">平台智能体</SegmentedControlItem>
           <SegmentedControlItem id="orca">Orca 智能体</SegmentedControlItem>
           <SegmentedControlItem id="api">个人 API 与走账</SegmentedControlItem>
         </SegmentedControl>
@@ -233,6 +235,14 @@ export default function AgentPage() {
           </Chip>
         )}
       </Surface>
+
+      {section === "agent" && (
+        <PlatformChatPanel
+          canEdit={canEdit}
+          llmConfigured={llmConfig?.configured}
+          onConfigureApi={() => setSection("api")}
+        />
+      )}
 
       {section === "orca" && canEdit && llmConfigQuery.isSuccess && llmConfig && !llmConfig.configured && (
         <Surface className="flex flex-wrap items-center justify-between gap-3 bg-status-yellow-background p-3">
@@ -342,7 +352,7 @@ export default function AgentPage() {
       </div>
       {section === "api" && <AgentApiWorkspace />}
 
-      {!canEdit && (
+      {!canEdit && section === "orca" && (
         <Surface>
           <p className="text-caption-1-medium text-text-tertiary">
             当前账号是只读角色，不能使用 Orca 智能体。请联系管理员提升权限。

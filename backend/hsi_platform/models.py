@@ -14,6 +14,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -548,6 +550,33 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(String(32), default="researcher", index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    email: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", index=True
+    )
+    oidc_subject: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", index=True
+    )
+    mfa_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    mfa_secret_encrypted: Mapped[str] = mapped_column(
+        Text, default="", server_default=""
+    )
+    mfa_recovery_codes: Mapped[str] = mapped_column(
+        Text, default="[]", server_default="[]"
+    )
+    notify_webhook_url: Mapped[str] = mapped_column(
+        String(512), default="", server_default=""
+    )
+    notify_email: Mapped[str] = mapped_column(
+        String(255), default="", server_default=""
+    )
+    notify_on_success: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
+    notify_on_failure: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -1213,3 +1242,75 @@ class AgentUsageEvent(Base):
     request_id: Mapped[str] = mapped_column(String(64), default="")
     meta_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class AgentChatSession(Base):
+    """平台内嵌智能体的个人聊天会话（按用户隔离）。"""
+
+    __tablename__ = "agent_chat_sessions"
+    __table_args__ = (
+        Index("ix_agent_chat_sessions_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(256), default="")
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AgentChatMessage(Base):
+    """内嵌智能体聊天消息：保存内容、工具操作摘要与用量快照。"""
+
+    __tablename__ = "agent_chat_messages"
+    __table_args__ = (
+        Index("ix_agent_chat_messages_session_id", "session_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("agent_chat_sessions.id", ondelete="CASCADE")
+    )
+    role: Mapped[str] = mapped_column(String(16), default="user")
+    content: Mapped[str] = mapped_column(Text, default="")
+    operations_json: Mapped[str] = mapped_column(Text, default="[]")
+    usage_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ApiToken(Base):
+    """个人 API Token（仅保存 SHA-256 摘要与前缀，明文只在创建时返回一次）。"""
+
+    __tablename__ = "api_tokens"
+    __table_args__ = (
+        Index("ix_api_tokens_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    token_prefix: Mapped[str] = mapped_column(
+        String(24), default="", server_default="", index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    scopes: Mapped[str] = mapped_column(
+        String(128), default="read,write", server_default="read,write"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

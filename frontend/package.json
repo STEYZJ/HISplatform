@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "ui-smoke": "node scripts/ui-smoke.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.113",
@@ -40,6 +41,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "oxlint": "^1.94.0",
     "playwright": "^1.65.2",
     "typescript": "~7.0.2",

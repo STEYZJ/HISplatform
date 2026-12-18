@@ -57,6 +57,7 @@ def _setup_env(tmp_path: Path):
             "HISPLATFORM_DATABASE_URL": f"sqlite:///{db}",
             "HISPLATFORM_LOCAL_OBJECTS_DIR": str(objects),
             "HISPLATFORM_STORAGE_BACKEND": "local",
+            "HISPLATFORM_STORAGE_ENCRYPTION_ENABLED": "0",
             "HISPLATFORM_CACHE_DIR": str(var / "cache"),
             "HISPLATFORM_WORK_DIR": str(var / "work"),
             "HISPLATFORM_LOG_DIR": str(var / "logs"),

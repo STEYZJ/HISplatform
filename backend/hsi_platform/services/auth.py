@@ -17,10 +17,71 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import User, UserSession, utcnow
+from ..models import ApiToken, User, UserSession, utcnow
 
 ROLES = ("admin", "researcher", "viewer")
 PASSWORD_ITERATIONS = 200_000
+API_TOKEN_PREFIX = "hsi_pat_"
+API_TOKEN_PREFIX_LENGTH = 16
+API_TOKEN_LAST_USED_THROTTLE_SECONDS = 60
+
+
+def token_digest(token: str) -> str:
+    """SHA-256 hex digest for API tokens / session cookies."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def generate_api_token() -> tuple[str, str, str]:
+    """Return ``(plain_token, token_hash, token_prefix)``.
+
+    The plain token must be shown to the user once and never persisted or
+    logged; only the digest and display prefix are stored.
+    """
+    token = f"{API_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    token_prefix = token[:API_TOKEN_PREFIX_LENGTH]
+    return token, token_digest(token), token_prefix
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def authenticate_api_token(
+    session: Session, token: str, *, touch_last_used: bool = True
+) -> User | None:
+    """Resolve a personal API token to an active user, or ``None``.
+
+    Only active, unexpired and non-revoked tokens are accepted.  Updating
+    ``last_used_at`` is throttled to avoid a write on every request (SQLite
+    is single-writer).
+    """
+    if not token or not token.startswith(API_TOKEN_PREFIX):
+        return None
+    record = session.scalar(
+        select(ApiToken).where(ApiToken.token_hash == token_digest(token))
+    )
+    if record is None or record.revoked_at is not None:
+        return None
+    now = datetime.now(timezone.utc)
+    if record.expires_at is not None and _as_utc(record.expires_at) <= now:
+        return None
+    user = session.get(User, record.user_id)
+    if user is None or not user.is_active:
+        return None
+    if touch_last_used:
+        last_used = record.last_used_at
+        should_update = last_used is None
+        if last_used is not None:
+            should_update = (
+                (now - _as_utc(last_used)).total_seconds()
+                > API_TOKEN_LAST_USED_THROTTLE_SECONDS
+            )
+        if should_update:
+            record.last_used_at = now
+            session.commit()
+    return user
 
 
 def _now() -> float:
@@ -276,12 +337,14 @@ def create_session(session: Session, user: User) -> str:
 
 def _token_from_request(request: Request) -> str | None:
     settings = get_settings()
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        bearer = header[7:].strip()
+        if bearer:
+            return bearer
     token = request.cookies.get(settings.auth_cookie_name)
     if token:
         return token
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer "):
-        return header[7:].strip()
     return None
 
 
@@ -297,6 +360,12 @@ def current_user(request: Request, session: Session) -> User | None:
         select(UserSession).where(UserSession.token_hash == token_hash)
     )
     if record is None:
+        if token.startswith(API_TOKEN_PREFIX):
+            user = authenticate_api_token(session, token)
+            if user is not None:
+                # End any open read transaction before the endpoint runs.
+                session.commit()
+            return user
         return None
     now = datetime.now(timezone.utc)
     expires = record.expires_at
@@ -365,6 +434,8 @@ def user_payload(user: User | SimpleNamespace) -> dict:
         "display_name": getattr(user, "display_name", "") or user.username,
         "role": getattr(user, "role", "viewer"),
         "is_active": bool(getattr(user, "is_active", True)),
+        "email": str(getattr(user, "email", "") or ""),
+        "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
         "created_at": user.created_at.isoformat() if getattr(user, "created_at", None) else None,
         "last_login_at": user.last_login_at.isoformat() if getattr(user, "last_login_at", None) else None,
     }

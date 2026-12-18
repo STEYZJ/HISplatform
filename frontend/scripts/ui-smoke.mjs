@@ -73,6 +73,7 @@ for (const [path, name] of [
   ["/models", "models"],
   ["/model-assets", "model-assets"],
   ["/runs", "runs"],
+  ["/benchmark", "benchmark"],
   ["/compare", "compare"],
   ["/settings", "settings"],
   ["/agent", "agent"],

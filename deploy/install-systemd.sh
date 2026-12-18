@@ -13,6 +13,8 @@ usage() {
 选项：
   --dry-run              只打印将生成的配置内容与路径，不写 /etc，不需要 root
   --with-nginx           同时安装 nginx 配置到 /etc/nginx/conf.d/hisplatform.conf
+  --with-worker          同时安装独立后台 Worker（hisplatform-worker.service）：调度器、自动任务、
+                         保留清理与告警检查从 API 进程拆分，并通过 drop-in 关闭 API 内置调度器
   --server-name NAME     nginx server_name（默认 _）
   --ssl-cert PATH        TLS 证书路径（默认 /etc/letsencrypt/live/<server_name>/fullchain.pem）
   --ssl-key PATH         TLS 私钥路径（默认 /etc/letsencrypt/live/<server_name>/privkey.pem）
@@ -42,6 +44,7 @@ EOF
 
 DRY_RUN=0
 WITH_NGINX=0
+WITH_WORKER=0
 NO_START=0
 SERVER_NAME=""
 SSL_CERT=""
@@ -61,6 +64,10 @@ while [ $# -gt 0 ]; do
       ;;
     --with-nginx)
       WITH_NGINX=1
+      shift
+      ;;
+    --with-worker)
+      WITH_WORKER=1
       shift
       ;;
     --no-start)
@@ -353,6 +360,12 @@ TEMPLATES=(
 if [ "$WITH_NGINX" = "1" ]; then
   TEMPLATES+=("$ROOT/deploy/nginx/hisplatform.conf.in")
 fi
+if [ "$WITH_WORKER" = "1" ]; then
+  TEMPLATES+=(
+    "$ROOT/deploy/systemd/hisplatform-worker.service.in"
+    "$ROOT/deploy/systemd/hisplatform.service.d-worker.conf.in"
+  )
+fi
 for template in "${TEMPLATES[@]}"; do
   if [ ! -f "$template" ]; then
     echo "错误：模板不存在：$template" >&2
@@ -423,6 +436,10 @@ render_template "$ROOT/deploy/logrotate/hisplatform.in" "$TMP_DIR/hisplatform.lo
 if [ "$WITH_NGINX" = "1" ]; then
   render_template "$ROOT/deploy/nginx/hisplatform.conf.in" "$TMP_DIR/hisplatform.conf"
 fi
+if [ "$WITH_WORKER" = "1" ]; then
+  render_template "$ROOT/deploy/systemd/hisplatform-worker.service.in" "$TMP_DIR/hisplatform-worker.service"
+  render_template "$ROOT/deploy/systemd/hisplatform.service.d-worker.conf.in" "$TMP_DIR/worker-dropin.conf"
+fi
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "================ [dry-run] 安装参数 ================"
@@ -440,6 +457,12 @@ if [ "$DRY_RUN" = "1" ]; then
   cat "$TMP_DIR/hisplatform-backup.service"
   echo "================ [dry-run] /etc/systemd/system/hisplatform-backup.timer ================"
   cat "$TMP_DIR/hisplatform-backup.timer"
+  if [ "$WITH_WORKER" = "1" ]; then
+    echo "================ [dry-run] /etc/systemd/system/hisplatform-worker.service ================"
+    cat "$TMP_DIR/hisplatform-worker.service"
+    echo "================ [dry-run] /etc/systemd/system/hisplatform.service.d/worker.conf ================"
+    cat "$TMP_DIR/worker-dropin.conf"
+  fi
   echo "================ [dry-run] /etc/logrotate.d/hisplatform ================"
   cat "$TMP_DIR/hisplatform.logrotate"
   if [ "$WITH_NGINX" = "1" ]; then
@@ -464,10 +487,18 @@ install -m 0644 "$TMP_DIR/hisplatform-backup.service" /etc/systemd/system/hispla
 install -m 0644 "$TMP_DIR/hisplatform-backup.timer" /etc/systemd/system/hisplatform-backup.timer
 mkdir -p /etc/logrotate.d
 install -m 0644 "$TMP_DIR/hisplatform.logrotate" /etc/logrotate.d/hisplatform
+if [ "$WITH_WORKER" = "1" ]; then
+  install -m 0644 "$TMP_DIR/hisplatform-worker.service" /etc/systemd/system/hisplatform-worker.service
+  mkdir -p /etc/systemd/system/hisplatform.service.d
+  install -m 0644 "$TMP_DIR/worker-dropin.conf" /etc/systemd/system/hisplatform.service.d/worker.conf
+fi
 
 systemctl daemon-reload
 systemctl enable hisplatform.service
 systemctl enable hisplatform-backup.timer
+if [ "$WITH_WORKER" = "1" ]; then
+  systemctl enable hisplatform-worker.service
+fi
 
 if [ "$NO_START" = "0" ]; then
   if systemctl is-active --quiet hisplatform.service; then
@@ -483,6 +514,14 @@ if [ "$NO_START" = "0" ]; then
     systemctl start hisplatform-backup.timer
   fi
   echo "已启用并启动 hisplatform-backup.timer。"
+  if [ "$WITH_WORKER" = "1" ]; then
+    if systemctl is-active --quiet hisplatform-worker.service; then
+      systemctl restart hisplatform-worker.service
+    else
+      systemctl start hisplatform-worker.service
+    fi
+    echo "已启用并启动 hisplatform-worker.service。"
+  fi
 else
   echo "已安装并 enable systemd 单元；--no-start 指定，未启动服务与备份 timer。"
 fi

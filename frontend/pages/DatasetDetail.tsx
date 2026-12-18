@@ -14,6 +14,8 @@ import { KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
+import { SpectralCurvePanel } from "@/src/components/SpectralCurvePanel";
+import { SplitMapCard } from "@/src/components/SplitMapCard";
 import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
@@ -119,6 +121,11 @@ export default function DatasetDetailPage() {
             />
           </div>
         </Surface>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]">
+        <SpectralCurvePanel key={version.id} version={version} />
+        <SplitMapCard key={`split-map-${version.id}`} version={version} />
       </div>
 
       <Surface>

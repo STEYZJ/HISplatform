@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+import hmac
+import json
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Dataset, Run, User, UserSession, utcnow
+from ..models import ApiToken, Dataset, Run, User, UserSession, utcnow
+from ..services.agent.llm_config import decrypt_api_key, encrypt_api_key
 from ..services.audit import record_auth_event
 from ..services.auth import (
     ROLES,
@@ -18,12 +25,35 @@ from ..services.auth import (
     clear_login_failures,
     create_session,
     current_user,
+    generate_api_token,
     hash_password,
     record_login_failure,
     require_admin,
     require_user,
     user_payload,
     verify_password,
+)
+from ..services.mfa import (
+    build_otpauth_url,
+    generate_recovery_codes,
+    generate_totp_secret,
+    hash_recovery_code,
+    verify_and_consume_recovery_code,
+    verify_totp,
+)
+from ..services.oidc import (
+    OIDC_STATE_COOKIE,
+    STATE_TTL_SECONDS,
+    OidcError,
+    build_authorization_url,
+    build_oidc_error_url,
+    exchange_code,
+    oidc_config_ready,
+    pkce_code_verifier,
+    resolve_oidc_user,
+    seal_state,
+    unseal_state,
+    verify_id_token,
 )
 from ..services.quotas import user_quota_payload
 
@@ -45,6 +75,18 @@ class SetupPayload(BaseModel):
 class LoginPayload(BaseModel):
     username: str = Field(max_length=128)
     password: str = Field(max_length=256)
+    mfa_code: str = Field(default="", max_length=64)
+    recovery_code: str = Field(default="", max_length=64)
+
+
+class MfaEnablePayload(BaseModel):
+    code: str = Field(default="", max_length=64)
+
+
+class MfaDisablePayload(BaseModel):
+    password: str = Field(max_length=256)
+    code: str = Field(default="", max_length=64)
+    recovery_code: str = Field(default="", max_length=64)
 
 
 class UserCreatePayload(BaseModel):
@@ -65,6 +107,102 @@ class MePatchPayload(BaseModel):
     display_name: str | None = None
     current_password: str | None = None
     new_password: str | None = Field(default=None, min_length=8, max_length=256)
+
+
+class TokenCreatePayload(BaseModel):
+    name: str = ""
+    expires_days: int | None = None
+
+
+class NotificationSettingsPayload(BaseModel):
+    webhook_url: str | None = None
+    email: str | None = None
+    on_success: bool | None = None
+    on_failure: bool | None = None
+
+
+_EMAIL_PATTERN = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
+
+
+def _require_enabled_user(user, session: Session) -> User:
+    if get_settings().auth_disabled or getattr(user, "id", None) is None:
+        raise HTTPException(400, "认证已禁用")
+    record = session.get(User, user.id)
+    if record is None:
+        raise HTTPException(404, "用户不存在")
+    return record
+
+
+def _iso_datetime(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _token_payload(record: ApiToken) -> dict:
+    return {
+        "id": record.id,
+        "name": record.name or "",
+        "token_prefix": record.token_prefix or "",
+        "scopes": record.scopes or "read,write",
+        "expires_at": _iso_datetime(record.expires_at),
+        "last_used_at": _iso_datetime(record.last_used_at),
+        "revoked_at": _iso_datetime(record.revoked_at),
+        "created_at": _iso_datetime(record.created_at),
+    }
+
+
+def _clean_token_name(name: str) -> str:
+    cleaned = "".join(ch for ch in (name or "") if ch.isprintable()).strip()
+    cleaned = cleaned[:128].strip()
+    return cleaned or "API Token"
+
+
+def _validate_webhook_url(value: str | None) -> str:
+    if value is None:
+        return ""
+    text = value.strip()
+    if not text:
+        return ""
+    if len(text) > 512:
+        raise HTTPException(400, "Webhook URL 长度不能超过 512 个字符")
+    if any(ch.isspace() for ch in text):
+        raise HTTPException(400, "Webhook URL 不能包含空白或换行字符")
+    try:
+        parts = urlsplit(text)
+    except ValueError as exc:
+        raise HTTPException(400, "Webhook URL 格式无效") from exc
+    if parts.scheme.lower() not in {"http", "https"}:
+        raise HTTPException(400, "Webhook URL 必须以 http:// 或 https:// 开头")
+    if not parts.hostname:
+        raise HTTPException(400, "Webhook URL 缺少主机名")
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        raise HTTPException(400, "Webhook URL 不能包含凭据信息")
+    return text
+
+
+def _validate_notification_email(value: str | None) -> str:
+    if value is None:
+        return ""
+    text = value.strip()
+    if not text:
+        return ""
+    if len(text) > 255:
+        raise HTTPException(400, "邮箱地址长度不能超过 255 个字符")
+    if any(ch.isspace() for ch in text) or not _EMAIL_PATTERN.match(text):
+        raise HTTPException(400, "邮箱地址格式无效")
+    return text
+
+
+def _notification_payload(record: User) -> dict:
+    return {
+        "webhook_url": record.notify_webhook_url or "",
+        "email": record.notify_email or "",
+        "on_success": bool(record.notify_on_success),
+        "on_failure": bool(record.notify_on_failure),
+    }
 
 
 def _set_cookie(response: Response, token: str) -> None:
@@ -88,6 +226,53 @@ def _client_user(request: Request, session: Session) -> User | None:
     return current_user(request, session)
 
 
+def _oidc_status_payload() -> dict:
+    settings = get_settings()
+    return {
+        "enabled": oidc_config_ready(settings),
+        "provider_name": settings.oidc_provider_name,
+        "login_url": "/api/auth/oidc/login",
+    }
+
+
+def _local_admin_payload() -> dict:
+    return {
+        "id": None,
+        "username": "local",
+        "display_name": "本地用户",
+        "role": "admin",
+        "is_active": True,
+        "email": "",
+        "mfa_enabled": False,
+    }
+
+
+def _active_user_record(user, session: Session) -> User:
+    if getattr(user, "id", None) is None:
+        raise HTTPException(400, "认证已禁用")
+    record = session.get(User, user.id)
+    if record is None:
+        raise HTTPException(404, "用户不存在")
+    return record
+
+
+def _clear_oidc_state_cookie(response: Response, settings=None) -> None:
+    settings = settings or get_settings()
+    response.delete_cookie(
+        OIDC_STATE_COOKIE,
+        path="/api/auth/oidc",
+        secure=settings.auth_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def _oidc_error_redirect(message: str, settings=None) -> RedirectResponse:
+    response = RedirectResponse(build_oidc_error_url(message), status_code=302)
+    _clear_oidc_state_cookie(response, settings)
+    return response
+
+
 @router.get("/auth/status")
 def auth_status(request: Request, session: Session = Depends(get_db)):
     settings = get_settings()
@@ -95,8 +280,9 @@ def auth_status(request: Request, session: Session = Depends(get_db)):
         return {
             "setup_required": False,
             "authenticated": True,
-            "user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True},
+            "user": _local_admin_payload(),
             "password_hint": PASSWORD_HINT,
+            "oidc": _oidc_status_payload(),
         }
     setup_required = int(session.scalar(select(func.count(User.id))) or 0) == 0
     user = _client_user(request, session)
@@ -107,6 +293,7 @@ def auth_status(request: Request, session: Session = Depends(get_db)):
         "authenticated": user is not None,
         "user": user_payload(user) if user is not None else None,
         "password_hint": PASSWORD_HINT,
+        "oidc": _oidc_status_payload(),
     }
 
 
@@ -166,12 +353,244 @@ def login(payload: LoginPayload, request: Request, response: Response, session: 
             detail="用户名或密码错误",
         )
         raise HTTPException(401, "用户名或密码错误")
+    if bool(getattr(user, "mfa_enabled", False)):
+        mfa_code = payload.mfa_code.strip()
+        recovery_code = payload.recovery_code.strip()
+        if not mfa_code and not recovery_code:
+            raise HTTPException(
+                401,
+                "需要双因素验证码",
+                headers={"X-MFA-Required": "1"},
+            )
+        mfa_ok = False
+        secret = ""
+        try:
+            secret = decrypt_api_key(user.mfa_secret_encrypted)
+        except ValueError:
+            secret = ""
+        if mfa_code and secret and verify_totp(secret, mfa_code):
+            mfa_ok = True
+        if not mfa_ok:
+            candidates = []
+            if recovery_code:
+                candidates.append(recovery_code)
+            if mfa_code and mfa_code not in candidates:
+                candidates.append(mfa_code)
+            for candidate in candidates:
+                passed, updated = verify_and_consume_recovery_code(
+                    user.mfa_recovery_codes, candidate
+                )
+                if passed:
+                    user.mfa_recovery_codes = updated
+                    mfa_ok = True
+                    break
+        if not mfa_ok:
+            record_login_failure(ip, username)
+            record_auth_event(
+                request,
+                kind="login_failed",
+                actor_username=username,
+                status_code=401,
+                detail="双因素验证码错误",
+            )
+            raise HTTPException(401, "双因素验证码错误")
     clear_login_failures(ip, username)
     token = create_session(session, user)
     session.commit()
     record_auth_event(request, kind="login", actor=user, status_code=200)
     _set_cookie(response, token)
     return {"user": user_payload(user)}
+
+
+@router.post("/auth/mfa/setup")
+def mfa_setup(user=Depends(require_user), session: Session = Depends(get_db)):
+    settings = get_settings()
+    if settings.auth_disabled:
+        raise HTTPException(400, "认证已禁用")
+    record = _active_user_record(user, session)
+    if record.mfa_enabled:
+        raise HTTPException(409, "已启用双因素认证")
+    secret = generate_totp_secret()
+    try:
+        record.mfa_secret_encrypted = encrypt_api_key(secret)
+    except ValueError as exc:
+        raise HTTPException(500, "无法保存双因素密钥") from exc
+    record.mfa_recovery_codes = "[]"
+    session.commit()
+    issuer = settings.mfa_issuer or "HISplatform"
+    return {
+        "secret": secret,
+        "otpauth_url": build_otpauth_url(secret, record.username, issuer),
+        "issuer": issuer,
+        "account": record.username,
+    }
+
+
+@router.post("/auth/mfa/enable")
+def mfa_enable(
+    payload: MfaEnablePayload,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    if get_settings().auth_disabled:
+        raise HTTPException(400, "认证已禁用")
+    record = _active_user_record(user, session)
+    if record.mfa_enabled:
+        raise HTTPException(409, "已启用双因素认证")
+    if not record.mfa_secret_encrypted:
+        raise HTTPException(400, "请先设置双因素认证")
+    try:
+        secret = decrypt_api_key(record.mfa_secret_encrypted)
+    except ValueError as exc:
+        raise HTTPException(400, "双因素密钥无效，请重新设置") from exc
+    if not verify_totp(secret, payload.code):
+        raise HTTPException(400, "验证码错误")
+    recovery_codes = generate_recovery_codes(8)
+    record.mfa_enabled = True
+    record.mfa_recovery_codes = json.dumps(
+        [hash_recovery_code(code) for code in recovery_codes], ensure_ascii=False
+    )
+    session.commit()
+    return {
+        "ok": True,
+        "recovery_codes": recovery_codes,
+        "mfa_enabled": True,
+    }
+
+
+@router.post("/auth/mfa/disable")
+def mfa_disable(
+    payload: MfaDisablePayload,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    if get_settings().auth_disabled:
+        raise HTTPException(400, "认证已禁用")
+    record = _active_user_record(user, session)
+    if not verify_password(payload.password, record.password_hash):
+        raise HTTPException(400, "密码错误")
+    if record.mfa_enabled:
+        totp_input = payload.code.strip()
+        recovery_input = payload.recovery_code.strip()
+        if not totp_input and not recovery_input:
+            raise HTTPException(400, "需要双因素验证码")
+        verified = False
+        if totp_input:
+            try:
+                secret = decrypt_api_key(record.mfa_secret_encrypted)
+            except ValueError:
+                secret = ""
+            if secret and verify_totp(secret, totp_input):
+                verified = True
+        if not verified:
+            candidates = []
+            if recovery_input:
+                candidates.append(recovery_input)
+            if totp_input and totp_input not in candidates:
+                candidates.append(totp_input)
+            for candidate in candidates:
+                passed, updated = verify_and_consume_recovery_code(
+                    record.mfa_recovery_codes, candidate
+                )
+                if passed:
+                    record.mfa_recovery_codes = updated
+                    verified = True
+                    break
+        if not verified:
+            raise HTTPException(400, "双因素验证码错误")
+    record.mfa_enabled = False
+    record.mfa_secret_encrypted = ""
+    record.mfa_recovery_codes = "[]"
+    session.commit()
+    return {"ok": True, "mfa_enabled": False}
+
+
+@router.get("/auth/oidc/status")
+def oidc_status():
+    return _oidc_status_payload()
+
+
+@router.get("/auth/oidc/login")
+def oidc_login():
+    settings = get_settings()
+    if not oidc_config_ready(settings):
+        return JSONResponse({"detail": "未启用 OIDC 单点登录"}, status_code=400)
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    code_verifier = pkce_code_verifier()
+    try:
+        authorization_url = build_authorization_url(
+            settings, state, nonce, code_verifier
+        )
+        sealed_state = seal_state(
+            {"state": state, "nonce": nonce, "code_verifier": code_verifier}
+        )
+    except OidcError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+    response = RedirectResponse(authorization_url, status_code=302)
+    response.set_cookie(
+        OIDC_STATE_COOKIE,
+        sealed_state,
+        max_age=STATE_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=settings.auth_cookie_secure,
+        path="/api/auth/oidc",
+    )
+    return response
+
+
+@router.get("/auth/oidc/callback")
+def oidc_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+    session: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if error:
+        message = (error_description or error or "单点登录失败").strip()
+        return _oidc_error_redirect(message, settings)
+    if not oidc_config_ready(settings):
+        return _oidc_error_redirect("未启用 OIDC 单点登录", settings)
+    raw_state = request.cookies.get(OIDC_STATE_COOKIE)
+    if not raw_state:
+        return _oidc_error_redirect("登录状态无效，请重新登录", settings)
+    try:
+        stored = unseal_state(raw_state)
+    except OidcError as exc:
+        return _oidc_error_redirect(str(exc), settings)
+    expected_state = str(stored.get("state") or "")
+    if not state or not expected_state or not hmac.compare_digest(state, expected_state):
+        return _oidc_error_redirect("登录状态校验失败，请重试", settings)
+    nonce = str(stored.get("nonce") or "")
+    code_verifier = str(stored.get("code_verifier") or "")
+    if not nonce or not code_verifier:
+        return _oidc_error_redirect("登录状态无效，请重新登录", settings)
+    if not code.strip():
+        return _oidc_error_redirect("缺少授权码", settings)
+    try:
+        token_response = exchange_code(settings, code, code_verifier)
+        claims = verify_id_token(
+            settings, str(token_response.get("id_token") or ""), nonce=nonce
+        )
+        user, _created = resolve_oidc_user(session, settings, claims)
+    except OidcError as exc:
+        session.rollback()
+        return _oidc_error_redirect(str(exc), settings)
+    try:
+        token = create_session(session, user)
+        session.commit()
+    except Exception:  # noqa: BLE001 - 数据库异常统一回滚并跳转错误页
+        session.rollback()
+        return _oidc_error_redirect("创建登录会话失败，请稍后重试", settings)
+    record_auth_event(request, kind="login", actor=user, status_code=200, detail="oidc")
+    response = RedirectResponse("/", status_code=302)
+    _set_cookie(response, token)
+    _clear_oidc_state_cookie(response, settings)
+    return response
 
 
 @router.post("/auth/logout")
@@ -194,7 +613,7 @@ def logout(request: Request, response: Response, session: Session = Depends(get_
 @router.get("/auth/me")
 def me(request: Request, user=Depends(require_user), session: Session = Depends(get_db)):
     if getattr(user, "id", None) is None:
-        return {"user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True}}
+        return {"user": _local_admin_payload()}
     return {"user": user_payload(user)}
 
 
@@ -296,3 +715,91 @@ def patch_user(user_id: int, payload: UserPatchPayload, user=Depends(require_adm
         record.password_hash = hash_password(payload.password)
     session.commit()
     return {"user": user_payload(record)}
+
+
+@router.get("/auth/tokens")
+def list_api_tokens(user=Depends(require_user), session: Session = Depends(get_db)):
+    record = _require_enabled_user(user, session)
+    tokens = session.scalars(
+        select(ApiToken)
+        .where(ApiToken.user_id == record.id)
+        .order_by(ApiToken.id.desc())
+    ).all()
+    return {"items": [_token_payload(item) for item in tokens]}
+
+
+@router.post("/auth/tokens", status_code=201)
+def create_api_token(
+    payload: TokenCreatePayload,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    record = _require_enabled_user(user, session)
+    expires_days = payload.expires_days
+    if expires_days is not None:
+        if isinstance(expires_days, bool) or not 1 <= int(expires_days) <= 3650:
+            raise HTTPException(400, "expires_days 必须在 1 到 3650 之间")
+    plain_token, token_hash, token_prefix = generate_api_token()
+    now = utcnow()
+    expires_at = (
+        now + timedelta(days=int(expires_days)) if expires_days is not None else None
+    )
+    token_record = ApiToken(
+        user_id=record.id,
+        name=_clean_token_name(payload.name),
+        token_prefix=token_prefix,
+        token_hash=token_hash,
+        scopes="read,write",
+        expires_at=expires_at,
+        created_at=now,
+    )
+    session.add(token_record)
+    session.commit()
+    session.refresh(token_record)
+    # Only this response ever contains the plaintext token.
+    return {"token": plain_token, "item": _token_payload(token_record)}
+
+
+@router.delete("/auth/tokens/{token_id}")
+def revoke_api_token(
+    token_id: int,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    record = _require_enabled_user(user, session)
+    token_record = session.get(ApiToken, token_id)
+    if token_record is None or token_record.user_id != record.id:
+        raise HTTPException(404, "Token 不存在")
+    if token_record.revoked_at is None:
+        token_record.revoked_at = utcnow()
+        session.commit()
+    return {"ok": True}
+
+
+@router.get("/auth/notifications")
+def get_notification_settings(
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    record = _require_enabled_user(user, session)
+    return _notification_payload(record)
+
+
+@router.put("/auth/notifications")
+def update_notification_settings(
+    payload: NotificationSettingsPayload,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    record = _require_enabled_user(user, session)
+    fields_set = set(payload.model_fields_set)
+    if "webhook_url" in fields_set:
+        record.notify_webhook_url = _validate_webhook_url(payload.webhook_url)
+    if "email" in fields_set:
+        record.notify_email = _validate_notification_email(payload.email)
+    if "on_success" in fields_set and payload.on_success is not None:
+        record.notify_on_success = bool(payload.on_success)
+    if "on_failure" in fields_set and payload.on_failure is not None:
+        record.notify_on_failure = bool(payload.on_failure)
+    session.commit()
+    return _notification_payload(record)

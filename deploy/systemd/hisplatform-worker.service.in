@@ -1,0 +1,30 @@
+[Unit]
+Description=HISplatform background worker (run scheduler, agent tasks, retention, alerts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@ROOT@
+EnvironmentFile=-@ROOT@/.env
+Environment=PYTHONPATH=@ROOT@/backend
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@PYTHON@ -m hsi_platform.worker
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+StandardOutput=append:@ROOT@/var/logs/worker.log
+StandardError=append:@ROOT@/var/logs/worker.log
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LimitNOFILE=65536
+ReadWritePaths=@ROOT@/var @ROOT@/data
+
+[Install]
+WantedBy=multi-user.target

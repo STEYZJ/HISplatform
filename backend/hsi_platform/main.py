@@ -11,7 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import agent, auth, audit, comparisons, datasets, files, groups, knowledge, model_assets, models, orca_proxy, papers, runs, search, split_presets, system
+from .services.worker_lock import acquire_worker_lock, release_worker_lock
+
+from .api import agent, auth, audit, benchmarks, comparisons, datasets, files, groups, knowledge, model_assets, models, orca_proxy, papers, runs, search, split_presets, system, visualization
 from .api import observability as observability_api
 from .config import get_settings
 from .db import get_session_factory, init_db
@@ -39,6 +41,37 @@ for _root_handler in logging.getLogger().handlers:
     # 标记默认文本 handler，log_json 模式下用于跳过重复输出。
     setattr(_root_handler, "_hsi_default_handler", True)
 logger = logging.getLogger(__name__)
+
+
+class ApiVersionAliasMiddleware:
+    """把 /api/v1/... 透明别名到 /api/...，并返回 X-API-Version: v1。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = str(scope.get("path") or "")
+            if path == "/api/v1" or path.startswith("/api/v1/"):
+                rewritten = "/api" + path[len("/api/v1"):]
+                scope = dict(scope)
+                scope["path"] = rewritten or "/api"
+                raw_path = scope.get("raw_path")
+                if isinstance(raw_path, (bytes, bytearray)) and raw_path.startswith(b"/api/v1"):
+                    scope["raw_path"] = b"/api" + bytes(raw_path[7:])
+
+                async def send_wrapper(message):
+                    if message.get("type") == "http.response.start":
+                        headers = list(message.get("headers") or [])
+                        if not any(key.lower() == b"x-api-version" for key, _ in headers):
+                            headers.append((b"x-api-version", b"v1"))
+                        message = dict(message)
+                        message["headers"] = headers
+                    await send(message)
+
+                await self.app(scope, receive, send_wrapper)
+                return
+        await self.app(scope, receive, send)
 
 
 def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> FastAPI:
@@ -82,9 +115,21 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
             db.close()
         worker = get_agent_task_worker()
         scheduler = get_scheduler()
-        if start_scheduler and autopilot_enabled:
+        scheduler_enabled = bool(
+            start_scheduler and getattr(settings, "embedded_scheduler", True)
+        )
+        scheduler_lock_acquired = False
+        if scheduler_enabled:
+            scheduler_lock_acquired = acquire_worker_lock()
+            if not scheduler_lock_acquired:
+                logger.warning(
+                    "检测到独立 Worker 已持有调度锁 var/worker.lock，"
+                    "API 不启动内置调度器/自动任务/保留清理"
+                )
+                scheduler_enabled = False
+        if scheduler_enabled and autopilot_enabled:
             worker.start()
-        if start_scheduler:
+        if scheduler_enabled:
             scheduler.start()
             start_retention_worker()
             start_alert_worker()
@@ -94,14 +139,16 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         try:
             yield
         finally:
-            if start_scheduler:
+            if scheduler_enabled:
                 worker.stop()
-            if start_scheduler:
+            if scheduler_enabled:
                 stop_alert_worker()
-            if start_scheduler:
+            if scheduler_enabled:
                 stop_retention_worker()
-            if start_scheduler:
+            if scheduler_enabled:
                 scheduler.stop()
+            if scheduler_lock_acquired:
+                release_worker_lock()
             if start_scheduler and stop_orca:
                 try:
                     orca.stop()
@@ -166,6 +213,8 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         allow_headers=["*"],
     )
     app.add_middleware(ObservabilityMiddleware)
+    # 最外层：/api/v1 别名重写到 /api（对客户端透明，兼容后续版本化）。
+    app.add_middleware(ApiVersionAliasMiddleware)
 
     @app.get("/api/health", tags=["system"])
     def health():
@@ -186,6 +235,8 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         datasets.router,
         models.router,
         runs.router,
+        benchmarks.router,
+        visualization.router,
         groups.router,
         model_assets.router,
         comparisons.router,
