@@ -1,6 +1,6 @@
 # 服务器部署手册（单机 Linux）
 
-本文档说明如何把 HISplatform 部署到一台实验室本地服务器/工作站（Linux），让局域网内的浏览器通过 nginx + HTTPS 访问。本文中的命令默认在仓库根目录执行；除特别说明外，路径均使用相对路径或占位符，请替换为实际部署环境的路径/域名。部署相关模板位于 [`deploy/`](../deploy/README.md)，备份与恢复细节见 [`docs/backup-restore.md`](backup-restore.md)。
+本文档说明如何把 HISplatform 部署到一台实验室本地服务器/工作站（Linux），让局域网内的浏览器通过 nginx + HTTPS 访问。本文中的命令默认在仓库根目录执行；除特别说明外，路径均使用相对路径或占位符，请替换为实际部署环境的路径/域名。部署相关模板位于 [`deploy/`](../deploy/README.md)，备份与恢复细节见 [`docs/backup-restore.md`](backup-restore.md)，独立 Worker/多节点/负载均衡扩展见 [`docs/scaling.md`](scaling.md)。
 
 ## 1. 适用范围与部署拓扑
 
@@ -10,6 +10,7 @@
 - 平台后端只监听本机回环地址 `127.0.0.1:8010`，由同机 nginx 在 443 端口提供 HTTPS 反向代理，局域网浏览器访问 `https://<服务器域名或 IP>/`；
 - 元数据使用本机 SQLite（`var/hsi.db`）；对象存储使用本地目录 `var/objects`（推荐单机使用）或本机 MinIO（`127.0.0.1:9000`）；
 - 训练任务在本机 GPU/CPU 上运行，平台通过 tmux 持久化训练会话；
+- 默认由 API 进程内嵌调度器；如希望拆出后台任务，可使用 systemd 独立 Worker（`--with-worker`，见 5.6 节）；
 - 使用 systemd 守护 API、每日定时备份与日志轮转。
 
 请求拓扑：
@@ -23,18 +24,18 @@ nginx（同机，443）
    ▼
 uvicorn / FastAPI（127.0.0.1:8010，systemd 运行，非 root 用户）
    ├── SQLite（var/hsi.db）
-   ├── 对象存储（local: var/objects；MinIO: 127.0.0.1:9000）
+   ├── 对象存储（local: var/objects；MinIO: 127.0.0.1:9000；默认经 HISENC1 应用层加密）
    ├── 本机数据/缓存/工作目录（var/、data/）
    ├── tmux 训练会话（hsi-run*）
-   └── 外部模型运行时（可选 Docker / 本机 conda 环境）
+   ├── 外部模型运行时（默认 Docker 沙箱 / 显式 host 回退）
+   └── 可选独立 Worker（python -m hsi_platform.worker，var/worker.lock 互斥）
 ```
 
 边界说明：
 
-- 本手册面向**单机部署**，不包含多节点计算、负载均衡、高可用、Postgres、Redis/独立任务队列或云存储配置。
-- 平台当前是“单个 uvicorn 进程 + 进程内调度器 + 进程内保留策略 worker + SQLite WAL”，不要为同一个仓库启动多个 uvicorn worker 或多个实例，否则调度器、tmux 会话和 SQLite 写入会冲突。
-- 对象存储与数据库都不在多机共享存储上；不要把一个仓库目录挂给多台服务器同时写。
-- 多节点/云/负载均衡扩展方向见第 12 节。
+- 本手册默认**单机部署**，不展开多节点计算、负载均衡、高可用、PostgreSQL、外部任务队列或云存储；单机可选拆分独立 Worker（5.6 节），多节点/LB/PostgreSQL 扩展模板见 [`docs/scaling.md`](scaling.md) 和第 13 节。
+- 默认是“单个 uvicorn 进程 + 进程内调度器/保留策略/告警/自动任务 + SQLite WAL”；使用 `--with-worker` 时改为“API + 独立 Worker（`hisplatform.service.d/worker.conf` 关闭 API 内置调度器）”，两者通过 `var/worker.lock` 互斥。不要为同一个仓库启动多个 uvicorn worker 或多个 API/Worker 实例，否则 tmux 会话、调度和 SQLite 写入会冲突。
+- 对象存储与数据库都不在多机共享存储上；不要把一个仓库目录挂给多台服务器同时写（多节点方案见 `docs/scaling.md`）。
 
 ## 2. 前置条件
 
@@ -71,9 +72,12 @@ MinIO 仅在选择 `HISPLATFORM_STORAGE_BACKEND=minio` 时需要：`scripts/setu
 | `var/hsi.db`（含 `-wal`/`-shm`） | SQLite 主库 |
 | `var/objects/` | `local` 后端对象存储目录 |
 | `var/minio-data/` | MinIO 后端数据目录（使用 MinIO 时） |
-| `var/logs/` | `api.log`、`minio.log`、备份日志等 |
+| `var/logs/` | `api.log`、`minio.log`、`worker.log`、备份日志等 |
 | `var/backups/` | 默认备份基准目录（可由 `HISPLATFORM_BACKUP_BASE` 或安装参数覆盖） |
 | `var/cache/`、`var/work/` | 数据集缓存与训练工作目录 |
+| `var/agent-llm.key` | 未设置 `HISPLATFORM_AGENT_SECRET_KEY` 时自动生成的 Fernet 密钥（权限 `600`，解密个人 API Key 与 MFA 密钥），需单独备份 |
+| `var/storage-encryption.key` | 未设置 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 时自动生成的对象存储加密密钥（权限 `600`，解密 `HISENC1` 对象），需单独备份 |
+| `var/worker.lock` | 独立 Worker/内置调度器文件锁（`fcntl.flock`，记录 PID，权限 `600`） |
 | `data/` | 数据集源文件、文献 PDF 等本地数据 |
 
 权限示例（把占位符替换为实际用户/组；仓库目录本身需可读写）：
@@ -84,6 +88,8 @@ sudo install -d -m 755 -o <app-user> -g <app-group> /opt/hisplatform
 sudo chown -R <app-user>:<app-group> var data
 chmod 600 .env
 chmod 700 var/backups
+# 自动生成的密钥文件 (var/agent-llm.key、var/storage-encryption.key) 应为 600 且属主为服务用户
+chmod 600 var/agent-llm.key var/storage-encryption.key 2>/dev/null || true
 ```
 
 ## 4. 首次部署
@@ -112,6 +118,11 @@ HISPLATFORM_API_PORT=8010
 HISPLATFORM_STORAGE_BACKEND=local
 # HISPLATFORM_LOCAL_OBJECTS_DIR=var/objects
 
+# 对象存储静态加密（AES-256-GCM 分块 HISENC1，默认开启，兼容历史明文对象）
+# 密钥留空时自动生成 var/storage-encryption.key（权限 600）；必须与备份分开妥善保存
+HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true
+# HISPLATFORM_STORAGE_ENCRYPTION_KEY=<随机长字符串>
+
 # MinIO 后端示例（务必替换默认密钥；控制台/API 默认仅监听本机）
 # HISPLATFORM_MINIO_ENDPOINT=127.0.0.1:9000
 # HISPLATFORM_MINIO_ACCESS_KEY=<minio-access-key>
@@ -129,6 +140,28 @@ HISPLATFORM_HSTS_ENABLED=true
 # HISPLATFORM_CONTENT_SECURITY_POLICY=default-src 'self'; ...
 # HISPLATFORM_CORS_ORIGINS=
 
+# MFA / OIDC SSO（默认关闭；启用 OIDC 时回调需与提供方登记一致）
+HISPLATFORM_MFA_ISSUER=HISplatform
+# HISPLATFORM_OIDC_ENABLED=false
+# HISPLATFORM_OIDC_PROVIDER_NAME=SSO
+# HISPLATFORM_OIDC_ISSUER=https://<idp-issuer>
+# HISPLATFORM_OIDC_CLIENT_ID=<client-id>
+# HISPLATFORM_OIDC_CLIENT_SECRET=<client-secret>
+# HISPLATFORM_OIDC_REDIRECT_URI=https://<domain>/api/auth/oidc/callback
+# HISPLATFORM_OIDC_SCOPES="openid profile email"
+# HISPLATFORM_OIDC_AUTO_CREATE_USERS=true
+# HISPLATFORM_OIDC_DEFAULT_ROLE=researcher
+# HISPLATFORM_OIDC_ADMIN_GROUP=<可选管理员组>
+
+# 运行完成/失败通知：用户 Webhook/邮箱在账号设置中配置；邮件需要平台级 SMTP
+# HISPLATFORM_SMTP_HOST=smtp.<domain>
+# HISPLATFORM_SMTP_PORT=587
+# HISPLATFORM_SMTP_USERNAME=<smtp-user>
+# HISPLATFORM_SMTP_PASSWORD=<smtp-password>
+# HISPLATFORM_SMTP_FROM=<smtp-from@domain>
+# HISPLATFORM_SMTP_STARTTLS=true
+# HISPLATFORM_NOTIFICATION_TIMEOUT_SECONDS=8
+
 # 可观测性与告警（令牌请使用随机长字符串，不要复用密码）
 HISPLATFORM_ACCESS_LOG_ENABLED=true
 HISPLATFORM_LOG_JSON=false
@@ -138,8 +171,8 @@ HISPLATFORM_METRICS_TOKEN=<随机长令牌>
 # HISPLATFORM_ALERT_CHECK_INTERVAL_SECONDS=60
 # HISPLATFORM_ALERT_MIN_INTERVAL_SECONDS=300
 
-# 个人 API Key 加密（Fernet）。留空时自动生成 var/agent-llm.key（权限 600）；
-# 建议显式设置随机长字符串并单独妥善备份，恢复数据库时必须使用同一密钥才能解密旧 Key。
+# 个人 API Key 与 MFA 密钥加密（Fernet）。留空时自动生成 var/agent-llm.key（权限 600）；
+# 建议显式设置随机长字符串并单独妥善备份，恢复数据库时必须使用同一密钥才能解密旧 Key/密文。
 # HISPLATFORM_AGENT_SECRET_KEY=<随机长字符串>
 
 # 备份基准目录与保留份数（安装脚本/备份脚本读取；systemd unit 环境变量优先于 .env）
@@ -154,21 +187,29 @@ HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE=30
 HISPLATFORM_USER_STORAGE_QUOTA_GB=0
 HISPLATFORM_MAX_ACTIVE_RUNS_PER_USER=0
 
-# 训练/运行时
+# 调度与训练/运行时
+# true（默认）：调度器/自动任务/保留清理运行在 API 进程内；
+# 使用 --with-worker 时安装脚本的 drop-in 会设为 false，由独立 Worker 运行
+HISPLATFORM_EMBEDDED_SCHEDULER=true
 HISPLATFORM_MAX_CONCURRENT_RUNS=1
 HISPLATFORM_DEFAULT_DEVICE=auto
-HISPLATFORM_MODEL_RUNTIME=host
+# 默认 docker 沙箱；仅受信任环境显式改为 host（安全警告会提示）
+HISPLATFORM_MODEL_RUNTIME=docker
 ```
 
 注意：
 
-- `HISPLATFORM_MODEL_RUNTIME` 可填写 `host` 或 `docker`；外部模型建议使用 Docker 运行时（见第 10 节）。
+- `HISPLATFORM_MODEL_RUNTIME` 默认 `docker`（外部模型默认在 Docker 沙箱运行，见第 10 节）；只有受信任环境需要显式回退 `host`，此时 `/api/system` 的 `security.warnings` 会提示风险。首次使用 Docker 运行时需构建/检查镜像（`scripts/build_model_image.sh`、`scripts/docker_preflight.sh`）。
+- `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true` 默认开启对象存储透明加密（AES-256-GCM 分块 `HISENC1`）：`HISPLATFORM_STORAGE_ENCRYPTION_KEY` 留空时自动生成 `var/storage-encryption.key`（权限 `600`），兼容读取历史明文对象；启用加密时 MinIO 预签名 URL 返回空（`presigned_url()=None`），读取需经平台接口。**密钥必须与备份分开妥善备份**：丢失或更换后已有加密对象读取会抛 `StorageDecryptError` 无法解密；`scripts/backup.sh` 归档的对象是解密后的明文（除非备份卷/磁盘本身加密），详见第 8 节和 [`docs/backup-restore.md`](backup-restore.md)。
+- `HISPLATFORM_OIDC_*` 默认关闭（`HISPLATFORM_OIDC_ENABLED=false`）。启用后 `GET /api/auth/oidc/login` 使用 issuer 的 `.well-known/openid-configuration` 与 PKCE，提供方登记的 Redirect URI 必须与 `HISPLATFORM_OIDC_REDIRECT_URI` 完全一致，本站点回调固定为 `https://<domain>/api/auth/oidc/callback`（把 `<domain>` 换成实际对外域名/IP，需与 nginx `server_name`、证书和浏览器地址一致）；部署在 nginx 后需配置 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 与 `HISPLATFORM_AUTH_COOKIE_SECURE=true`，并确保外部访问 URL 与证书/域名一致。`HISPLATFORM_OIDC_AUTO_CREATE_USERS`（默认 `true`）、`HISPLATFORM_OIDC_DEFAULT_ROLE`（默认 `researcher`）和 `HISPLATFORM_OIDC_ADMIN_GROUP`（按 `groups` claim 映射 admin）控制账号创建与授权；`HISPLATFORM_OIDC_CLIENT_SECRET` 只放 `.env`/受限环境，不要提交。
+- MFA 为账号级 TOTP（6 位、30 秒，支持前后 1 个窗口）+ 8 个一次性恢复码；`HISPLATFORM_MFA_ISSUER` 默认 `HISplatform`。TOTP 密钥以 Fernet 密文存入 `users.mfa_secret_encrypted`，与个人 API Key 共用 `HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key`，该密钥丢失会导致 MFA 密钥与个人 API Key 无法解密（可用恢复码/管理员重置），需与备份分开保管。
+- 通知：用户在账号设置配置 Webhook/邮箱与成功/失败开关；平台级 SMTP 需同时设置 `HISPLATFORM_SMTP_HOST` 和 `HISPLATFORM_SMTP_FROM` 才会发送邮件（`HISPLATFORM_SMTP_STARTTLS=true` 时使用 STARTTLS，有用户名时登录），`HISPLATFORM_NOTIFICATION_TIMEOUT_SECONDS` 默认 8 秒；通知失败只记日志不重试、不影响 run。
 - `HISPLATFORM_API_HOST` 保持 `127.0.0.1`，不要改成 `0.0.0.0` 直接暴露后端端口；对外统一由 nginx 443 提供服务。
 - `HISPLATFORM_AUTH_COOKIE_SECURE=true` 需要浏览器通过 HTTPS 访问；如果临时只在本机 HTTP 调试，可先保持注释/`false`，正式启用 HTTPS 后再改为 `true` 并重启服务。
 - `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 表示只有来自本机回环的 nginx 才允许覆盖 `X-Forwarded-*`（应用到限流、审计和真实客户端 IP 解析）；不要在不可信网络中放开过宽的代理范围。
 - 同源 nginx 部署无需 CORS，保持 `HISPLATFORM_CORS_ORIGINS` 为空；仅在确有跨域需求时配置 JSON 数组，不要使用通配符。
 - 安全响应头默认开启（CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`，以及 HTTPS 下的 HSTS）；`/orca*` 路径自动跳过 CSP 以兼容 Orca 内嵌客户端。如自定义 CSP 导致页面或 Orca 异常，可调整 `HISPLATFORM_CONTENT_SECURITY_POLICY` 或暂时设 `HISPLATFORM_SECURITY_HEADERS_ENABLED=false` 排查。
-- `HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS`（个人 API Base URL 允许指向本机/内网/保留地址的主机/IP/CIDR 逗号白名单；默认拒绝 SSRF 目标，连接本地 Ollama/vLLM 网关时显式配置）；`HISPLATFORM_AGENT_SECRET_KEY` 用于加密保存用户的个人模型 API Key。未设置时会自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或该 key 文件与数据库备份分开妥善保管；更换/丢失密钥后，数据库中的旧密文无法解密，用户需要重新保存 API Key。不要提交该 key 文件或 .env。
+- `HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS`（个人 API Base URL 允许指向本机/内网/保留地址的主机/IP/CIDR 逗号白名单；默认拒绝 SSRF 目标，连接本地 Ollama/vLLM 网关时显式配置）；`HISPLATFORM_AGENT_SECRET_KEY` 用于加密保存用户的个人模型 API Key 与 MFA TOTP 密钥。未设置时会自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或该 key 文件与数据库备份分开妥善保管；更换/丢失密钥后，数据库中的旧密文无法解密，用户需要重新保存 API Key。不要提交该 key 文件或 .env。
 - `HISPLATFORM_BACKUP_BASE` / `HISPLATFORM_BACKUP_KEEP` 提供默认备份目录与保留份数；systemd 备份 unit 中的 `Environment=HISPLATFORM_BACKUP_BASE=...` 作为进程环境变量优先于 `.env`。
 - 不要提交 `.env`，也不要把真实密钥写进命令历史、脚本或聊天记录。
 
@@ -246,6 +287,8 @@ bash deploy/install-systemd.sh --dry-run --with-nginx \
   --server-name <服务器域名或IP> \
   --ssl-cert /etc/ssl/hisplatform/server.crt \
   --ssl-key /etc/ssl/hisplatform/server.key
+# 如需独立 Worker，可额外加 --with-worker 预览 worker unit 与 drop-in
+bash deploy/install-systemd.sh --dry-run --with-worker
 ```
 
 确认输出中没有残留 `@...@` 占位符、路径与用户正确后，用 sudo 安装（确保没有正在运行的 `scripts/start.sh` 实例）：
@@ -263,14 +306,16 @@ sudo bash deploy/install-systemd.sh \
 安装脚本会：
 
 - 生成并写入 `/etc/systemd/system/hisplatform.service`、`hisplatform-backup.service`、`hisplatform-backup.timer`；
+- 如指定 `--with-worker`：额外写入 `/etc/systemd/system/hisplatform-worker.service` 与 `/etc/systemd/system/hisplatform.service.d/worker.conf`（drop-in 设置 `HISPLATFORM_EMBEDDED_SCHEDULER=false`，关闭 API 内置调度器），enable 并默认启动/重启 Worker；Worker 日志追加到 `var/logs/worker.log`。不加 `--with-worker` 时保持默认单进程内嵌调度器；
 - 写入 `/etc/logrotate.d/hisplatform`，轮转 `var/logs/*.log`；
 - 执行 `systemctl daemon-reload`，`enable` 服务与备份 timer，并默认启动/重启 `hisplatform.service`、启动 `hisplatform-backup.timer`；
 - 如果指定 `--with-nginx`：先备份已有 `/etc/nginx/conf.d/hisplatform.conf` 为 `.bak.<时间戳>`，安装新配置并运行 `nginx -t`；校验失败会自动还原并退出非 0。校验通过后重载（或启动）nginx。
 
 常用选项：
 
+- `--with-worker`：同时安装并启用独立后台 Worker（调度器、自动任务、保留清理、告警），通过 drop-in 关闭 API 内置调度器；详见 5.6 节。
 - `--user <user>` / `--group <group>`：服务运行用户/组（默认 sudo 用户；不要默认用 root）。
-- `--python <path>`：API 使用的 Python（默认 `$HOME/miniconda3/envs/hsi-platform/bin/python`，其次目标用户 home 下同名路径，再退回 `python`/`python3`）。
+- `--python <path>`：API/Worker 使用的 Python（默认 `$HOME/miniconda3/envs/hsi-platform/bin/python`，其次目标用户 home 下同名路径，再退回 `python`/`python3`）。
 - `--backup-base <dir>` / `--backup-keep <N>`：定时备份基准目录与保留份数（默认仓库 `var/backups`、保留 7 份）。安装脚本优先使用命令行参数，其次环境变量，其次 `.env` 中的同名项。
 - `--no-start`：只安装并 enable，不立即启动/重启服务与 timer，便于手工检查。
 - `--root <dir>`：覆盖自动推断的仓库根目录（主要用于测试）。
@@ -284,6 +329,7 @@ sudo bash deploy/install-systemd.sh \
 - `ProtectSystem=full` 只把 `/usr`、`/boot`、`/etc` 等系统目录设为只读，`/opt`、`/srv`、`/data*`、`/home` 仍可写；部署在 `/opt/hisplatform` 等路径即可。若将来你启用更严格的 `ProtectHome`，需按模板注释评估是否设置 `ProtectHome=false`。
 - 模板未强制限制服务可访问的其它目录；如需进一步隔离，可按实际部署路径扩展 `ReadWritePaths`/`ReadOnlyPaths`，并自行验证 tmux、Docker socket（使用 Docker 模型运行时）等需求。
 - `StandardOutput`/`StandardError` 追加到 `var/logs/api.log`；`scripts/start.sh` 也改为追加写日志（`>>`），避免重启覆盖历史日志。
+- `hisplatform-worker.service` 使用同样的非 root 用户、`WorkingDirectory`、`EnvironmentFile`、`PYTHONPATH` 与加固项，`ExecStart=@PYTHON@ -m hsi_platform.worker`，日志追加到 `var/logs/worker.log`，`KillSignal=SIGTERM`、`TimeoutStopSec=30`；它同样需要 `var/` 与 `data/` 写权限以及共享的数据库/对象存储/密钥配置。
 
 ### 5.4 日志与状态
 
@@ -291,6 +337,12 @@ sudo bash deploy/install-systemd.sh \
 systemctl status hisplatform.service
 journalctl -u hisplatform.service -f
 tail -f var/logs/api.log
+
+# 使用 --with-worker 时
+systemctl status hisplatform-worker.service
+journalctl -u hisplatform-worker.service -f
+tail -f var/logs/worker.log
+ls -l var/worker.lock
 
 # 定时备份 timer/服务
 systemctl list-timers --all | grep hisplatform
@@ -307,12 +359,35 @@ sudo systemctl start hisplatform.service
 sudo systemctl stop hisplatform.service
 sudo systemctl restart hisplatform.service
 sudo systemctl status hisplatform.service
+# 使用 --with-worker 时：
+sudo systemctl start hisplatform-worker.service
+sudo systemctl stop hisplatform-worker.service
+sudo systemctl restart hisplatform-worker.service
+sudo systemctl status hisplatform-worker.service
 sudo systemctl disable --now hisplatform-backup.timer   # 仅在改用 cron 等其它备份方式时
 ```
 
-- `scripts/start.sh` / `scripts/stop.sh` 仍可用于开发/排查，但它们管理的是 `var/api.pid`（uvicorn）和 MinIO；systemd 的 uvicorn 不会写该 pid 文件。二者不要同时运行。
+- `scripts/start.sh` / `scripts/stop.sh` 仍可用于开发/排查，但它们管理的是 `var/api.pid`（uvicorn）和 MinIO；systemd 的 uvicorn 不会写该 pid 文件。二者不要同时运行（独立 Worker 也不会由脚本启停）。
 - **MinIO 后端注意**：`hisplatform.service` 只启动 API，不会启动 MinIO（`scripts/start.sh` 里的 MinIO 启动逻辑不在 systemd 单元中）。如果 `.env` 使用 `HISPLATFORM_STORAGE_BACKEND=minio`，请把 MinIO 作为独立服务管理（推荐官方 MinIO systemd 服务或容器，绑定 `127.0.0.1:9000` 与控制台 `127.0.0.1:9001`，并确保先于 API 启动）；单机更简单可靠的选择是 `HISPLATFORM_STORAGE_BACKEND=local`。
-- 停止/重启 API 前先确认没有正在运行的训练任务（`tmux ls` 检查 `hsi-run*` 会话）；systemd 停止服务时会清理其服务 cgroup 内的进程，可能影响该服务派生的训练进程。
+- 停止/重启 API 前先确认没有正在运行的训练任务（`tmux ls` 检查 `hsi-run*` 会话）；systemd 停止服务时会清理其服务 cgroup 内的进程，可能影响该服务派生的训练进程。使用独立 Worker 时，停止 Worker 后 API 不会自动接管调度，需要重启 API（恢复内置调度器）或再启动一个 Worker。
+
+### 5.6 独立 Worker（可选）
+
+默认单机部署仍使用 API 进程内调度器（`HISPLATFORM_EMBEDDED_SCHEDULER=true`）。如希望 API 重启不打断排队/自动任务，或单独限制后台任务资源，可把调度器、`AgentTaskWorker`、`RetentionWorker`、`AlertWorker` 拆到独立 Worker：
+
+- 推荐安装方式（与 API 共用同一仓库、`.env`、Python 环境和 `var/`、`data/` 权限）：
+
+```bash
+sudo bash deploy/install-systemd.sh --with-worker
+# 需要同时安装 nginx 时合并 --with-nginx 等参数；先加 --dry-run 预览
+```
+
+  脚本会安装 `/etc/systemd/system/hisplatform-worker.service` 和 `/etc/systemd/system/hisplatform.service.d/worker.conf`（drop-in 设置 `Environment=HISPLATFORM_EMBEDDED_SCHEDULER=false`），并默认启动 Worker；之后 API 不再启动内置调度器，但仍提供 HTTP 服务与业务接口。
+
+- 手工方式：在 `.env` 设置 `HISPLATFORM_EMBEDDED_SCHEDULER=false`，把 `deploy/systemd/hisplatform-worker.service.in` 按同目录其它 unit 的方式渲染到 `/etc/systemd/system/hisplatform-worker.service`，`systemctl daemon-reload && systemctl enable --now hisplatform-worker.service`；同时确保 API 进程的环境也为 `false`（修改 `.env` 后重启 API）。
+- 互斥与日志：API 内置调度器与独立 Worker 都通过 `var/worker.lock` 的 `fcntl.flock` 抢占同一把锁；API 若发现锁已被 Worker 持有，会记录 warning 并跳过内置调度器/自动任务/保留清理；Worker 若抢锁失败会记录错误并以退出码 1 退出。Worker 日志追加到 `var/logs/worker.log`，启动成功后包含“HISplatform Worker 已启动”日志；`var/worker.lock` 记录当前持有者的 PID（权限 `600`）。
+- 启停与更新：`systemctl stop hisplatform-worker.service` 发送 `SIGTERM`，Worker 停止调度/后台线程并释放锁；停止 Worker 后 API 不会自动接管，需要重启 API 或手动再启动 Worker。升级时建议先备份，再停止 Worker 与 API，更新代码/依赖/前端，先启动 API 让 `init_db()` 执行 Alembic 迁移，再启动 Worker；或重启两者后检查迁移日志。两者必须使用相同的 `.env`、数据库/对象存储配置、`HISPLATFORM_AGENT_SECRET_KEY`、`HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或共享的密钥文件）和模型运行时配置。
+- 单机范围内 Worker 无需额外端口；锁只对同机同数据目录生效，多主机部署必须由编排层保证只有一个 Worker（见 [`docs/scaling.md`](scaling.md)）。
 
 ## 6. 防火墙与端口
 
@@ -352,6 +427,8 @@ sudo ss -ltnp | grep -E ':(80|443|8010|9000|9001)\b'
 - `Upgrade` / `Connection` 透传，支持 WebSocket/SSE；
 - `location = /metrics` 仅允许 `127.0.0.1` / `::1` 访问，其它来源返回 403（Prometheus 建议在同机抓取；若需要远程抓取见第 9 节）；
 - 反向代理到 `http://127.0.0.1:8010`（由安装脚本的 `PORT` 渲染）。
+
+本模板面向单机单 API。需要多 API 节点/负载均衡时使用 `deploy/nginx/hisplatform-lb.conf.in`（`ip_hash` 粘滞 Orca WebSocket）并阅读 [`docs/scaling.md`](scaling.md)；默认单机方案不启用 LB/PostgreSQL。
 
 ### 7.2 自签证书（局域网/测试）
 
@@ -456,14 +533,18 @@ HISPLATFORM_BACKUP_BASE=/mnt/hisplatform-backups bash scripts/backup.sh --keep 7
 - `--keep N` 只清理严格匹配 `YYYYMMDDTHHMMSSZ` 的目录；`pre-restore-*`、`manual-*` 以及当前正在写入的备份目标永远不会被删除；
 - `--keep 0` 或负数表示关闭清理（默认值 0）；
 - 清理失败只打印警告，不会让本次备份失败；
-- 每个时间戳备份目录都包含完整的对象副本（备份内部对同目录是增量校验，但不同时间戳目录之间不共享对象），因此保留份数会显著影响磁盘占用，请结合 `du -sh var/backups` 调整 `--keep`。
+- 每个时间戳备份目录都包含完整的对象副本（备份内部对同目录是增量校验，但不同时间戳目录之间不共享对象），因此保留份数会显著影响磁盘占用，请结合 `du -sh var/backups` 调整 `--keep`；
+- **密钥必须单独备份**：备份不包含 `.env`、`HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key`、`HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key` 等密钥文件或环境变量；请把两类密钥与备份分开、保密保存（权限 `600`，不要放进备份目录/Git/nginx 静态目录），并在异地副本中一并妥善保管；
+- **备份中的对象是明文**：启用对象存储加密时，`scripts/backup.sh` 通过 `EncryptedObjectStore` 读取并写入 `objects/`，归档内容是解密后的明文（除非备份卷/磁盘本身启用了加密）；备份目录需放在受控存储或加密卷上。
 
 ### 8.3 恢复演练
 
-恢复会覆盖当前数据库与对象存储，**必须先停止服务并确认没有运行中的训练**。systemd 部署时：
+恢复会覆盖当前数据库与对象存储，**必须先停止 API 和独立 Worker（如使用）并确认没有运行中的训练**。systemd 部署时：
 
 ```bash
 sudo systemctl stop hisplatform.service
+# 使用 --with-worker 时也要停止 Worker，否则它可能继续认领任务/写库：
+sudo systemctl stop hisplatform-worker.service
 # 如使用 MinIO 后端且 MinIO 为独立服务，请保持/或按其依赖关系确认 MinIO 可用；
 # 恢复脚本要求源备份为完整备份目录，并在 var/backups 留下 pre-restore-* 回滚目录。
 
@@ -471,13 +552,15 @@ bash scripts/restore.sh var/backups/<时间戳> --yes
 # 需要强制重写对象时（校验仍会执行）：
 # bash scripts/restore.sh var/backups/<时间戳> --yes --force
 
+# 先启动 API（init_db 会执行迁移），确认健康后再启动 Worker（如使用）
 sudo systemctl start hisplatform.service
+sudo systemctl start hisplatform-worker.service
 curl -fsS http://127.0.0.1:8010/api/health
 curl -fsS https://<server-name>/api/health
 python scripts/check_consistency.py
 ```
 
-恢复前请先阅读 [`docs/backup-restore.md`](backup-restore.md) 的恢复前检查与手动回滚步骤（恢复失败可在 `pre-restore-*` 目录找回原库和对象）。`pre-restore-*` 不会被 `--keep` 自动清理，确认新环境稳定后请手工清理旧回滚目录。
+恢复前请先阅读 [`docs/backup-restore.md`](backup-restore.md) 的恢复前检查与手动回滚步骤（恢复失败可在 `pre-restore-*` 目录找回原库和对象）。`pre-restore-*` 不会被 `--keep` 自动清理，确认新环境稳定后请手工清理旧回滚目录。若启用对象存储加密，恢复前需确认 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 与备份前一致（或明确知道备份中的对象是明文、当前会按新密钥重新加密）；若复用已有加密对象而密钥不匹配，会出现 `StorageDecryptError`。个人 API/MFA 密钥（`HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key`）也需与备份前一致，否则旧 API Key/MFA 密文无法解密。
 
 ### 8.4 外接盘/NAS 与异地备份建议
 
@@ -504,6 +587,15 @@ sudo logrotate -f /etc/logrotate.d/hisplatform
 
 `scripts/start.sh` 与 systemd 单元都追加写 `var/logs/api.log`，配合 copytruncate 不会因重启清空日志。平台自身的保留策略还会清理过期审计/临时目录/旧训练工作目录；`api.log` 等主要日志由 logrotate 管理。
 
+### 8.6 密钥备份与对象存储加密
+
+- **必须单独备份的密钥**（均不随 `scripts/backup.sh` 备份，也不应写入 Git/nginx 静态目录/备份目录）：
+  - 对象存储加密密钥：`HISPLATFORM_STORAGE_ENCRYPTION_KEY`，或未设置时自动生成的 `var/storage-encryption.key`（权限 `600`）。默认 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true`，用于 AES-256-GCM 分块 `HISENC1` 对象加解密。
+  - 个人 API/MFA 加密密钥：`HISPLATFORM_AGENT_SECRET_KEY`，或未设置时自动生成的 `var/agent-llm.key`（权限 `600`），用于解密 `user_llm_configs.api_key_encrypted` 与 `users.mfa_secret_encrypted`。
+- 建议把环境变量值或密钥文件与数据库/对象备份分开保管（例如离线介质或独立密钥库），并保留至少一份离线副本；若更换密钥，要同时保留旧密钥以读取旧密文/对象。密钥丢失或更换后：已有加密对象读取会抛出 `StorageDecryptError` 无法解密；旧 API Key/MFA 密文无法解密（用户需重新保存 API Key，或使用恢复码/管理员重置 MFA）。历史无 `HISENC1` 魔数的明文对象仍可被兼容读取。
+- 备份脚本通过 `EncryptedObjectStore` 读取对象，因此 `var/backups/<ts>/objects/` 中是**解密后的明文**（manifest 与 `objects_index.json` 也记录明文大小/SHA-256）；请确保备份目标卷/磁盘/异地副本本身启用磁盘或存储加密。若绕过脚本直接复制 `var/objects` 或 MinIO bucket 中的密文来“恢复”，或没有原密钥时尝试恢复/读取已有加密对象，必须同时具备原 `var/storage-encryption.key`/`HISPLATFORM_STORAGE_ENCRYPTION_KEY`，否则会失败（`StorageDecryptError`）。
+- 启用加密时 MinIO 预签名 URL 返回空（`presigned_url()` 返回 `None`）；依赖直链下载的脚本/前端需改用平台文件接口。恢复后请用 `/api/health`、`GET /api/files/{id}` 抽查对象可读，并运行 `python scripts/check_consistency.py`。
+
 ## 9. 监控与告警
 
 ### 9.1 健康检查
@@ -516,7 +608,8 @@ sudo logrotate -f /etc/logrotate.d/hisplatform
   - `disk`：`ok`、`level`（`ok`/`warning`/`critical`）、`percent_used`、`free_bytes`、`warn_threshold_percent`、`critical_threshold_percent`；
   - 顶层还有 `request_id`（并响应 `X-Request-ID` 头）。
 - 磁盘水位：平台默认 `disk_warn_percent=85`、`disk_critical_percent=95`，在 `/api/system`、`/api/dashboard`、`/api/storage` 与详细健康接口中返回 `warnings`/`level`；请同时用 `df -h`、磁盘监控和告警通道监控 `var/`、`data/`、备份盘与系统盘。
-- `/api/system` 的 `security` 段汇总当前安全姿态（监听地址、Cookie Secure、安全响应头/CSP/HSTS、可信代理、metrics token、限流开关等），并在 `warnings` 中提示认证禁用、Cookie 未 Secure、监听 `0.0.0.0`、未配置 metrics token/可信代理、关闭限流、host 运行时等风险；部署后请查看并逐项消除警告。
+- `/api/system` 的 `security` 段汇总当前安全姿态（监听地址、Cookie Secure、安全响应头/CSP/HSTS、可信代理、metrics token、限流开关等），并在 `warnings` 中提示认证禁用、Cookie 未 Secure、监听 `0.0.0.0`、未配置 metrics token/可信代理、关闭限流、显式使用 `HISPLATFORM_MODEL_RUNTIME=host` 等风险（默认运行时为 `docker`）；部署后请查看并逐项消除警告。
+- 使用独立 Worker 时，`/api/health/detailed` 的 `scheduler.running` 只反映 API 进程内的调度线程（关闭内置调度器后为 `false` 属预期），请同时用 `systemctl status hisplatform-worker.service` 与 `var/logs/worker.log` 确认 Worker 正常，并检查 `var/worker.lock` 只有一个持有者。
 
 ```bash
 curl -fsS http://127.0.0.1:8010/api/health
@@ -561,7 +654,7 @@ HISPLATFORM_ALERT_CHECK_INTERVAL_SECONDS=60
 HISPLATFORM_ALERT_MIN_INTERVAL_SECONDS=300
 ```
 
-平台启动后台告警线程：启动后立即检查一次，之后默认每 60 秒检查（`HISPLATFORM_ALERT_CHECK_INTERVAL_SECONDS`）。当前检查项包括：
+平台在持有 `var/worker.lock` 的调度器进程内启动后台告警线程（默认 API 内嵌；使用 `--with-worker` 时在 `hisplatform-worker.service` 进程内，API 不再运行）：启动后立即检查一次，之后默认每 60 秒检查（`HISPLATFORM_ALERT_CHECK_INTERVAL_SECONDS`）。当前检查项包括：
 
 - `disk`：磁盘水位达到 `warning` 或 `critical`，或磁盘检查失败；
 - `object_store`：对象存储未就绪；
@@ -596,16 +689,17 @@ Webhook 请求体示例：
 - **最小暴露面**：防火墙只放行 80/443/SSH；保持后端/MinIO/控制台的默认内部端口（8010/9000/9001/5173）只绑定本机，不要通过改默认端口的方式直接暴露到局域网；后端与 MinIO 绑定 `127.0.0.1`。同源部署无需 CORS；仅在确有跨域访问需求时配置 `HISPLATFORM_CORS_ORIGINS`（JSON 数组），不要使用通配符。
 - **凭据管理**：`.env` 权限 `600`，仓库不提交 `.env`、令牌、私钥、sudo 密码；替换 `.env.example` 中所有默认/示例值（尤其 MinIO 密钥、管理员初始密码）；不同服务使用不同随机口令。
 - **运行权限**：systemd 以非 root 用户运行并启用基本加固（`NoNewPrivileges`、`ProtectSystem=full` 等）；不要为图方便用 root 启动服务或把整个仓库全盘开放。
-- **外部模型与反序列化**：外部模型脚本默认以服务用户权限直接运行，checkpoint 加载存在信任边界；尽量把外部模型运行时切换为 Docker（构建并检查 `deploy/docker/model-runner/Dockerfile`，使用 `scripts/docker_preflight.sh` 与 `scripts/build_model_image.sh`），只挂载必要的只读数据/模型目录并限制容器权限。不要加载来源不明的 checkpoint。
+- **外部模型与反序列化**：外部模型默认使用 `HISPLATFORM_MODEL_RUNTIME=docker` 沙箱运行（构建并检查 `deploy/docker/model-runner/Dockerfile`，使用 `scripts/docker_preflight.sh` 与 `scripts/build_model_image.sh`），只挂载必要的只读数据/模型目录并限制容器权限；仅在受信任环境显式回退 `host`（external 脚本、checkpoint 加载以服务用户权限运行，存在信任边界）。不要加载来源不明的 checkpoint。
+- **认证与令牌**：启用 HTTPS 与 Secure Cookie；OIDC 客户端密钥、SMTP 密码等只放 `.env`/受限环境，OIDC Redirect URI 必须精确匹配 `https://<domain>/api/auth/oidc/callback`；提醒用户保存 MFA 恢复码、不要泄露 `hsi_pat_...` 个人 API Token（只在创建时显示一次，可设过期/撤销）；按需在账号设置配置 Webhook 与通知邮箱。
 - **配额与限流**：按实验室人数/GPU 设置 `HISPLATFORM_MAX_CONCURRENT_RUNS`、`HISPLATFORM_MAX_ACTIVE_RUNS_PER_USER`、`HISPLATFORM_USER_STORAGE_QUOTA_GB`、上传/API 限流；定期查看审计日志与异常登录。
-- **备份安全**：备份目录 `700`、文件 `600`；不复制 `.env` 到备份内；定期做恢复演练与异地副本；确认磁盘水位告警可达。
+- **备份安全**：备份目录 `700`、文件 `600`；不复制 `.env` 到备份内；启用对象存储加密时备份归档对象为明文，需确保备份卷/磁盘/异地副本本身加密；`var/storage-encryption.key`/`HISPLATFORM_STORAGE_ENCRYPTION_KEY` 与 `var/agent-llm.key`/`HISPLATFORM_AGENT_SECRET_KEY` 必须与备份分开妥善保存；定期做恢复演练与异地副本；确认磁盘水位告警可达。
 - **依赖与系统更新**：定期更新系统与 Python/Node 依赖，关注安全公告；升级前先备份（见第 11 节）。
-- **日志**：`api.log`/访问日志可能包含路径、用户名与操作信息；限制读取权限、按 logrotate 轮转，不把日志上传到公开服务。需要接入日志平台时可设置 `HISPLATFORM_LOG_JSON=true` 输出单行 JSON（含 `request_id`）并通过 `HISPLATFORM_ACCESS_LOG_ENABLED` 控制访问日志；应用结构日志中不记录 query string。
-- **个人 API 密钥**：用户 API Key 以 Fernet 密文存入数据库，接口只返回 `****abcd` 掩码；确保 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 与数据库备份同等保密并单独备份，不要放进公开目录或提交 Git。
+- **日志**：`api.log`/`worker.log`/访问日志可能包含路径、用户名与操作信息；限制读取权限、按 logrotate 轮转，不把日志上传到公开服务。需要接入日志平台时可设置 `HISPLATFORM_LOG_JSON=true` 输出单行 JSON（含 `request_id`）并通过 `HISPLATFORM_ACCESS_LOG_ENABLED` 控制访问日志；应用结构日志中不记录 query string。
+- **个人 API/MFA 与对象存储密钥**：用户 API Key 与 MFA TOTP 密钥以 Fernet 密文存入数据库，接口只返回 `****abcd` 掩码；确保 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 与数据库备份同等保密并单独备份，不要放进公开目录或提交 Git。对象存储加密主密钥 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或 `var/storage-encryption.key` 同理，丢失将导致已有 `HISENC1` 对象无法解密（`StorageDecryptError`）。
 
 ### 10.1 限流与配额调优
 
-通用 API 限流中间件默认开启（`HISPLATFORM_RATE_LIMIT_ENABLED=true`），按身份（优先登录 token 的哈希，否则真实客户端 IP；可信代理生效时使用 `X-Forwarded-For`/`X-Real-IP` 解析结果）计数：
+通用 API 限流中间件默认开启（`HISPLATFORM_RATE_LIMIT_ENABLED=true`），按真实客户端 IP（经可信代理 `HISPLATFORM_TRUSTED_PROXIES` 解析 `X-Forwarded-For`/`X-Real-IP`，不信任请求自带 Cookie/Bearer 字符串以防随机 token 绕过）计数：
 
 - `general`：`HISPLATFORM_API_RATE_LIMIT_PER_MINUTE`（默认 600/min），覆盖 `/api/*` 常规请求；
 - `heavy`：`HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE`（默认 60/min），覆盖非 GET/HEAD/OPTIONS 写请求；
@@ -623,23 +717,33 @@ Webhook 请求体示例：
 ### 11.1 升级步骤
 
 ```bash
-# 0. 确认当前没有需要保留的运行中任务（或等待其结束），先完整备份
+# 0. 确认没有需要保留的运行中任务（或等待其结束）；确认两类密钥已单独妥善备份，然后完整备份
 bash scripts/backup.sh --keep 7
+# 密钥：HISPLATFORM_STORAGE_ENCRYPTION_KEY / var/storage-encryption.key
+#       HISPLATFORM_AGENT_SECRET_KEY / var/agent-llm.key
 
-# 1. 拉取新代码（或切换到发布标签）
+# 1. 使用独立 Worker 时，先停止 Worker 与 API（未安装 Worker 可忽略 Worker 命令）
+sudo systemctl stop hisplatform-worker.service
+sudo systemctl stop hisplatform.service
+
+# 2. 拉取新代码（或切换到发布标签）
 git status --short
 git pull --ff-only
 # 或：git fetch --tags && git checkout <release-tag>
 
-# 2. 如 Python 依赖有变化，更新环境（setup_env.sh 会重新 pip install -e ".[dev]"）
+# 3. 如 Python 依赖有变化，更新环境（setup_env.sh 会重新 pip install -e ".[dev]"）
 bash scripts/setup_env.sh
 
-# 3. 如前端有变化，重新构建
+# 4. 如前端有变化，重新构建
 (cd frontend && npm ci && npm run build)
 
-# 4. 重启服务（启动时 init_db 会自动执行 Alembic 升级到 head）
-sudo systemctl restart hisplatform.service
+# 5. 先启动 API（启动时 init_db 自动执行 Alembic 升级到 head，当前为 0005）
+sudo systemctl start hisplatform.service
 sudo systemctl status hisplatform.service --no-pager
+
+# 6. 使用独立 Worker 时，确认 API 健康后再启动 Worker
+sudo systemctl start hisplatform-worker.service
+sudo systemctl status hisplatform-worker.service --no-pager
 ```
 
 如果部署时使用了 `--with-nginx` 且本次修改了 nginx 模板/需要改配置，重新按第 5.2 节运行安装脚本（会备份旧配置并校验 `nginx -t`）。若修改了安装参数（例如备份基准目录/保留份数），也重新运行安装脚本。
@@ -650,47 +754,58 @@ sudo systemctl status hisplatform.service --no-pager
 curl -fsS http://127.0.0.1:8010/api/health
 curl -fsS https://<server-name>/api/health
 curl -fsS http://127.0.0.1:8010/api/health/detailed
+curl -fsS http://127.0.0.1:8010/api/system
 python scripts/check_consistency.py
 journalctl -u hisplatform.service -n 200 --no-pager
+# 使用独立 Worker 时：
+systemctl status hisplatform-worker.service --no-pager
+tail -n 100 var/logs/worker.log
+ls -l var/worker.lock
+# SQLite 可核对迁移版本为 0005（当前迁移 head；项目共 47 张 ORM 业务表，含 alembic_version 共 48 张表）
+sqlite3 var/hsi.db 'select version_num from alembic_version;' 2>/dev/null || true
 ```
 
-再登录 Web 界面检查数据集、实验、模型与上传/日志流功能。数据库迁移在 `init_db()` 启动时自动执行；**升级前备份是必须的**，不要手工删除 `alembic_version` 或遗留表。
+再登录 Web 界面检查数据集、实验、模型与上传/日志流功能；启用对象存储加密时抽查对象读取/下载（文件接口）确认可解密。数据库迁移在 `init_db()` 启动时自动执行（当前 head `0005`）；**升级前备份是必须的**，且不要删除或覆盖两类密钥文件，不要手工删除 `alembic_version` 或遗留表。
 
 ### 11.2 回滚
 
 如果升级后无法启动或数据/接口异常：
 
-1. 停止服务：`sudo systemctl stop hisplatform.service`（并确认无运行中的训练会话/tmux 会话）。
+1. 停止服务：`sudo systemctl stop hisplatform-worker.service`（如使用）与 `sudo systemctl stop hisplatform.service`（并确认无运行中的训练会话/tmux 会话）。
 2. 如需回退代码：用 Git 切回上一个发布标签/提交并重新构建前端、按需重装依赖（注意旧代码可能不兼容新库结构，因此必须同时恢复升级前备份的数据库与对象）。
 3. 恢复备份：
    ```bash
    bash scripts/restore.sh var/backups/<升级前时间戳> --yes
    ```
    恢复脚本会先校验 manifest/integrity/SHA-256，并把当前库/对象快照到 `pre-restore-<UTC时间戳>/` 作为回滚点。
-4. 启动服务并验证：
+4. 启动服务并验证（先 API 后 Worker）：
    ```bash
    sudo systemctl start hisplatform.service
+   sudo systemctl start hisplatform-worker.service   # 如使用独立 Worker
    curl -fsS http://127.0.0.1:8010/api/health
    python scripts/check_consistency.py
    ```
 5. 如果恢复中途失败，按 [`docs/backup-restore.md`](backup-restore.md) 的手动回滚步骤使用 `pre-restore-*` 目录恢复原库/对象。
-6. 若恢复了旧数据库且个人 API 报解密失败，确认 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 与备份时一致；不一致时只能让用户重新保存 API Key（历史走账记录保留）。
+6. 若恢复了旧数据库且个人 API/MFA 报解密失败，确认 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 与备份时一致；不一致时只能让用户重新保存 API Key（历史走账保留），MFA 可用恢复码或管理员重置。若对象存储加密启用了旧密钥且无法读取已有对象，确认 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或 `var/storage-encryption.key` 与生成该批对象时一致，否则读取会报 `StorageDecryptError`。
 
 ### 11.3 部署后检查清单
 
 ```bash
 sudo systemctl status hisplatform.service --no-pager
+sudo systemctl status hisplatform-worker.service --no-pager   # 使用独立 Worker 时
 systemctl list-timers hisplatform-backup.timer --all --no-pager
 curl -fsS http://127.0.0.1:8010/api/health
 curl -fsS http://127.0.0.1:8010/api/health/detailed
 curl -fsS http://127.0.0.1:8010/api/system
 # 本机抓取 metrics（若设置了 HISPLATFORM_METRICS_TOKEN 请加 Authorization 头）
 curl -fsS http://127.0.0.1:8010/metrics | head
+python scripts/check_consistency.py
 sudo nginx -t
 sudo logrotate -d /etc/logrotate.d/hisplatform
+ls -l var/storage-encryption.key var/agent-llm.key 2>/dev/null || true
 ```
 
-逐项确认：`/api/health/detailed.ok=true`（磁盘 warning 时可接受但应尽快清理）；`/api/system.security.warnings` 中没有 `auth_disabled`、`cookie_secure`、监听 `0.0.0.0`、metrics token、trusted proxies、rate_limit、host runtime 等意外项；本机 `curl http://127.0.0.1:8010/metrics` 可用而经 nginx 从局域网访问返回 403；`hisplatform-backup.timer` 已启用且 `var/backups` 有可用备份；已单独备份 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`；`.env` 权限 600、备份目录 700。
+逐项确认：`/api/health/detailed.ok=true`（磁盘 warning 时可接受但应尽快清理；关闭 API 内置调度器后 `scheduler.running=false` 属预期）；`/api/system.security.warnings` 中没有 `auth_disabled`、`cookie_secure`、监听 `0.0.0.0`、metrics token、trusted proxies、rate_limit、显式 `model_runtime=host` 等意外项；本机 `curl http://127.0.0.1:8010/metrics` 可用而经 nginx 从局域网访问返回 403；`hisplatform-backup.timer` 已启用且 `var/backups` 有可用备份；已单独备份 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 与 `HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key`；使用独立 Worker 时 `hisplatform-worker.service` active、`var/logs/worker.log` 有启动日志、`var/worker.lock` 唯一持有；SQLite 迁移版本为 `0005`；`.env` 权限 600、备份目录 700、密钥文件 600。
 
 ## 12. 故障排查
 
@@ -701,33 +816,37 @@ sudo logrotate -d /etc/logrotate.d/hisplatform
 | 浏览器 403/404 | 检查访问域名/IP 与 nginx `server_name`、证书 SAN；`/metrics` 对非本机来源返回 403 是预期行为；前端 404 可能是未构建 `frontend/dist`（执行 `cd frontend && npm ci && npm run build` 后重启）；确认请求走 `/api/...` 与 SPA fallback；检查 `HISPLATFORM_TRUSTED_PROXIES` 和登录 Cookie 状态 |
 | 登录后仍反复跳登录/401 | 启用 HTTPS 后确认 `HISPLATFORM_AUTH_COOKIE_SECURE=true` 且浏览器确实通过 HTTPS 访问；反过来，如果暂时用 HTTP 调试，`true` 会导致 Cookie 不发送；检查浏览器是否拦截 Cookie、后端日志/审计事件、系统时间是否正确 |
 | 上传返回 413 或连接中断 | 413 也可能来自用户存储配额：查看响应详情与 `GET /api/auth/quota`，由管理员调整 `HISPLATFORM_USER_STORAGE_QUOTA_GB`（模型包只在导入入口检查，暂不计入已用统计）；确认 nginx 配置为 `client_max_body_size 6g` 且已 `reload`；确认后端 5 GB 单文件上限、`HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`；检查磁盘空间、`proxy_request_buffering off` 与超时；大文件上传建议有线网络并关注浏览器超时 |
-| 接口返回 429（非登录接口） | 触发通用 API 限流（general 600/min、heavy 写 60/min、upload 30/min）；查看响应 `Retry-After` 与 `X-RateLimit-*` 头；等待窗口恢复或在 `.env` 调整 `HISPLATFORM_API_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`（设为 0 关闭对应桶）；注意 bot/脚本按身份计数，限流状态在内存中重启清空；若所有客户端 IP 都解析为 127.0.0.1，检查 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 与 nginx 转发头 |
+| 接口返回 429（非登录接口） | 触发通用 API 限流（general 600/min、heavy 写 60/min、upload 30/min）；查看响应 `Retry-After` 与 `X-RateLimit-*` 头；等待窗口恢复或在 `.env` 调整 `HISPLATFORM_API_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE` / `HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`（设为 0 关闭对应桶）；注意 bot/脚本按客户端 IP 计数，限流状态在内存中重启清空；若所有客户端 IP 都解析为 127.0.0.1，检查 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 与 nginx 转发头 |
 | 个人 API / AI 工作流报错 | `400`：未配置/配置停用/API Key 解密失败或参数校验失败，前往「智能体 → 个人 API 与走账」重新保存并测试连接；`402`：本月预算已用尽（`monthly_budget` 按 UTC 自然月与配置币种统计），调整预算或等待下月；`404`：目标论文/数据集/模型/实验不存在；`502`：上游 LLM 服务返回错误或网络/响应异常，检查 Base URL、模型名、服务商状态与账号额度（错误信息已做密钥脱敏）。恢复数据库后若所有密钥解密失败，核对 `HISPLATFORM_AGENT_SECRET_KEY` / `var/agent-llm.key` 是否与备份前一致 |
+| 独立 Worker/调度异常 | 先确认是否使用 `--with-worker`：`systemctl status hisplatform-worker.service`、`journalctl -u hisplatform-worker.service -n 200 --no-pager`、`tail -n 100 var/logs/worker.log`；检查 `var/worker.lock`（`ls -l`/`cat` 记录 PID）与 `ps`，确保只有一个 Worker/内置调度器持有锁。Worker 报“另一个调度器/Worker 已持有”是互斥保护；API 日志提示锁被占用时 API 会跳过内置调度器。未指定 `--with-worker` 时 API 默认内嵌调度器，不要额外启动 Worker；停止 Worker 后 API 不会自动接管，需要重启 API 或重新启动 Worker。修改 `.env` 后同时重启 API 与 Worker |
+| OIDC / MFA / API Token 登录问题 | 检查 `HISPLATFORM_OIDC_ENABLED`、issuer/client/redirect URI 是否完整，`HISPLATFORM_OIDC_REDIRECT_URI` 必须与 IdP 登记的 `https://<domain>/api/auth/oidc/callback` 完全一致；确认服务器时间准确（TOTP/ID Token 校验）、`HISPLATFORM_TRUSTED_PROXIES=127.0.0.1`、`HISPLATFORM_AUTH_COOKIE_SECURE=true` 与 HTTPS 域名一致；查看 `var/logs/api.log` 与审计事件。MFA 验证码错误检查设备时间/密钥，恢复码只能使用一次；API Token 需用 `Authorization: Bearer hsi_pat_...`，确认未过期/未撤销且用户未被停用 |
+| 运行通知未收到 | Webhook/邮箱需用户在账号设置开启对应开关（`notify_on_success`/`notify_on_failure`）并填写地址；邮件还需平台设置 `HISPLATFORM_SMTP_HOST` 与 `HISPLATFORM_SMTP_FROM`，检查网络可达、端口/STARTTLS/认证与防火墙；通知失败只写 warning 日志（不重试），查看 `var/logs/api.log`/`worker.log` 和接收端日志；Webhook 接收端应返回 2xx |
+| 对象读取报 StorageDecryptError/对象打不开 | 检查 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或 `var/storage-encryption.key` 是否与写入该对象时一致、文件权限是否可读（600 且属主为服务用户）；丢失/更换存储密钥后已有 `HISENC1` 密文无法解密，需恢复原密钥文件；历史无 `HISENC1` 头的明文对象仍可读取。不要用 `restore`/备份脚本直接读取原始密文；备份归档是经平台解密后的明文。启用加密时预签名 URL 为空，使用 `/api/files/{id}` 或 `/download` |
 | `/metrics` 返回 403/401/404 | 403：来源非本机回环（未配置 token 时后端仅允许 loopback，且 nginx 模板对 `/metrics` 只 allow 127.0.0.1/::1）；401：配置了 `HISPLATFORM_METRICS_TOKEN` 但缺少或错误的 Authorization Bearer（不支持 `?token=`）；404：`HISPLATFORM_METRICS_ENABLED=false`。同机 Prometheus 直接抓 `127.0.0.1:8010` 并配置 `authorization`，远程抓取需在可信内网修改 nginx allow/deny 并启用 token |
 | 页面样式/Orca 异常或 CSP 报错 | 安全响应头默认开启且 CSP 会作用于非 `/orca*` 路径，`/orca*` 自动跳过 CSP；查看浏览器控制台 CSP 报错，必要时调整 `HISPLATFORM_CONTENT_SECURITY_POLICY`（保留 `frame-src 'self'`、`connect-src 'self' ws: wss:` 等）或临时关闭 `HISPLATFORM_SECURITY_HEADERS_ENABLED` 排查；HSTS 仅在 HTTPS 或 `X-Forwarded-Proto: https` 时下发；如果嵌入 Orca 依赖 WebSocket/iframe，确认 nginx `Upgrade`/`Connection` 与 `frame-ancestors 'self'` |
 | SSE 日志流断开/页面不更新 | 确认 nginx 有 `proxy_http_version 1.1`、`Upgrade`/`Connection` 配置、`proxy_buffering off`、`proxy_read_timeout 3600s`；检查中间防火墙/NAT 空闲超时；刷新页面通常可重新连接；训练本身在 tmux 会话中继续运行，可在“运行”页面或 `tmux ls` 查看；检查 `journalctl -u nginx` 与 api.log |
 | WebSocket（Orca 等）连接失败 | 确认 `map $http_upgrade $connection_upgrade` 位于 http 上下文且未与其它配置重复变量；确认 location 中设置了 `Upgrade`/`Connection` 与 `proxy_http_version 1.1`；检查浏览器控制台与 nginx 错误日志 |
-| 权限/属主错误（Permission denied） | 以服务用户检查 `ls -ld var data var/logs var/backups .env`；需要时修正 `chown -R <app-user>:<app-group> var data`（保留 `.env` 的 `600`）；logrotate 的 `su` 与文件属主保持一致；确认证书/私钥可被 nginx master 读取 |
+| 权限/属主错误（Permission denied） | 以服务用户检查 `ls -ld var data var/logs var/backups .env`；需要时修正 `chown -R <app-user>:<app-group> var data`（保留 `.env` 的 `600`）；确认 `var/agent-llm.key`、`var/storage-encryption.key` 为 `600` 且属主为服务用户；logrotate 的 `su` 与文件属主保持一致；确认证书/私钥可被 nginx master 读取 |
 | 端口被占用 | `sudo ss -ltnp \| grep -E ':(8010\|80\|443)\b'`；停止旧的脚本进程/重复服务；确认 `.env` 中 `HISPLATFORM_API_PORT` 与安装时渲染的端口一致 |
 | 磁盘满/备份失败 | `df -h`、`du -sh var/* data/*`；优先清理过期时间戳备份（手动 `backup.sh --keep N` 只清理严格时间戳目录；`pre-restore-*` 需确认后手工清理）、旧缓存 `var/cache`、旧训练工作目录与平台保留策略；不要删除正在使用的数据库/WAL；扩展磁盘或把备份迁移到外接盘/NAS 后重新安装 timer 的 `--backup-base` |
 | MinIO 相关报错/对象存储回退 | `tail -n 100 var/logs/minio.log`、检查 `127.0.0.1:9000` 与凭据/桶；确保 MinIO 作为独立服务先于 API 启动；备份/恢复/巡检检测到 `local-fallback` 会拒绝继续，修复 MinIO 或临时切换到 `local` 后端（切换对象后端前先完整备份并确认对象迁移方案） |
-| 备份/恢复被拒绝 | 查看脚本 stderr：恢复要求 API、uvicorn 进程、`hsi-run*` tmux 会话和活动 run 都不存在，先停止 systemd 服务并等待训练结束；危险 `--dest` 会拒绝覆盖数据库/对象目录；MinIO 回退会拒绝；manifests/哈希不一致时不要手工篡改备份 |
+| 备份/恢复被拒绝 | 查看脚本 stderr：恢复要求 API、uvicorn 进程、`hsi-run*` tmux 会话和活动 run 都不存在，先停止 API 服务（使用独立 Worker 时也先停 Worker）并等待训练结束；危险 `--dest` 会拒绝覆盖数据库/对象目录；MinIO 回退会拒绝；manifests/哈希不一致时不要手工篡改备份；密钥丢失导致的解密失败需先恢复对应密钥 |
 | systemd 加固导致路径不可写 | 检查单元中的 `ProtectSystem=full` 与 `ReadWritePaths`；项目应放在 `/opt`、`/srv` 或其它非 `/usr`、`/boot`、`/etc` 路径；不要把仓库放到 `/etc` 下；不要把 `PrivateTmp` 加回来（tmux 训练需要共享 /tmp）；如移动了仓库，重新运行安装脚本更新路径 |
 
 ## 13. 单机部署局限与后续扩展
 
 当前方案的明确边界：
 
-- **单实例**：一个 uvicorn 进程、一个进程内调度器/保留 worker、一个 SQLite 数据库、本地/MinIO 单机对象存储；不支持多副本或多 API 实例同时写。
-- **SQLite 并发**：适合实验室规模，但高并发写入/长事务会受单写者限制；没有多节点共享文件系统/数据库。
-- **任务队列**：训练调度、日志/SSE、保留策略和告警检查都在 API 进程内；重启 API 会中断进程内 worker（tmux 训练会话另论），没有独立任务队列/远程 GPU worker。
-- **高可用**：nginx 到单后端；没有负载均衡、健康检查自动摘除/切换、主从复制或异地自动容灾；备份需要人工/外部脚本复制到异地。
-- **可观测性栈**：平台提供 `/metrics`、`/api/health/detailed`、请求 ID、结构化 JSON 日志与告警 Webhook，但不内置 Prometheus/Grafana/告警接收端与集中日志；需要实验室自行部署并配置抓取、存储与告警。
-- **安全隔离**：外部模型默认以服务用户权限运行，Docker 运行时是可选缓解；没有多租户强隔离/行级安全/API 细粒度令牌体系。
+- **默认为单机单 API**：一个 uvicorn 进程（默认内嵌调度器/自动任务/保留清理/告警）、一个 SQLite 数据库、本地/MinIO 单机对象存储；可用 `--with-worker` 把后台任务拆到同机独立 Worker（`var/worker.lock` 互斥），但仍是单机 SQLite/单写入者，不支持多副本或多 API 实例同时写。
+- **SQLite 并发**：适合实验室规模，但高并发写入/长事务会受单写者限制；没有多节点共享文件系统/数据库（多节点需按 `docs/scaling.md` 迁移 PostgreSQL 并验证）。
+- **任务队列**：默认调度/自动任务/保留/告警在 API 进程内；可选独立 Worker 可避免 API 重启打断调度，但没有外部消息队列/远程 GPU worker；停止 Worker 后 API 不会自动接管调度（需重启 API 或启动另一 Worker），`var/worker.lock` 也只对同机生效。
+- **高可用**：nginx 到单后端；没有负载均衡、健康检查自动摘除/切换、主从复制或异地自动容灾；备份需要人工/外部脚本复制到异地。多 API + nginx LB 模板（`deploy/nginx/hisplatform-lb.conf.in`）与扩展步骤见 `docs/scaling.md`，但默认单机方案不启用。
+- **可观测性栈**：平台提供 `/metrics`、`/api/health/detailed`、请求 ID、结构化 JSON 日志、告警 Webhook 与运行通知，但不内置 Prometheus/Grafana/告警接收端与集中日志；需要实验室自行部署并配置抓取、存储与告警。
+- **安全隔离与加密**：外部模型默认在 Docker 沙箱运行（显式 `host` 回退为高风险）；对象存储默认 AES-256-GCM 应用层加密（`HISENC1`，密钥丢失即不可解密、`presigned_url` 禁用、备份归档为明文），数据库文件本身未做应用层加密，依赖磁盘/卷加密；平台有个人 API Token/MFA/OIDC，但没有多租户强隔离/行级安全/按接口粒度的 scope 授权/自动化密钥轮换。
 
-后续扩展方向（超出本文档部署脚本范围）：
+后续扩展方向（超出本文档部署脚本范围，参考 [`docs/scaling.md`](scaling.md)）：
 
-1. 多节点/高并发：把 SQLite 迁移到 PostgreSQL，API/worker 无状态化并引入独立任务队列/调度器（如 Redis/Celery 或专用队列），共享对象存储（MinIO/S3）；
+1. 多节点/高并发：把 SQLite 迁移到 PostgreSQL（可选依赖 `pip install -e ".[postgres]"`，先在 staging 验证 Alembic 迁移与事务），API/worker 无状态化并引入独立任务队列/调度器（如 Redis/Celery 或专用队列），共享对象存储（MinIO/S3）并共享同一套加密密钥；
 2. 训练扩展：增加远程 GPU worker，调度器按资源/标签分发；Docker/容器隔离训练，只挂载必要的只读数据/模型；
 3. 高可用与备份：多实例 + 负载均衡 + 共享存储，数据库 PITR/异地副本、备份校验自动化；
 4. 可观测性：Prometheus/Grafana/Alertmanager、集中日志与错误追踪、审计/客户端错误看板；
@@ -735,4 +854,4 @@ sudo logrotate -d /etc/logrotate.d/hisplatform
 
 ---
 
-相关文档： [`docs/backup-restore.md`](backup-restore.md)、[`deploy/README.md`](../deploy/README.md)、[`scripts/README.md`](../scripts/README.md)、[`docs/architecture.md`](architecture.md)。
+相关文档： [`docs/backup-restore.md`](backup-restore.md)、[`docs/scaling.md`](scaling.md)、[`deploy/README.md`](../deploy/README.md)、[`scripts/README.md`](../scripts/README.md)、[`docs/architecture.md`](architecture.md)。

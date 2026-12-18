@@ -1,6 +1,6 @@
 # scripts/ 脚本索引
 
-本目录按用途分类存放环境安装、数据导入、运行维护、备份巡检、模型处理与开发/CI 脚本。所有脚本都会根据自身位置自动推断仓库根目录，命令默认在仓库根目录执行；Python 脚本需要已激活 `hsi-platform` conda 环境（或设置 `PYTHONPATH=backend`）。服务器部署请看 [`docs/deployment.md`](../docs/deployment.md)，备份恢复细节请看 [`docs/backup-restore.md`](../docs/backup-restore.md)。
+本目录按用途分类存放环境安装、数据导入、运行维护、备份巡检、模型处理与开发/CI 脚本。所有脚本都会根据自身位置自动推断仓库根目录，命令默认在仓库根目录执行；Python 脚本需要已激活 `hsi-platform` conda 环境（或设置 `PYTHONPATH=backend`）。服务器部署请看 [`docs/deployment.md`](../docs/deployment.md)（模板说明见 [`deploy/README.md`](../deploy/README.md)，独立 Worker/多节点扩展见 [`docs/scaling.md`](../docs/scaling.md)），备份恢复细节请看 [`docs/backup-restore.md`](../docs/backup-restore.md)。
 
 ## 环境与安装
 
@@ -30,7 +30,7 @@
 | `start_minio.sh` | 启动本地 MinIO（默认 API `127.0.0.1:9000`、控制台 `127.0.0.1:9001`、数据目录 `var/minio-data`，pid `var/minio.pid`，日志 `var/logs/minio.log`） | `bash scripts/start_minio.sh` |
 | `stop_minio.sh` | 停止 `var/minio.pid` 对应的 MinIO，并清理残留的本地 MinIO server 进程 | `bash scripts/stop_minio.sh` |
 
-> 生产环境若使用 `deploy/install-systemd.sh` 安装的 systemd 服务，请用 `systemctl` 启停 `hisplatform.service`，不要同时运行 `scripts/start.sh`。systemd 单元只管理 API，不启动 MinIO（使用 MinIO 后端时需自行作为独立服务管理）。
+> 生产环境若使用 `deploy/install-systemd.sh` 安装的 systemd 服务，请用 `systemctl` 启停 `hisplatform.service`，不要同时运行 `scripts/start.sh`。若安装时使用 `--with-worker`，会额外安装 `hisplatform-worker.service`（并向 API 写入 drop-in 将 `HISPLATFORM_EMBEDDED_SCHEDULER=false`），此时需同时启停两个服务（如 `systemctl restart hisplatform.service hisplatform-worker.service`）；Worker 日志写入 `var/logs/worker.log`，通过 `var/worker.lock` 与内置调度器互斥。systemd 单元只管理 API/Worker，不启动 MinIO（使用 MinIO 后端时需自行作为独立服务管理）。
 
 ## 备份与巡检
 
@@ -41,6 +41,8 @@
 | `backup_objects.py` | 仅备份对象存储到指定目录并生成逐对象索引（`backup.sh` 的子步骤，也可单独运行） | `python scripts/backup_objects.py --dest var/backups/<时间戳>/objects` |
 | `restore_objects.py` | 仅从备份目录恢复对象到当前对象存储（`restore.sh` 的子步骤，可单独运行） | `python scripts/restore_objects.py var/backups/<时间戳>/objects [--force]` |
 | `check_consistency.py` | 巡检 SQLite 与对象存储一致性（缺失对象、孤儿对象、未引用 FileRecord、遗留表）；`--fix` 仅做保守的缺失+未引用 FileRecord 清理，不删对象 | `python scripts/check_consistency.py [--json] [--fix]` |
+
+> 备份产物只包含 `hsi.db`、对象存储对象、`objects_index.json` 与 `manifest.json`，不包含 `.env`、TLS/服务凭据或加密密钥。请将个人 API 加密密钥（`HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`）与对象存储加密密钥（`HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或 `var/storage-encryption.key`）与数据库备份分开、离线妥善保存；丢失密钥会导致旧 API Key 或已加密对象无法解密。对象加密启用时备份出的对象为解密后的明文，备份盘请使用磁盘/卷加密保护。
 
 ## 模型与迁移
 
@@ -56,3 +58,5 @@
 | --- | --- | --- |
 | `dev.sh` | 开发模式：启动 MinIO、安装前端依赖、后台运行 Vite（`127.0.0.1`），前台运行 uvicorn `--reload`（`127.0.0.1:8010`） | `bash scripts/dev.sh` |
 | `export_openapi.py` | 导出或校验 `docs/openapi.json` 契约快照；`--check` 在快照过期时退出非 0（用于 CI） | `python scripts/export_openapi.py`<br>`python scripts/export_openapi.py --check` |
+
+> 仓库根目录 [`sdk/`](../sdk/README.md) 提供精简 Python SDK / CLI（`sdk/hsi_client.py`，仅依赖标准库与 `httpx`）：使用个人 API Token（`Authorization: Bearer hsi_pat_...`）执行 `health`、`runs list/get/wait`、`datasets upload`、`benchmarks` 导出、`bundle download/import` 等命令；Token 在账户设置创建。服务端内部工具桥仍为 `PYTHONPATH=backend python -m hsi_platform.cli`。

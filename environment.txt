@@ -2,7 +2,7 @@ HISplatform environment snapshot
 ================================
 
 采集日期: 2026-12-03
-最后更新: 2026-12-18（第二轮“服务器就绪 + 个人 API/走账 + 流程智能体”：新增安全响应头/可观测性/限流配额、个人 API 加密与用量账本、AI 流程工作流、deploy/ 部署模板、Alembic 0002 与 44 张 ORM 业务表、测试 158 pytest / 前端 8 文件 73 例；详见 CHANGELOG.md 与 docs/deployment.md）
+最后更新: 2026-12-18（第三轮“平台智能体 + 生产化基础设施补齐”：新增平台原生智能体对话与后台任务个人 API 走账、MFA/OIDC/API Token、实验通知、基准矩阵/参数扫描/实验包/可视化、SDK/CLI、API v1、独立 Worker 与扩展部署文档、对象存储 AES-256-GCM 静态加密；迁移 0001-0005、ORM 业务表 47 张、OpenAPI 114 paths、测试 214 pytest / 前端 12 文件 148 例；详见 CHANGELOG.md、docs/deployment.md 与 docs/scaling.md）
 采集方式:
   - ~/miniconda3/envs/hsi-platform/bin/python -m pip freeze
   - conda list -n hsi-platform
@@ -19,7 +19,7 @@ HISplatform environment snapshot
 1. 操作系统与硬件
 --------------------------------------------------------------------
 
-OS:             Linux 6.8.0-138-generic x86_64
+OS:             Linux 6.8.0-149-generic x86_64
 GPU:            2 × NVIDIA GeForce RTX 3090
 GPU driver:     580.178.04
 CUDA runtime:   11.8（由 torch 2.3.1+cu118 的 CUDA 11.8 运行时提供）
@@ -89,13 +89,18 @@ Web / 数据库 / 存储:
   aiofiles                      25.1.0
   PyYAML                        6.0.4
   psutil                        7.2.2
-  cryptography                  51.0.1（个人 API Key Fernet 加密；pyproject 声明 >=42，constraints 固定 51.0.1）
+  cryptography                  51.0.1（个人 API/MFA 密钥 Fernet 加密与 OIDC JWT 验签；pyproject 声明 >=42，constraints 固定 51.0.1）
   websockets                    16.1.1
 
 开发 / 测试:
   pytest                        8.3.5
-  pytest-cov                    7.1.0（CI 使用 --cov-fail-under=55，实测总覆盖率约 67%）
+  pytest-cov                    7.1.0（CI 使用 --cov-fail-under=55；前端覆盖率阈值见第 4 节）
   httpx                         0.29.0
+
+可选依赖（pyproject extras）:
+  dev                           pytest>=8.0、httpx>=0.27、pytest-cov>=5.0
+  train                         torch>=2.1（当前环境已安装 2.3.1+cu118，见上）
+  postgres                      psycopg[binary]>=3.1（当前 hsi-platform 环境未安装；多节点 PostgreSQL 部署按需安装）
 
 其他在环境中出现、但非平台核心依赖的包（节选）:
   contourpy                     1.3.2
@@ -153,6 +158,7 @@ npm:             10.9.3
   playwright                    1.65.2
   oxlint                        1.96.0
   vitest                        5.1.2
+  @vitest/coverage-v8           5.1.2
 
 UI 方案:
   - BoardUI 免费组件（源码位于 frontend/components，通过 @/ 别名引用），
@@ -193,12 +199,16 @@ License:        GNU AGPLv3
   var/cache/datasets/            数据集物化缓存
   var/cache/hsi_data/            外部模型数据副本
   var/work/run_<id>/             单次 run 工作目录
-  var/logs/                      API/MinIO/调度日志
-  var/agent-llm.key              个人 API Key 的 Fernet 加密密钥（未设置 HISPLATFORM_AGENT_SECRET_KEY 时自动生成，权限 600；需单独备份）
+  var/logs/                      API/Worker/MinIO/调度日志（Worker 日志为 var/logs/worker.log）
+  var/agent-llm.key              个人 API Key/MFA 的 Fernet 加密密钥（未设置 HISPLATFORM_AGENT_SECRET_KEY 时自动生成，权限 600；需与数据库备份分开单独保存）
+  var/worker.lock                独立 Worker/内置调度器互斥文件锁（权限 600）
+  var/storage-encryption.key     对象存储静态加密主密钥（未设置 HISPLATFORM_STORAGE_ENCRYPTION_KEY 时自动生成，权限 600；需与数据库备份分开单独保存）
   var/model_packages/            导入的模型包解压目录（暂不计入个人存储配额统计）
   var/bin/minio                  MinIO 二进制
   var/objects/                   本地对象存储回退目录
-  deploy/                        服务器部署模板与安装脚本（systemd/nginx/logrotate/install-systemd.sh/docker/model-runner）
+  deploy/                        服务器部署模板与安装脚本（systemd API/Worker/备份、nginx 单机与 LB 模板、logrotate、install-systemd.sh、docker/model-runner）
+  sdk/                           Python SDK/CLI（hsi_client.py、README.md；个人 API Token 接入）
+  docs/scaling.md                独立 Worker、多 API 节点/LB、PostgreSQL 与扩展边界说明
   data/dataset/                  项目内数据集副本（6.1 GB，gitignore）
   data/literature/               模型论文 PDF 本地副本（约 160 MB，gitignore）
   data/tmp/                      上传临时目录
@@ -237,27 +247,35 @@ License:        GNU AGPLv3
    checkpoint bundle、docker 运行时和 sandbox。
 
 6) 前端测试与构建
-   单元测试：vitest 5.1.2（`cd frontend && npm test`），8 个测试文件 73 个用例
-   （format/cx/tags/storage/papers meta/password-policy/error-reporting/llm）；
-   oxlint 0 errors 0 warnings（`npm run lint`）；`npm run build` 通过（路由懒加载 +
-   react-vendor/react-aria/recharts 等分包，入口约 128.6KB，无 >500KB 警告）。
+   单元测试：vitest 5.1.2（`cd frontend && npm test`），12 个测试文件 148 个用例
+   （format/cx/tags/storage/papers meta/password-policy/error-reporting/llm/agent-chat/
+   benchmark/visualization/mfa-policy）；新增 `@vitest/coverage-v8` 5.1.2，
+   `npm run test:coverage` 启用 v8 覆盖率阈值（语句/函数/行 85%、分支 75%），CI 使用该命令；
+   oxlint 0 errors 0 warnings（`npm run lint`）；`npm run build` 通过（路由懒加载与
+   共享依赖分包）。
    Playwright 1.65.2（devDependency），Chromium headless 已下载；
-   `cd frontend && npm run ui-smoke` 会检查页面加载、console/page errors、
-   横向溢出、移动端导航和截图，输出到 var/ui-smoke/；CI e2e job 会在临时隔离
-   root + auth_disabled + local 存储的 8031 端口后台上运行并上传 var/ui-smoke。
+   `cd frontend && npm run ui-smoke` 会检查 22 个页面/场景（含 `/benchmark`、`/agent`）的
+   页面加载、console/page errors、横向溢出、移动端导航和截图，输出到 var/ui-smoke/；CI e2e job
+   会在临时隔离 root + auth_disabled + local 存储的 8031 端口后台上运行并上传 var/ui-smoke。
+   本地免登录模式（HISPLATFORM_AUTH_DISABLED=1 或无账号 ID 的本地用户）下 `/agent` 不发起
+   平台智能体会话查询，显示“需要登录多用户账号”提示，避免 400 控制台错误。
 
 7) 自动化测试
-   tests/ 当前 158 个 pytest 用例（2026-12-18 更新；原 115 + 本轮新增 40：agent_llm 13、
-   observability 8、rate_limit 8、quotas 11）。注意：本机环境偶尔会在 pytest 汇总后被
-   外部 SIGKILL(137)，逐文件运行全部 158 通过；不要写成“一次全量单进程稳定通过”。
+   tests/ 当前 214 个 pytest 用例（2026-12-18 更新；新增 56：MFA 6、OIDC 13、
+   个人智能体 6、基准/扫描/实验包 4、平台基础设施 4、SDK 8、存储加密 2、
+   Token/通知/可视化 13）。注意：本机环境偶尔会在 pytest 汇总后被
+   外部 SIGKILL(137)，逐文件运行全部 214 通过；不要写成“一次全量单进程稳定通过”。
    覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、
    split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库、
-   知识图谱、认证安全、巡检、迁移、保留策略、备份脚本、SVM/外部推理、OpenAPI 契约、
-   个人 API 加密/走账/预算/工作流、安全头/可信代理/请求 ID/JSON 日志/metrics/告警/
-   客户端错误上报、通用限流与存储/并发配额。
+   知识图谱、认证安全（含 MFA/OIDC/API Token）、实验通知、巡检、迁移、保留策略、备份脚本、
+   SVM/外部推理、OpenAPI 契约、个人 API 加密/走账/预算/工作流、个人智能体对话/工具循环、
+   基准矩阵/排行榜/导出、参数扫描、实验包与环境快照、可视化（GeoTIFF/光谱/split 图）、
+   对象存储静态加密、独立 Worker/锁/API v1、SDK/CLI、安全头/可信代理/请求 ID/JSON 日志/
+   metrics/告警/客户端错误上报、通用限流与存储/并发配额。
    CI：.github/workflows/ci.yml（后端 Python 3.10 + CPU torch + pytest
    --cov=hsi_platform --cov-report=term-missing --cov-fail-under=55 + OpenAPI 契约检查；
-   前端 Node 22.12.0 + npm ci + lint + test + build；e2e job 运行 Playwright ui-smoke）；
+   前端 Node 22.12.0 + npm ci + lint + test:coverage（v8 覆盖率阈值）+ build；
+   e2e job 运行 Playwright ui-smoke 22 个页面/场景）；
    security.yml（CodeQL python/javascript-typescript + PR Dependency Review high 失败）；
    release.yml（v* tag 构建 Python dist + frontend-dist.tar.gz 并 gh release 创建/上传）；
    dependabot.yml（pip/npm/github-actions weekly、docker monthly）；
@@ -318,6 +336,18 @@ License:        GNU AGPLv3
    当前测试账号已清理，数据库处于“首次创建管理员”状态。
    tests/conftest.py 通过 HISPLATFORM_AUTH_DISABLED=1 保留原有 API 测试，并用
    HISPLATFORM_ROOT_DIR 隔离临时目录。
+   2026-12-18 补充：
+   - TOTP MFA（mfa_enabled/mfa_secret_encrypted/mfa_recovery_codes）；登录支持
+     mfa_code/recovery_code，需要二次验证返回 401 + X-MFA-Required: 1；issuer 可用
+     HISPLATFORM_MFA_ISSUER 配置。
+   - 可选 OIDC 单点登录：GET /api/auth/oidc/status|login|callback，回调路径
+     /api/auth/oidc/callback（需在 IdP 注册），支持 PKCE、JWT 验签、自动建号、默认角色与
+     admin 组映射；OIDC 配置项见 .env.example。
+   - 个人 API Token（api_tokens 表）：格式 hsi_pat_...，库中仅保存 SHA-256 摘要与前缀，
+     支持 scope、过期、撤销；Authorization: Bearer 可访问受保护 API（viewer 仍只读）。
+   - 实验通知：用户级 notify_webhook_url/notify_email/notify_on_success/notify_on_failure，
+     GET/PUT /api/auth/notifications；SMTP 主机/端口/账号/发件人/STARTTLS 由
+     HISPLATFORM_SMTP_* 配置，通知失败不影响 runner。
 
 15) AI 设计技能（Impeccable）
    版本：skill 4.13.2 / engine 0.1.36，用户级安装，不在仓库内。
@@ -330,7 +360,7 @@ License:        GNU AGPLv3
    - 使用：在 AI 编码工具对话中输入 /impeccable 或 /impeccable init。
 
 16) 论文库（Paper Library）
-   - 新增 papers / paper_tags / paper_contents 三张表（当时 ORM 共 40 张表；当前 ORM 共 44 张表，见下方第 18 项）；PDF 存
+   - 新增 papers / paper_tags / paper_contents 三张表（当时 ORM 共 40 张表；当前 ORM 共 47 张表，见下方第 19 项）；PDF 存
      对象存储，键为 papers/{uuid}.pdf，元数据由 files 表索引；SQLite 不存二进制。
    - 侧栏「论文库」路径 /papers，详情页 /papers/:id；支持上传单个 PDF 或
      ZIP/TAR 压缩包、编辑标题/作者/期刊/年份/DOI/链接/摘要、标签、阅读状态
@@ -401,7 +431,7 @@ Docker CLI:     /usr/bin/docker（daemon 存在；当前用户已加入 docker �
 Docker 镜像:    hsi-model-runner:cu118（15.9GB，已构建；容器内 torch 2.3.1+cu118 / CUDA True / 2 GPUs；timm 0.9.16）
 镜像基础:       ubuntu:24.04（本地已有）+ conda-pack Mamba_test
 环境打包:       conda-pack -n Mamba_test -> /opt/env
-运行方式:       HISPLATFORM_MODEL_RUNTIME=docker（本地 .env 已启用；GCN 适配器 runtime=host）
+运行方式:       默认 HISPLATFORM_MODEL_RUNTIME=docker（config.py/.env.example 默认沙箱；host 为受信任环境回退；GCN 适配器 runtime=host）
 注意:           当前用户已执行 usermod；旧 shell 需要重新登录或使用 sg docker。
                 GCN 的 TF1 环境不在该镜像中，适配器显式 runtime=host。
 
@@ -409,8 +439,11 @@ Docker 镜像:    hsi-model-runner:cu118（15.9GB，已构建；容器内 torch 
 AI Agent / Orca（2026-12-04 验证）
 ---------------------------------------------------------------------
 
-运行方式:       平台嵌入 Orca 自带的完整 Web 客户端（iframe），
-               不自建 agent 运行时、路由或聊天 UI。
+运行方式:       平台提供两套智能体入口：
+               - 平台智能体（默认）：原生聊天 UI + 会话/消息表 + JSON-Action 工具循环，
+                 使用用户个人 API 并独立记入个人账本；
+               - Orca 智能体：嵌入 Orca 自带完整 Web 客户端（iframe），会话/工具/模型
+                 配置仍由本机 Orca 运行时管理，不计入平台个人账本。
 Orca:          1.4.269  ~/.local/bin/orca（桌面运行时已运行）
 Orca Web:      由 `orca pair --json` 返回 webClientUrl；平台通过 GET /api/agent/orca/web
                生成同源地址 /orca/web-index.html#pairing=....
@@ -434,9 +467,9 @@ Orca 工作区:
 说明:
   - Orca 的会话、工具、终端、权限、插件和移动端配对均由 Orca 自己管理。
   - 不记录任何 API key、token 或账号凭据；配对 URL 运行时不落盘。
-  - 第二轮新增「个人 API 与走账」与平台流程智能体：个人 API 配置和
-    agent_usage_events 账本只用于平台 AI 工作流与 /api/agent/llm/*；
-    Orca 内嵌客户端自身的对话仍使用本机 Orca 运行时的模型配置，不计入个人账本。
+  - 个人 API 配置和 agent_usage_events 账本用于平台流程智能体、平台智能体对话与
+    后台自动任务；Orca 内嵌客户端自身的对话仍使用本机 Orca 运行时的模型配置，
+    不计入个人账本。
 
 --------------------------------------------------------------------
 自动任务 / ZCode（2026-12-04 实现）
@@ -508,8 +541,9 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
   - GET /api/auth/quota（登录用户；admin 可传 user_id 查他人）。
 
 个人 API、账本与流程智能体:
-  - 新表（Alembic 0002）：user_llm_configs、agent_usage_events；ORM 业务表 42 → 44，
-    本地库 alembic_version=0002，共 45 张 SQLite 表（含 alembic_version）。
+  - 新表（个人 API 与走账）：user_llm_configs、agent_usage_events；后续迁移继续新增
+    平台智能体会话/消息与认证/通知相关表。当前迁移为 0001-0005，ORM 业务表 47 张，
+    本地库 alembic_version=0005，共 48 张 SQLite 表（含 alembic_version）。
   - API Key 使用 Fernet 加密（cryptography 51.0.1）；密钥优先 HISPLATFORM_AGENT_SECRET_KEY
     派生，否则读取/生成 var/agent-llm.key（600）。接口只返回 ****abcd 掩码，日志不记录 Key；
     密钥需与数据库备份分开保存，否则恢复 DB 后旧 Key 无法解密。
@@ -528,13 +562,91 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
     平台流程智能体和 /api/agent/llm/*，不是 Orca 自身对话的模型配置。
 
 部署、版本与文档:
-  - deploy/：systemd/hisplatform.service.in、hisplatform-backup.service.in、
+  - deploy/：systemd/hisplatform.service.in、hisplatform-worker.service.in、
+    hisplatform.service.d-worker.conf.in、hisplatform-backup.service.in、
     hisplatform-backup.timer.in（每日 03:30）、nginx/hisplatform.conf.in、
-    logrotate/hisplatform.in、install-systemd.sh（--dry-run/--with-nginx/--server-name/
-    --ssl-cert/--ssl-key/--python/--backup-base/--backup-keep/--user/--group/--no-start/
-    --root；nginx -t 失败还原备份）、deploy/README.md、docs/deployment.md。
+    nginx/hisplatform-lb.conf.in、logrotate/hisplatform.in、install-systemd.sh
+    （--dry-run/--with-nginx/--with-worker/--server-name/--ssl-cert/--ssl-key/--python/
+    --backup-base/--backup-keep/--user/--group/--no-start/--root；nginx -t 失败还原备份）、
+    deploy/README.md、docs/deployment.md、docs/scaling.md。
   - docker/model-runner/ 迁移到 deploy/docker/model-runner/；scripts/backup.sh 支持
     HISPLATFORM_BACKUP_BASE/KEEP 与 --keep N；scripts/start.sh 日志改为追加 >>；
     新增 scripts/README.md、CHANGELOG.md。
-  - OpenAPI 快照 docs/openapi.json 93 paths（约 144 KB）；当前本地库 44 ORM 表 + alembic_version；
-    /api/health、/api/health/detailed、/metrics 已启动验证通过（磁盘处于 warning 水位时接口仍可用）。
+  - OpenAPI 快照 docs/openapi.json 114 paths（184399 bytes）；当前本地库 47 ORM 表 +
+    alembic_version（共 48 张 SQLite 表）；/api/health、/api/health/detailed、/metrics
+    已启动验证通过（磁盘处于 warning 水位时接口仍可用）。
+
+--------------------------------------------------------------------
+19) 第三轮：平台智能体与生产化基础设施补齐（2026-12-18）
+--------------------------------------------------------------------
+
+平台智能体与个人 API 走账:
+  - 新增 services/agent/personal_agent.py：JSON-Action 工具循环（list_files/read_file/
+    write_file/run_cli/finish，路径仅允许仓库内相对路径并拒绝 .git/.env*/数据库/密钥；
+    write_file 仅后台任务且限白名单目录，聊天只读；run_cli 顶层命令白名单 models/
+    datasets/papers/overview/health，不经过 shell、120 秒超时）；聊天会话/消息持久化到
+    agent_chat_sessions / agent_chat_messages，按用户隔离。
+  - API：GET/POST /api/agent/chat/sessions、DELETE /api/agent/chat/sessions/{id}、
+    GET/POST /api/agent/chat/sessions/{id}/messages；使用用户个人 API，费用记入
+    agent_usage_events 个人账本。
+  - 后台自动任务：创建者配置并启用个人 API 时优先走平台原生个人 API 执行并独立记费，
+    否则回退 ZCode 自动任务；Orca 内嵌客户端仍是独立运行时，不使用个人账本。
+  - 前端 Agent 页新增默认「平台智能体」分段（PlatformChatPanel 等），保留 Orca 与
+    「个人 API 与走账」；本地免登录模式（AUTH_DISABLED 或 user.id 为空）不发起聊天查询，
+    显示“需要登录多用户账号”提示，修复 UI 冒烟 /agent 的 400 控制台错误。
+
+认证、Token 与通知:
+  - MFA/TOTP：POST /api/auth/mfa/setup|enable|disable；登录支持 mfa_code/recovery_code，
+    需二次验证返回 401 + X-MFA-Required: 1；恢复码一次性消费；HISPLATFORM_MFA_ISSUER 可配。
+  - OIDC 单点登录（可选）：discovery、PKCE、JWT 验签（RS256/384/512、ES256/384），
+    GET /api/auth/oidc/status|login|callback；回调路径 /api/auth/oidc/callback，需在 IdP
+    注册；支持自动建号（HISPLATFORM_OIDC_AUTO_CREATE_USERS）、默认角色与 admin 组映射。
+  - 个人 API Token：hsi_pat_... 明文仅创建时返回一次，库中仅存 SHA-256 摘要与前缀；
+    Authorization: Bearer 可访问受保护 API（viewer 仍只读）；GET/POST/DELETE
+    /api/auth/tokens，支持 scope、过期、撤销与 last_used_at 节流更新。
+  - 实验通知：按用户配置 Webhook 与 SMTP 邮件通知 run completed/failed/cancelled；
+    GET/PUT /api/auth/notifications；SMTP 配置见 HISPLATFORM_SMTP_* 与
+    HISPLATFORM_NOTIFICATION_TIMEOUT_SECONDS；通知失败不影响 runner。
+  - 新增迁移 0003_personal_agent、0004_auth_mfa_oidc、0005_api_tokens_notifications。
+
+实验对比、复现与可视化:
+  - 基准矩阵/排行榜：GET /api/benchmarks、/api/benchmarks/leaderboard、
+    /api/benchmarks/export?format=csv|markdown|latex；聚合已完成训练 run 的
+    OA/AA/Kappa 均值/标准差/最值/最佳 run；前端 /benchmark 页面（表格/排行榜/导出）。
+  - 参数扫描：POST /api/runs/sweep，按超参数笛卡尔积批量创建 run 并归入 RunGroup，
+    总实验数上限 400，split 可自动创建；前端 NewRun 页面支持 sweep 配置。
+  - 实验包与环境快照：GET /api/runs/{id}/bundle（含配置/指标/日志/产物/checkpoint 可选、
+    environment.json 环境快照）、POST /api/runs/import-bundle；前端 RunDetail/Runs 支持
+    导出/导入。
+  - 可视化：GET /api/runs/{id}/classification-map.tif（GeoTIFF）、
+    GET /api/dataset-versions/{id}/pixel-spectrum?x=&y=、
+    GET /api/dataset-versions/{id}/split-map.png?split_id=；前端 ClassificationMapViewer
+    （缩放/平移/叠加）、SpectralCurvePanel、SplitMapCard 接入 Run/数据集详情。
+  - SDK/CLI：sdk/hsi_client.py + sdk/README.md，支持 health、runs list/get/wait、
+    datasets upload、benchmarks 导出、bundle download/import；依赖标准库与 httpx。
+
+平台基础设施:
+  - API 版本别名：/api/v1/... 内部重写到 /api/...，响应带 X-API-Version: v1；
+    原 /api/... 保持兼容。
+  - 独立 Worker：`PYTHONPATH=backend python -m hsi_platform.worker` 运行调度器、
+    自动任务、保留清理与告警；API 通过 HISPLATFORM_EMBEDDED_SCHEDULER=false 关闭内置
+    调度器；两者通过 var/worker.lock 文件锁互斥。部署脚本新增 --with-worker（安装
+    hisplatform-worker.service 与 hisplatform.service.d/worker.conf，worker 日志
+    var/logs/worker.log）；新增 deploy/nginx/hisplatform-lb.conf.in 与 docs/scaling.md
+    （多 API 节点/LB、PostgreSQL 可选 extra psycopg[binary]、单 Worker/粘滞会话/限流边界）。
+  - 对象存储静态加密：AES-256-GCM 分块流式（格式 HISENC1），读取兼容历史明文对象；
+    默认 HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true；密钥来自
+    HISPLATFORM_STORAGE_ENCRYPTION_KEY，为空时自动生成 var/storage-encryption.key（600）。
+    密钥丢失将无法解密已有对象，需与数据库、var/agent-llm.key 分开单独备份；加密时
+    presigned_url 返回 None。
+  - 默认模型运行时改为 docker（外部模型默认沙箱，host 作为受信任环境回退）。
+  - 前端覆盖率：vitest v8 覆盖率阈值（语句/函数/行 85%、分支 75%），CI 前端使用
+    npm run test:coverage；后端 CI 保持 --cov-fail-under=55。
+  - 当前测试与快照：后端 214 pytest（新增 56：MFA 6、OIDC 13、个人智能体 6、基准/扫描/
+    实验包 4、平台基础设施 4、SDK 8、存储加密 2、Token/通知/可视化 13），前端 12 文件
+    148 例；迁移 0001-0005；ORM 47 张业务表（SQLite 48 张含 alembic_version）；
+    OpenAPI 114 paths / 184399 bytes；UI 冒烟 22 个页面/场景（含 /benchmark、/agent）。
+  - 边界说明：真实外部 OIDC/SMTP、多节点服务器 systemd/nginx 正式安装与 PostgreSQL 迁移
+    事务未在本机生产环境实跑验证（使用测试/临时隔离/渲染/模拟验证）；数据库磁盘级加密
+    依赖基础设施（LUKS/云盘加密），备份产物为解密后明文；未启用数据库 RLS 多租户隔离，
+    也未内置云自动伸缩或远程 GPU Worker 协议。
