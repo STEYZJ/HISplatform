@@ -33,6 +33,7 @@ from ..services.adapters import capability_truthy, load_adapter
 from ..services.agent.agent_datasets import load_bridge
 from ..services.auth import require_admin, require_user
 from ..services.object_store import get_object_store
+from ..services.quotas import ensure_run_concurrency
 from ..services.run_deletion import delete_run_records
 from ..services.run_queue import get_scheduler
 from ..services.splits import create_split_record
@@ -300,7 +301,6 @@ def create_runs(payload: RunCreate, session: Session = Depends(get_db), user=Dep
     if model is None:
         raise HTTPException(404, "Model not found")
     _validate_model_dataset(session, model, version)
-    split = _prepare_split(session, payload, version)
 
     params = {**(model.defaults or {}), **(payload.params or {})}
     if model.source_type == "external":
@@ -314,6 +314,9 @@ def create_runs(payload: RunCreate, session: Session = Depends(get_db), user=Dep
     seeds = payload.seeds or [payload.seed + i for i in range(payload.repeats)]
     if len(set(seeds)) != len(seeds):
         raise HTTPException(400, "Seeds must be unique")
+    ensure_run_concurrency(session, user, additional_runs=len(seeds))
+    split = _prepare_split(session, payload, version)
+
     group = None
     if len(seeds) > 1:
         group = RunGroup(
@@ -404,6 +407,8 @@ def retry_run(
     parent = session.get(Run, run_id)
     if parent is None:
         raise HTTPException(404, "Run not found")
+    owner_id = getattr(user, "id", None) or parent.owner_id
+    ensure_run_concurrency(session, owner_id, additional_runs=1)
     run = Run(
         name=f"{parent.name} (retry)",
         kind=parent.kind,
@@ -413,7 +418,7 @@ def retry_run(
         split_id=parent.split_id,
         model_id=parent.model_id,
         checkpoint_id=parent.checkpoint_id,
-        owner_id=getattr(user, "id", None) or parent.owner_id,
+        owner_id=owner_id,
         seed=parent.seed,
         device=parent.device,
         status="queued",
@@ -585,6 +590,8 @@ def create_inference_run(
     version = session.get(DatasetVersion, version_id)
     if version is None:
         raise HTTPException(404, "Dataset version not found")
+    owner_id = getattr(user, "id", None) or parent.owner_id
+    ensure_run_concurrency(session, owner_id, additional_runs=1)
     run = Run(
         name=f"{parent.name} · inference",
         kind="inference",
@@ -593,7 +600,7 @@ def create_inference_run(
         split_id=parent.split_id,
         model_id=parent.model_id,
         checkpoint_id=checkpoint.id,
-        owner_id=getattr(user, "id", None) or parent.owner_id,
+        owner_id=owner_id,
         seed=parent.seed,
         device=payload.device,
         status="queued",

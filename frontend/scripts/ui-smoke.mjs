@@ -75,6 +75,7 @@ for (const [path, name] of [
   ["/runs", "runs"],
   ["/compare", "compare"],
   ["/settings", "settings"],
+  ["/agent", "agent"],
   ["/runs/new", "new-run"],
 ]) {
   const { context } = await openPage(path, name);

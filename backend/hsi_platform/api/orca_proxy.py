@@ -19,6 +19,7 @@ from ..models import User, UserSession
 from ..services.agent.orca_runtime import get_orca_manager
 from ..services.agent.providers import orca_web_client
 from ..services.auth import require_user
+from ..services.observability import trusted_forwarded_proto
 
 router = APIRouter(tags=["agent"])
 
@@ -70,7 +71,10 @@ def _proxied_pairing(request: Request) -> dict:
     except Exception as exc:
         raise ValueError("无法解析 Orca 配对码") from exc
     host = request.headers.get("host") or "127.0.0.1:8010"
-    forwarded = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    peer = request.client.host if request.client else ""
+    forwarded = trusted_forwarded_proto(
+        peer, request.headers.get("x-forwarded-proto") or "", get_settings()
+    )
     scheme = forwarded or request.url.scheme or "http"
     data["endpoint"] = f"{'wss' if scheme == 'https' else 'ws'}://{host}/orca/ws"
     encoded = base64.urlsafe_b64encode(

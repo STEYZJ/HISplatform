@@ -10,3 +10,4 @@ SQLAlchemy==2.0.58
 alembic==1.20.1
 typing-extensions==4.16.0
 anyio==4.13.0
+cryptography==51.0.1

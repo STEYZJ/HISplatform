@@ -13,6 +13,7 @@ import type { ParamSpec } from "@/types";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
+import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { tagLabel } from "@/lib/tags";
 
 function paramDefault(value: unknown) {
@@ -106,6 +107,17 @@ export default function ModelDetailPage() {
       actions={(
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/models")}>返回</Button>
+          {canEdit && (
+            <AiWorkflowButton
+              kind="model"
+              label="AI 诊断"
+              run={() => api.agentModelWorkflow(model.id)}
+              onApplied={() => {
+                queryClient.invalidateQueries({ queryKey: ["model", model.id] });
+                queryClient.invalidateQueries({ queryKey: ["models"] });
+              }}
+            />
+          )}
           {isAdmin && <Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={() => setDeleteOpen(true)}>删除模型</Button>}
           {canEdit && <Button leadingIcon={RiAddLine} onClick={() => navigate(`/runs/new?model_id=${model.id}`)}>新建实验</Button>}
         </>

@@ -14,7 +14,7 @@ source "$HOME/miniconda3/etc/profile.d/conda.sh"
 
 IMAGE="${HISPLATFORM_DOCKER_IMAGE:-hsi-model-runner:cu118}"
 ENV_NAME="${HISPLATFORM_MODEL_ENV:-Mamba_test}"
-CONTEXT="$ROOT/docker/model-runner"
+CONTEXT="$ROOT/deploy/docker/model-runner"
 TARBALL="$CONTEXT/mamba_test_env.tar.gz"
 
 "$ROOT/scripts/docker_preflight.sh"

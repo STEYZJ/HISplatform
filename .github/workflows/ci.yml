@@ -36,7 +36,7 @@ jobs:
       - name: Verify OpenAPI snapshot
         run: python scripts/export_openapi.py --check
       - name: Run tests
-        run: python -m pytest -q
+        run: python -m pytest -q --cov=hsi_platform --cov-report=term-missing --cov-fail-under=55
 
   frontend:
     name: Frontend (Node 22.12)
@@ -60,3 +60,81 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  e2e:
+    name: E2E Smoke (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/constraints.txt
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" -c .github/constraints.txt
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Run UI smoke against temporary backend
+        run: |
+          set -euo pipefail
+          E2E_ROOT="$RUNNER_TEMP/hsi-e2e"
+          mkdir -p "$E2E_ROOT/var" "$E2E_ROOT/data"
+          ln -s "$GITHUB_WORKSPACE/frontend" "$E2E_ROOT/frontend"
+          export HISPLATFORM_ROOT_DIR="$E2E_ROOT"
+          export HISPLATFORM_DATABASE_URL="sqlite:///$E2E_ROOT/var/hsi.db"
+          export HISPLATFORM_STORAGE_BACKEND=local
+          export HISPLATFORM_LOCAL_OBJECTS_DIR="$E2E_ROOT/var/objects"
+          export HISPLATFORM_CACHE_DIR="$E2E_ROOT/var/cache"
+          export HISPLATFORM_WORK_DIR="$E2E_ROOT/var/work"
+          export HISPLATFORM_LOG_DIR="$E2E_ROOT/var/logs"
+          export HISPLATFORM_AUTH_DISABLED=1
+          export HISPLATFORM_RATE_LIMIT_ENABLED=0
+          export HISPLATFORM_AGENT_ONLINE_ENRICH=0
+          export HISPLATFORM_AGENT_ORCA_MODE=off
+          export HISPLATFORM_MODEL_RUNTIME=host
+          export HISPLATFORM_DEFAULT_DEVICE=cpu
+          python -c "import uvicorn; from hsi_platform.main import create_app; uvicorn.run(create_app(start_scheduler=False, start_orca=False), host='127.0.0.1', port=8031, log_level='info')" > "$E2E_ROOT/uvicorn.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8031/api/health >/dev/null; then
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Backend exited before becoming ready"
+              cat "$E2E_ROOT/uvicorn.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8031/api/health
+          cd frontend
+          HISPLATFORM_URL=http://127.0.0.1:8031 npm run ui-smoke
+      - name: Upload UI smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke
+          path: var/ui-smoke
+          if-no-files-found: ignore

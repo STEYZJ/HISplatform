@@ -1,0 +1,17 @@
+# HISplatform log rotation for @ROOT@/var/logs/*.log
+# Installed as /etc/logrotate.d/hisplatform and normally run as root.
+# `su` makes rotation run as the application user; remove it if your logrotate
+# wrapper does not run as root or rejects su.
+# copytruncate copies and truncates the existing file (no create directive),
+# so rotated files keep the original file permissions. Tighten permissions on
+# var/logs/*.log if logs need to be more restricted.
+@ROOT@/var/logs/*.log {
+    su @USER@ @GROUP@
+    size 20M
+    rotate 14
+    compress
+    delaycompress
+    copytruncate
+    missingok
+    notifempty
+}

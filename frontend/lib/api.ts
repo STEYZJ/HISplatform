@@ -13,6 +13,12 @@ import type {
   DatasetVersion,
   GpuDetail,
   KnowledgeGraph,
+  LLMBillingOverview,
+  LLMConfig,
+  LLMConfigTestResult,
+  LLMConfigUpdate,
+  LLMUsageOverview,
+  LLMWorkflowResponse,
   ModelAsset,
   ModelAssetGroup,
   GroupInfo,
@@ -230,6 +236,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  agentLlmConfig: () => request<LLMConfig>("/agent/llm/config"),
+  updateAgentLlmConfig: (payload: LLMConfigUpdate) =>
+    request<LLMConfig>("/agent/llm/config", { method: "PUT", body: JSON.stringify(payload) }),
+  deleteAgentLlmConfig: () => request<{ ok: boolean }>("/agent/llm/config", { method: "DELETE" }),
+  testAgentLlmConfig: () =>
+    request<LLMConfigTestResult>("/agent/llm/config/test", { method: "POST" }),
+  agentLlmUsage: (params: { month?: string; limit?: number; offset?: number } = {}) =>
+    request<LLMUsageOverview>(`/agent/llm/usage${qs(params)}`),
+  agentLlmBilling: (month?: string) =>
+    request<LLMBillingOverview>(`/agent/llm/billing${qs({ month })}`),
+  agentPaperWorkflow: (paperId: number, apply = true) =>
+    request<LLMWorkflowResponse>(`/agent/workflows/paper/${paperId}${qs({ apply })}`, { method: "POST" }),
+  agentDatasetWorkflow: (datasetId: number) =>
+    request<LLMWorkflowResponse>(`/agent/workflows/dataset/${datasetId}`, { method: "POST" }),
+  agentModelWorkflow: (modelId: number) =>
+    request<LLMWorkflowResponse>(`/agent/workflows/model/${modelId}`, { method: "POST" }),
+  agentRunWorkflow: (runId: number) =>
+    request<LLMWorkflowResponse>(`/agent/workflows/run/${runId}`, { method: "POST" }),
 
 };
 

@@ -16,14 +16,15 @@
 原则：
 
 - **不复制 `.env`、访问令牌、私钥等凭据**；备份只包含数据库、对象字节、索引与 manifest。
-- **最稳妥的备份/恢复时机**：先停止 API（`bash scripts/stop.sh`）并等待所有运行中的 run 结束，再进行备份或恢复，即冷备份/冷恢复。`backup.sh` 可以在运行中做 SQLite 热备，但对象可能正在被写入；`restore.sh` 会强制拒绝在 API、活动 run 或 tmux 会话存在时恢复。
+- **个人 API Key 依赖独立加密密钥**：`user_llm_configs.api_key_encrypted` 随 `hsi.db` 备份，但解密它的 Fernet 密钥不在备份内。密钥优先来自环境变量 `HISPLATFORM_AGENT_SECRET_KEY`（经 SHA-256 派生），未设置时自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或 `var/agent-llm.key` 与数据库备份**分开妥善备份**（保密存放，不要提交 Git 或放进备份目录）；如果恢复数据库时更换/丢失了密钥，旧密文将无法解密，用户需要重新保存 API Key（历史用量账本仍保留）。
+- **最稳妥的备份/恢复时机**：先停止 API（脚本部署用 `bash scripts/stop.sh`；systemd 部署用 `sudo systemctl stop hisplatform.service`）并等待所有运行中的 run 结束，再进行备份或恢复，即冷备份/冷恢复。`backup.sh` 可以在运行中做 SQLite 热备，但对象可能正在被写入；`restore.sh` 会强制拒绝在 API、活动 run 或 tmux 会话存在时恢复。
 - 默认使用本地对象存储时，`objects/` 是 `var/objects` 的完整副本；使用 MinIO 后端时，脚本通过 `list_keys()` + `download_to()` 从 bucket 流式下载所有对象，不会一次性把大文件读入内存。
 - 对象备份是增量的：目标 `objects/` 中已存在且大小相同的文件会进一步校验内容，而不是仅凭大小跳过：
   - 本地后端通过源文件 SHA-256 与目标文件 SHA-256 比较；不一致则重新下载覆盖。
   - MinIO 后端优先使用 `stat()` 返回的元数据 `sha256`，没有时使用 `etag` 与上次索引中的 `etag` 比对；无法确认内容一致时会重新下载并计算 SHA-256。
   - 新下载的对象在落盘后计算 SHA-256 并写入索引，避免在下载前额外整文件读取；大对象增量备份主要成本是校验读取，请预留足够磁盘 I/O 时间。
 - 备份会占用与数据库 + 对象存储大致相等的磁盘空间，请提前检查可用空间。
-- 配置来自 `.env` 中的 `HISPLATFORM_DATABASE_URL`、`HISPLATFORM_STORAGE_BACKEND`、`HISPLATFORM_LOCAL_OBJECTS_DIR`（未配置时默认 `sqlite:///var/hsi.db` 与 `var/objects`）；同名环境变量优先于 `.env`。相对路径相对于仓库根目录解析。
+- 配置来自 `.env` 中的 `HISPLATFORM_DATABASE_URL`、`HISPLATFORM_STORAGE_BACKEND`、`HISPLATFORM_LOCAL_OBJECTS_DIR`、`HISPLATFORM_BACKUP_BASE`、`HISPLATFORM_BACKUP_KEEP`；同名环境变量优先于 `.env`。相对路径相对于仓库根目录解析。备份基准目录默认 `var/backups`（即 `<仓库根>/var/backups`），可用 `HISPLATFORM_BACKUP_BASE` 覆盖。
 - 如果配置为 MinIO 但 MinIO 不可用，平台默认会回退本地存储；备份、恢复和一致性巡检脚本都会检测到 `local-fallback` / `ready=false` 并拒绝继续，避免生成/恢复到错误位置。
 - 脚本开头设置 `umask 077`，新创建的备份目录/回滚目录权限为 `700`，数据库、对象、索引和 manifest 文件权限为 `600`（尽力而为，已有目录/文件也会显式收紧主要项）。
 
@@ -31,10 +32,16 @@
 
 ```bash
 bash scripts/backup.sh
-# 输出到默认目录：var/backups/<UTC时间戳>/
+# 输出到默认目录：<HISPLATFORM_BACKUP_BASE 或 var/backups>/<UTC时间戳>/
 
 bash scripts/backup.sh --dest var/backups/manual-2026-01-01
 # 指定备份目录（相对路径相对于仓库根目录）
+
+bash scripts/backup.sh --keep 7
+# 备份成功后在默认基准目录中仅保留最近 7 份时间戳备份
+
+# 指向挂载盘/占位路径（请按实际环境替换）
+# HISPLATFORM_BACKUP_BASE=<备份挂载目录>/hisplatform-backups bash scripts/backup.sh --keep 7
 ```
 
 ### 2.1 目标目录安全校验
@@ -63,22 +70,58 @@ bash scripts/backup.sh --dest var/backups/manual-2026-01-01
 
 脚本成功退出码为 `0`；参数/配置/危险目标错误返回 `2`；数据库或对象备份失败返回非 `0`（例如 `1`）。
 
-### 2.3 Cron 示例
+### 2.3 备份保留与轮转（`--keep`）
+
+`backup.sh` 支持在备份成功后清理旧的时间戳备份目录：
+
+```bash
+bash scripts/backup.sh --keep 7
+```
+
+规则与优先级：
+
+- 基准目录：`HISPLATFORM_BACKUP_BASE`（进程环境变量优先于 `.env`；默认 `var/backups`）。未显式指定 `--dest` 时，目标为 `<基准目录>/<UTC时间戳>/`（时间戳格式 `YYYYMMDDTHHMMSSZ`，例如 `20260101T033000Z`）。
+- 保留份数：`--keep N` 优先于环境变量 `HISPLATFORM_BACKUP_KEEP`，再其次 `.env` 中同名项，默认 `0`（不清理）。`N <= 0` 禁用清理；非整数参数会报错并以退出码 `2` 结束。
+- 仅在本次备份成功生成 manifest 后执行清理；清理失败只打印警告，不会让本次备份失败或改变其退出码。
+- **作用范围**：
+  - 未显式指定 `--dest` 时：在 `HISPLATFORM_BACKUP_BASE`（或默认 `var/backups`）中清理；
+  - 显式指定 `--dest` 且 `dest` 的目录名严格匹配 `^\d{8}T\d{6}Z$` 且其父目录就是 `HISPLATFORM_BACKUP_BASE`（解析后的真实路径）时：在该基准目录中清理；
+  - 显式指定 `--dest` 不在基准目录内或目录名不匹配该模式（例如 `manual-2026-01-01`、`pre-restore-...`）：跳过清理并打印提示，不会删除任何目录。
+- **只删除严格匹配时间戳的目录**：非目录、符号链接、`pre-restore-*`、`manual-*` 等其它名称一律跳过；按目录名倒序保留最新 `N` 份；当前正在写入的目标目录永久跳过，即使它比其它目录旧（此时实际保留数可能为 `N+1`）；为防误删，若候选目录包含当前数据库或对象存储目录也会跳过并警告。
+- `pre-restore-*` 回滚目录不会由 `--keep` 清理，确认环境稳定后请手工处理。
+- 备份 manifest 结构未改变（未新增字段），恢复脚本仍按原校验逻辑工作。
+- 每个时间戳目录都包含一份完整的对象副本（备份内部的增量校验只针对同一目标目录）；保留多份会线性放大占用，请结合 `du -sh <基准目录>` 调整 `--keep` 与基准目录容量。
+
+### 2.4 Cron 与 systemd timer 示例
 
 在 crontab 中先进入仓库根目录，再运行脚本；日志写入仓库内的 `var/logs/backup.log`（请把 `<仓库根目录>` 替换为本地实际进入仓库的命令，例如通过 `~` 进入用户目录下的仓库，不要提交机器相关的绝对路径）：
 
 ```cron
-# 每天 UTC 03:00 备份一次
-0 3 * * * cd <仓库根目录> && bash scripts/backup.sh >> var/logs/backup.log 2>&1
+# 每天 UTC 03:00 备份一次，保留最近 7 份时间戳备份
+0 3 * * * cd <仓库根目录> && bash scripts/backup.sh --keep 7 >> var/logs/backup.log 2>&1
 ```
 
-可定期清理旧的 `var/backups/<时间戳>/` 目录，但请保留至少一份可用于恢复的完整备份。备份目录中的对象可能很大，清理前确认不需要回滚。
+如果使用 `deploy/install-systemd.sh` 部署，推荐改用 systemd timer（不要同时再配置同一任务的 cron，避免并发备份）：
+
+- `hisplatform-backup.service` 以服务用户执行 `scripts/backup.sh --keep <N>`，unit 中设置 `HISPLATFORM_BACKUP_BASE=<基准目录>`；
+- `hisplatform-backup.timer` 使用 `OnCalendar=*-*-* 03:30:00`、`Persistent=true`、`RandomizedDelaySec=15min`；
+- 安装脚本参数 `--backup-base <DIR>` / `--backup-keep <N>` 决定 unit 的基准目录和保留份数（默认 `<仓库根>/var/backups` 与 `7`）；unit 的 `Environment=HISPLATFORM_BACKUP_BASE=...` 作为进程环境变量传入，优先级高于 `.env`，修改后请重新运行安装脚本或编辑 unit 后 `systemctl daemon-reload`；
+- 查看/手动运行：
+
+```bash
+systemctl list-timers --all | grep hisplatform
+journalctl -u hisplatform-backup.service -n 100 --no-pager
+sudo systemctl start hisplatform-backup.service
+```
+
+- 定时备份输出默认进入 systemd journal；如果手工通过 cron 写入 `var/logs/backup.log`，该日志也会被 `/etc/logrotate.d/hisplatform` 按 `var/logs/*.log` 规则轮转（见第 6 节）。
+- 请保留至少一份可用于恢复的完整备份；备份目录中的对象可能很大，清理前确认不需要回滚。
 
 ## 3. 恢复步骤
 
 ### 3.1 恢复前准备
 
-1. 最稳妥：停止平台并等待运行中的 run 结束（`bash scripts/stop.sh`）。恢复脚本会拒绝以下任一情况，即使传入 `--yes`：
+1. 最稳妥：停止平台并等待运行中的 run 结束（脚本部署用 `bash scripts/stop.sh`；systemd 部署用 `sudo systemctl stop hisplatform.service`，并确认没有运行中的训练/`hsi-run*` tmux 会话）。恢复脚本会拒绝以下任一情况，即使传入 `--yes`：
    - `HISPLATFORM_API_PID_FILE`（默认 `var/api.pid`）指向的 API 进程仍存活；
    - `pgrep -f 'uvicorn hsi_platform.main:app'` 检测到运行中的 API 进程（排除脚本自身/父进程）；
    - 存在前缀为 `hsi-run` 的 tmux 会话（若系统没有 `tmux` 会跳过检查）；
@@ -123,7 +166,7 @@ bash scripts/restore.sh var/backups/<时间戳> --yes --force
 如果恢复中途失败或恢复后发现需要退回恢复前状态，可按 `pre-restore` 快照手动回滚：
 
 ```bash
-# 先确保平台已停止
+# 先确保平台已停止（脚本部署；systemd 部署用 sudo systemctl stop hisplatform.service）
 bash scripts/stop.sh
 
 # 假设 PRE 是恢复时输出的快照/回滚目录
@@ -147,17 +190,21 @@ python scripts/check_consistency.py
 ### 3.4 重启平台
 
 ```bash
+# 脚本部署：
 bash scripts/start.sh
+# systemd 部署：
+# sudo systemctl start hisplatform.service
 ```
 
-恢复后建议执行一次一致性巡检（见下一节）。
+恢复后建议执行一次一致性巡检（见下一节）。systemd 部署时还要确认 `/api/health` 正常并查看 `journalctl -u hisplatform.service`。建议同时检查 `HISPLATFORM_AGENT_SECRET_KEY` / `var/agent-llm.key` 是否与备份前一致，以及备份目录外是否保存了该 key 的离线副本。
 
 ## 4. 本地对象存储与 MinIO 说明
 
 - **`HISPLATFORM_STORAGE_BACKEND=local`**：对象位于 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`）。备份直接读取该目录下的文件，恢复时直接写回该目录。恢复脚本对 `var/objects` 的恢复前快照使用硬链接，因此要求 `var/backups`（或 `HISPLATFORM_PRE_RESTORE_DIR`）与 `var/objects` 位于同一文件系统；恢复时使用临时文件 + 原子替换，不会原地修改快照硬链接内容。
 - **`HISPLATFORM_STORAGE_BACKEND=minio`**：对象位于 MinIO bucket（默认 `hsi-platform`，由 `.env` 配置）。备份前请确保 MinIO 正在运行；脚本按 bucket 内实际对象键下载，恢复时按相同键上传。MinIO 不可用且平台回退 `local-fallback`（或 `health().ready == false`）时，备份/恢复脚本会中止。
 - 恢复不会修改 `.env` 或 MinIO 连接配置；如果备份来自另一套存储后端（例如备份时是本地存储，恢复目标是 MinIO），对象会按当前配置上传到当前后端，manifest 中的后端字段仅作记录。
-- 不要手工把 `.env`、数据库连接串、MinIO 密钥等复制进备份目录或提交到 Git。
+- 恢复数据库不会恢复个人 API 加密密钥：请确保恢复环境中的 `HISPLATFORM_AGENT_SECRET_KEY` 与备份前一致，或已把备份前的 `var/agent-llm.key` 恢复到 `var/`（权限 `600`，属主为服务用户）。`restore.sh` 只恢复 `hsi.db` 与对象存储，不会修改/覆盖 key 文件；如果 key 不同，个人 API 调用会返回解密失败提示，让用户重新保存 Key 即可。
+- 不要手工把 `.env`、数据库连接串、MinIO 密钥、`HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 等复制进备份目录或提交到 Git。
 
 ## 5. 一致性巡检与安全修复
 
@@ -206,3 +253,18 @@ python scripts/check_consistency.py --fix
 - 删除 `FileRecord` 行是数据库写入操作，执行前建议先做一次完整备份（`bash scripts/backup.sh`）。如果是在生产库上操作，建议先停止 API 或确认没有并发上传/删除写入。
 
 `--json --fix` 会输出包含 `before`（修复前报告）、`dry_run`（含 `refused`/`candidate_ids`）、`repair`（实际删除结果或 `refused`）与 `after`（修复后报告）的 JSON 对象。
+
+## 6. 日志轮转与服务器定时任务
+
+- 使用 `deploy/install-systemd.sh` 部署时，会安装 `/etc/logrotate.d/hisplatform`（模板 `deploy/logrotate/hisplatform.in`），轮转 `<仓库根>/var/logs/*.log`：`size 20M`、`rotate 14`、`compress`、`delaycompress`、`copytruncate`、`missingok`、`notifempty`，并带 `su @USER@ @GROUP@`。
+- `copytruncate` 复制并截断原日志文件，不会新建文件（没有 `create` 指令），轮转副本沿用原文件权限；如需更严格权限，请先收紧 `var/logs/*.log` 权限或调整服务 umask。
+- 模板中的 `su <user> <group>` 用于以 root 身份运行的 logrotate 切换到应用用户读取/轮转日志；如果你的 wrapper 不支持 `su`，删除该行并保持由 root 运行 logrotate。
+- 发行版一般由 `logrotate.timer` 或 cron 每日执行 `/etc/logrotate.d/*`；手动检查配置（调试模式不修改文件）可运行：
+
+```bash
+sudo logrotate -d /etc/logrotate.d/hisplatform
+# 确认无异常后需要立即强制轮转时：
+sudo logrotate -f /etc/logrotate.d/hisplatform
+```
+
+- 日志轮转与备份定时任务互不依赖：备份保留由 `scripts/backup.sh --keep N` 或 systemd timer 管理；`pre-restore-*` 目录不会被自动清理；日志由 logrotate 管理。使用 systemd 部署时，不要再为同一个备份任务同时配置 cron；完整服务器部署说明见 [`docs/deployment.md`](deployment.md)。

@@ -212,6 +212,44 @@
         "title": "Body_upload_paper_archive_api_papers_upload_archive_post",
         "type": "object"
       },
+      "ClientErrorPayload": {
+        "properties": {
+          "component_stack": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Component Stack",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "title": "Message",
+            "type": "string"
+          },
+          "stack": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Stack",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Url",
+            "type": "string"
+          },
+          "user_agent": {
+            "default": "",
+            "maxLength": 512,
+            "title": "User Agent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ClientErrorPayload",
+        "type": "object"
+      },
       "ComparisonCreate": {
         "properties": {
           "group_ids": {
@@ -1445,6 +1483,217 @@
         ]
       }
     },
+    "/api/agent/llm/billing": {
+      "get": {
+        "operationId": "get_llm_billing_api_agent_llm_billing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Llm Billing",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/llm/config": {
+      "delete": {
+        "operationId": "remove_llm_config_api_agent_llm_config_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Llm Config",
+        "tags": [
+          "agent"
+        ]
+      },
+      "get": {
+        "operationId": "get_llm_config_api_agent_llm_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Llm Config",
+        "tags": [
+          "agent"
+        ]
+      },
+      "put": {
+        "operationId": "put_llm_config_api_agent_llm_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Llm Config",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/llm/config/test": {
+      "post": {
+        "operationId": "test_llm_config_api_agent_llm_config_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Test Llm Config",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/llm/usage": {
+      "get": {
+        "operationId": "get_llm_usage_api_agent_llm_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Llm Usage",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
     "/api/agent/orca/setup": {
       "post": {
         "operationId": "agent_orca_setup_api_agent_orca_setup_post",
@@ -1637,6 +1886,176 @@
           }
         },
         "summary": "Retry Agent Task",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/workflows/dataset/{dataset_id}": {
+      "post": {
+        "operationId": "agent_workflow_dataset_api_agent_workflows_dataset__dataset_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Workflow Dataset",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/workflows/model/{model_id}": {
+      "post": {
+        "operationId": "agent_workflow_model_api_agent_workflows_model__model_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Workflow Model",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/workflows/paper/{paper_id}": {
+      "post": {
+        "operationId": "agent_workflow_paper_api_agent_workflows_paper__paper_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "title": "Paper Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apply",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Apply",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Workflow Paper",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/workflows/run/{run_id}": {
+      "post": {
+        "operationId": "agent_workflow_run_api_agent_workflows_run__run_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Workflow Run",
         "tags": [
           "agent"
         ]
@@ -1908,6 +2327,54 @@
         ]
       }
     },
+    "/api/auth/quota": {
+      "get": {
+        "description": "Return the current user's storage usage; admins may query another user.",
+        "operationId": "my_quota_api_auth_quota_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Quota",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/setup": {
       "post": {
         "operationId": "setup_api_auth_setup_post",
@@ -1982,6 +2449,46 @@
         "summary": "Team",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/client-errors": {
+      "post": {
+        "description": "接收前端未捕获错误；允许匿名访问，限流由通用 API 中间件覆盖。",
+        "operationId": "report_client_error_api_client_errors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientErrorPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Client Error",
+        "tags": [
+          "observability"
         ]
       }
     },
@@ -2951,6 +3458,26 @@
         "summary": "Health",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/health/detailed": {
+      "get": {
+        "description": "详细健康检查：始终返回 200 JSON，由 ok 字段表示整体状态。",
+        "operationId": "health_detailed_api_health_detailed_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Detailed",
+        "tags": [
+          "observability"
         ]
       }
     },
@@ -5285,6 +5812,26 @@
         "summary": "Patch User",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Prometheus 文本指标端点（无 /api 前缀）。",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics",
+        "tags": [
+          "observability"
         ]
       }
     },

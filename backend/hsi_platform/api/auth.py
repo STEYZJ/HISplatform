@@ -25,6 +25,7 @@ from ..services.auth import (
     user_payload,
     verify_password,
 )
+from ..services.quotas import user_quota_payload
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -195,6 +196,22 @@ def me(request: Request, user=Depends(require_user), session: Session = Depends(
     if getattr(user, "id", None) is None:
         return {"user": {"id": None, "username": "local", "display_name": "本地用户", "role": "admin", "is_active": True}}
     return {"user": user_payload(user)}
+
+
+@router.get("/auth/quota")
+def my_quota(
+    user_id: int | None = None,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
+    """Return the current user's storage usage; admins may query another user."""
+    target = user
+    if user_id is not None and getattr(user, "role", "") == "admin":
+        record = session.get(User, user_id)
+        if record is None:
+            raise HTTPException(404, "用户不存在")
+        target = record
+    return user_quota_payload(session, target)
 
 
 @router.patch("/auth/me")

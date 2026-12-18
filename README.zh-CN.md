@@ -4,7 +4,7 @@
 
 HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台。它把数据集入库、训练/验证/测试划分、模型训练、指标与产物记录、实验对比放在同一个工作区里，后端使用 FastAPI + SQLite + MinIO，前端使用 React 19 + Vite 8 + Tailwind CSS 4，界面组件来自 BoardUI 免费组件库（基于 React Aria Components）。
 
-当前版本为 `0.1.0`，面向单机实验：API 默认只监听本机，训练任务由平台调度器在独立 tmux 会话中执行，断线或 API 重启不会中断训练。平台包含本机多用户账号、角色权限和用户管理，并提供磁盘水位告警、SQLite/对象存储备份恢复、一致性巡检和保留策略清理，不包含多节点调度。
+当前版本为 `0.1.0`，面向单机实验：API 默认只监听本机，训练任务由平台调度器在独立 tmux 会话中执行，断线或 API 重启不会中断训练。平台包含本机多用户账号、角色权限和用户管理，并提供安全响应头、请求 ID/结构化日志、Prometheus 指标、告警 Webhook、通用 API 限流、用户存储与并发配额、个人 API 与独立走账、AI 流程工作流、磁盘水位告警、SQLite/对象存储备份恢复、一致性巡检、保留策略清理，以及 `deploy/` 下的 systemd/nginx/logrotate 单机服务器部署模板，不包含多节点调度。
 
 ## 目录
 
@@ -17,6 +17,9 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - [界面页面](#界面页面)
 - [典型工作流](#典型工作流)
 - [模型集成状态](#模型集成状态)
+- [模型资产与容器运行](#模型资产与容器运行)
+- [用户与权限](#用户与权限)
+- [项目边界与只读原则](#项目边界与只读原则)
 - [数据库与对象存储设计](#数据库与对象存储设计)
 - [新增外部适配器](#新增外部适配器)
 - [测试与验证](#测试与验证)
@@ -39,10 +42,16 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **BoardUI 界面系统**：使用 BoardUI 免费组件和设计 token（侧栏、统计卡、表格、表单、弹窗、Toast、图表、登录卡等），统一固定侧栏 + 居中内容区、清晰的主次层级、数字右对齐和语义色；支持明暗主题与移动端抽屉导航。
 - **侧栏全局搜索**：搜索实验（名称、模型、数据集、备注）、模型、数据集、模型资产和论文库，结果可直接跳转详情；支持 `Ctrl/⌘ + L` 聚焦。
 - **多用户与权限**：管理员、研究员、只读三种角色；首次访问创建管理员；支持添加用户、调整角色、停用账号和重置密码；实验记录显示创建者，只读用户不能修改平台数据。登录失败按 IP + 用户名滑动窗口限流（默认 15 分钟内 5 次失败锁定 15 分钟，触发返回 429 + `Retry-After`）；登录、账号和用户管理页面显示统一密码提示；会话 `last_seen_at` 写入按 300 秒节流。
-- **操作日志**：管理员可从团队菜单进入「操作日志」，查看登录、退出、页面数据读取（GET）和所有写操作（POST/PUT/PATCH/DELETE）的用户、角色、路径、结果、IP、耗时和时间；相同用户对同一路径/查询的 GET 在 5 分钟内合并，避免轮询刷屏；支持按用户、方法、结果和时间筛选。
+- **安全响应头与可信代理**：默认开启 `X-Content-Type-Options`、`X-Frame-Options=SAMEORIGIN`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Opener-Policy`、CSP（`/orca*` 路径自动跳过以兼容 Orca）与 HTTPS 下的 HSTS；`HISPLATFORM_TRUSTED_PROXIES`（逗号分隔 IP/CIDR）仅在直连来源命中时信任转发头，并按从右向左跳过可信代理、取第一个非可信地址（客户端伪造左侧 XFF 不生效）；同机 nginx 设为 `127.0.0.1`。CSP 会跳过 `/orca*` 和 `/api/docs`（Swagger UI 使用 CDN/内联脚本）。CORS 默认关闭（`HISPLATFORM_CORS_ORIGINS` 空数组），同源/开发代理无需跨域配置；`/api/system` 返回 `security` 段与配置风险 warnings。
+- **可观测性与告警**：中间件生成/透传 `X-Request-ID` 并写入响应头，`/api/health`、`/api/health/detailed`、`/api/client-errors` 返回 `request_id`；支持 `HISPLATFORM_LOG_JSON` 单行 JSON 日志与访问日志开关（不记录 query string）；Prometheus `/metrics` 暴露请求计数/耗时、uptime/内存、DB/队列/存储/磁盘/对象存储就绪等指标（默认仅本机回环，或配置 `HISPLATFORM_METRICS_TOKEN` 后使用 `Authorization: Bearer`）；`/api/health/detailed` 检查 DB/对象存储/调度器/磁盘；后台 `AlertWorker` 周期检查磁盘/对象存储/DB 并按 `HISPLATFORM_ALERT_WEBHOOK_URL` 发送 JSON 告警（按 `type:level` 节流）；前端 `ErrorBoundary` 与全局 `error`/`unhandledrejection` 上报到 `POST /api/client-errors`（10 秒去重、每页最多 20 条，写入 `kind=client_error` 审计）。
+- **通用 API 限流与配额**：`RateLimitMiddleware` 按已验证的客户端 IP 作为身份（不信任请求自带的未校验 Cookie/Bearer，防止随机 token 绕过）对 `general`（默认 600/min）、写请求 `heavy`（默认 60/min）、上传/导入 `upload`（默认 30/min）三个桶限流，超限返回 429 + `Retry-After` + `X-RateLimit-*`；健康检查、认证状态/登录等接口与非 `/api` 路径不消耗额度，SSE 算单请求。每用户存储配额 `HISPLATFORM_USER_STORAGE_QUOTA_GB`（按 owner 的数据集文件/split、run 产物/checkpoint、论文 PDF 去重统计，超限 413；模型包只在导入入口检查、暂不计入已用统计）与活动实验并发 `HISPLATFORM_MAX_ACTIVE_RUNS_PER_USER`（统计 queued/starting/running/cancelling；创建批量/重试/推理前检查，超限 429）；`GET /api/auth/quota` 返回个人用量与配额（管理员可查他人）。
+- **个人 API 与独立走账**：每个用户在「智能体 → 个人 API 与走账」配置自己的模型服务商（deepseek/openai/anthropic/google/moonshot/qwen/zhipu/custom）、Base URL、模型与 API Key；API Key 用 Fernet 加密保存（密钥来自 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`，接口只返回 `****abcd` 掩码，日志/错误文本脱敏）；切换服务商或 Base URL 时必须重新填写 API Key，避免把旧 Key 发给新地址；Base URL 默认拒绝本机/内网/链路本地/保留地址（防止 SSRF，确需本地模型网关可配置 `HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS`）且不允许 query/fragment。支持输入/输出参考价（每百万 token）、币种与月度预算（超预算 402）；每次调用无论成功失败都写入独立 `agent_usage_events` 账本，`GET /api/agent/llm/usage` 查看个人明细，管理员 `GET /api/agent/llm/billing` 查看全平台分账总览。
+- **AI 流程工作流**：论文详情「AI 校对/补全」、数据集详情「AI 诊断」、模型详情「AI 诊断」、实验详情「AI 分析」调用个人 API 执行，并创建对应 `AgentTask`（kind `llm_paper`/`llm_dataset`/`llm_model`/`llm_run`）；论文工作流只补空白 authors/venue/year/doi/abstract 和建议标签（最多 5 个），不覆盖已有字段，不修改 status/title/notes；`apply=false` 可只预览建议。结果以弹窗展示摘要、建议与 token/费用，错误 400/402/404/502 会提示去配置 API 或调整预算。**注意：Orca 内嵌客户端仍通过本机 Orca 运行时提供完整会话/工具/终端能力，Orca 自身对话不使用个人 API 也不计入个人走账；个人 API 与账本只用于平台流程智能体与 `/api/agent/llm/*`。**
+- **操作日志**：管理员可从团队菜单进入「操作日志」，查看登录、退出、页面数据读取（GET）和所有写操作（POST/PUT/PATCH/DELETE）的用户、角色、路径、结果、IP、耗时和时间；相同用户对同一路径/查询的 GET 在 5 分钟内合并，避免轮询刷屏；支持按用户、方法、结果和时间筛选；前端未捕获错误以 `kind=client_error` 记录。
 - **资源开销记录**：训练期间每 3 秒采样 GPU 显存/利用率、CPU 和内存峰值；run 详情展示资源开销，调度器用同模型历史峰值避免在显存不足的 GPU 上启动新实验。
 - **磁盘水位监控**：`/api/system`、`/api/dashboard`、`/api/storage` 返回磁盘使用率、`level`（`ok`/`warning`/`critical`）和阈值，`storage.warnings` 给出中文告警；仪表盘和系统设置显示磁盘状态与告警条（默认 85% 警告、95% 严重）。
-- **备份与恢复**：`scripts/backup.sh` 热备 SQLite（`.backup`，回退 Python backup API，并执行 `PRAGMA integrity_check`）并增量备份本地/MinIO 对象，生成 `manifest.json`；`scripts/restore.sh` 拒绝在 API 存活时恢复，校验 manifest/完整性/SHA-256，先做预恢复快照，再恢复数据库与对象。详见 [docs/backup-restore.md](docs/backup-restore.md)。
+- **备份与恢复**：`scripts/backup.sh` 热备 SQLite（`.backup`，回退 Python backup API，并执行 `PRAGMA integrity_check`）并增量备份本地/MinIO 对象，生成 `manifest.json`；支持 `HISPLATFORM_BACKUP_BASE` 与 `HISPLATFORM_BACKUP_KEEP`/`--keep N` 仅清理严格时间戳目录（跳过 `pre-restore-*` 等）；`scripts/restore.sh` 拒绝在 API 存活时恢复，校验 manifest/完整性/SHA-256，先做预恢复快照，再恢复数据库与对象。个人 API 加密密钥（`HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`）不在备份内，需单独备份。详见 [docs/backup-restore.md](docs/backup-restore.md)。
+- **服务器部署**：`deploy/` 提供 systemd 服务（非 root、自动重启、日志追加、基础加固）、每日备份 service/timer（03:30）、nginx TLS 反向代理模板（80→443、大文件上传、SSE/WebSocket、`/metrics` 仅本机）、logrotate 模板与 `install-systemd.sh`（支持 `--dry-run`、`--with-nginx`、`--server-name`、`--ssl-cert/--ssl-key`、`--python`、`--backup-base/--backup-keep`、`--user/--group`、`--no-start`、`--root`，`nginx -t` 失败自动还原备份）。完整服务器部署手册见 [docs/deployment.md](docs/deployment.md)。
 - **一致性巡检**：`scripts/check_consistency.py` 检测缺失对象、孤儿对象、未引用 FileRecord 和 SQLite 多余表，支持 `--json` 与 `--fix`；`--fix` 只删除“未被引用且对象缺失”的 FileRecord，绝不删除对象或多余表。
 - **保留策略**：后台 worker 在启动后立即运行一次并每 6 小时清理过期审计日志（默认 90 天）、`data/tmp` 旧文件（24 小时）、`var/logs` 旧日志（14 天，跳过 `api.log`/`minio.log`）和终态 run 的过期 `var/work/run_*` 目录；也可用 `python -m hsi_platform.cli prune --dry-run` 预览。
 - **对象存储分层**：SQLite 保存元数据、索引和指标；MinIO/本地对象存储保存数据集、split、checkpoint、分类图、日志等大文件。
@@ -50,9 +59,9 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - **外部模型推理扩展点**：适配器 YAML 支持可选顶层 `inference:` 配置（入口、checkpoint 参数、可覆盖的命令行 flag、标签图/分类图 glob 等）；仅当配置 `inference.entry` 时模型的 `capabilities.inference` 才为 true，才能创建推理 run。现有 19 个外部适配器均未配置 `inference:`，因此目前外部推理只是扩展点，仍需逐模型配置并在真实模型上验证。
 - **论文库**：侧栏「论文库」集中管理阅读文献；上传单个 PDF 或包含多篇 PDF 的 ZIP/TAR 压缩包（单个文件/压缩包最大 5 GB，单包最多 10000 篇），上传时自动从 PDF、文件名和 Crossref/arXiv 补全标题、作者、期刊/会议、年份、DOI、摘要和中科院分区（只填空白字段）；平台按 PDF 文件 SHA-256、正文指纹、DOI、规范化标题和近似标题核对，文件相同或正文相同都不会重复入库，并提供「检查重复」报告；可按期刊、年份、分区、标签、阅读状态和收藏筛选；关键词从标题、摘要和正文自动提取，卡片和详情页展示，点击卡片关键词会填入搜索框；搜索覆盖标题、作者、期刊、关键词、摘要、笔记和 PDF 正文，并支持标题/作者/期刊的模糊匹配；详情页直接阅读 PDF。
 - **论文知识图谱与知识库**：侧栏「知识库」从论文、作者、期刊/会议、标签、关键词、年份和分区实时生成关系图谱；Obsidian 风格力导向布局，节点可拖拽，拖拽时关联节点实时跟随；画布支持平移、滚轮缩放、自动避让标签和适应视图；支持节点类型筛选、点击节点查看关联论文；「实体索引」支持搜索和分页；每 15 秒自动检查论文变化；可导出 Obsidian 兼容的 Markdown 仓库（YAML frontmatter、`[[wikilink]]`、Obsidian 标签），在 Obsidian 中打开即可看到同源图谱。
-- **AI 智能体（Orca）**：侧栏「智能体」直接嵌入 Orca 自带的完整 Web 客户端（需要本机安装并运行 [Orca](https://orca.dev/download)）。平台只做运行时检测、仓库注册、配对链接和 iframe 承载，并把 Orca 的 HTTP/WebSocket 同源代理到 `/orca/` 下，因此浏览器只需要访问平台端口；会话、模型/CLI 路由、工具调用、终端、工作区、权限、插件与自动化全部由 Orca 提供。可用 agent 以 `orca agent installed` 为准（本机为 Claude、Codex、OpenCode 等）。平台另外提供受控的适配 API（文献补全、数据集桥接、模型诊断）。四条自动流程（文献上传补全、模型包适配、数据集桥接、不支持数据集改脚本）默认交给 **ZCode + DeepSeek** 后台任务执行；设置页可逐项切换为旧后端实现或关闭。Orca 随平台启动/关闭（已运行的实例只会被复用，不会被平台停止）。ZCode 只用于后台自动任务；当前安装的 ZCode 交互式 TUI 有 `.ts` 加载问题，Orca 手动 agent 请使用 Claude/Codex/OpenCode。
+- **AI 智能体（Orca）**：侧栏「智能体」直接嵌入 Orca 自带的完整 Web 客户端（需要本机安装并运行 [Orca](https://orca.dev/download)）。平台只做运行时检测、仓库注册、配对链接和 iframe 承载，并把 Orca 的 HTTP/WebSocket 同源代理到 `/orca/` 下，因此浏览器只需要访问平台端口；会话、模型/CLI 路由、工具调用、终端、工作区、权限、插件与自动化全部由 Orca 提供。可用 agent 以 `orca agent installed` 为准（本机为 Claude、Codex、OpenCode 等）。平台另外提供受控的适配 API（文献补全、数据集桥接、模型诊断），以及「个人 API 与走账」分段（配置个人模型 API、测试连接、月度费用/预算/明细、管理员全用户分账表）和详情页 AI 工作流；**个人 API 与走账只用于平台工作流和 `/api/agent/llm/*`，Orca 自身对话仍由 Orca 运行时与其模型配置处理**。四条自动流程（文献上传补全、模型包适配、数据集桥接、不支持数据集改脚本）默认交给 **ZCode + DeepSeek** 后台任务执行；设置页可逐项切换为旧后端实现或关闭。Orca 随平台启动/关闭（已运行的实例只会被复用，不会被平台停止）。ZCode 只用于后台自动任务；当前安装的 ZCode 交互式 TUI 有 `.ts` 加载问题，Orca 手动 agent 请使用 Claude/Codex/OpenCode。
 - **模型资产**：每次训练完成自动生成一个不可变模型资产（绑定 run 与 best checkpoint），可重命名、下载、回到实验；页面按基模型分组，展开后先看到来自模型文件夹的代码变体，再看到按数据集/种子/参数区分的实验记录，新训练不会覆盖旧记录。
-- **数据库迁移**：使用 Alembic（`alembic.ini` + `migrations/`，基线 `0001` 对应 42 张 ORM 业务表）；空库自动 `upgrade head`，旧库补齐历史列与缺失索引后 `stamp 0001`，已有版本的库自动升级到 head。
+- **数据库迁移**：使用 Alembic（`alembic.ini` + `migrations/`，基线 `0001` 对应 42 张 ORM 业务表，`0002` 新增 `user_llm_configs`、`agent_usage_events` 2 张，共 44 张 ORM 业务表）；空库自动 `upgrade head`，旧库补齐历史列与缺失索引后 `stamp 0001` 并继续 `upgrade head`，已有版本的库自动升级到 head。
 - **容器化运行**：外部模型可切换到 Docker 运行时，把依赖环境打包进镜像，避免各仓库 Python/CUDA 依赖冲突；镜像构建脚本和运行参数已提供。
 - **拖拽导入**：数据集支持整页拖拽自动入库；模型包支持拖拽 `.zip`（含 `adapter.yaml`，最大 5 GB）导入，后续可接 agent 自动生成适配清单。
 
@@ -66,19 +75,26 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
 - 指标、逐类指标、混淆矩阵、checkpoint、分类图。
 - 原生 PyTorch 模型与 SVM（scikit-learn/joblib）checkpoint 推理；所有原生模型的 `capabilities.inference` 均为 true。
 - 本地多用户认证与角色权限（admin/researcher/viewer）、登录失败限流、密码提示和 `last_seen_at` 节流。
-- 磁盘水位监控/告警、SQLite/对象存储备份与恢复、一致性巡检、保留策略清理。
-- Alembic 迁移（基线 0001，42 张业务表）及旧库兼容路径；前端 vitest 单测与 OpenAPI 契约快照。
+- 安全响应头/CSP/HSTS、可信代理、通用 API 限流、存储/并发配额与 `GET /api/auth/quota`；请求 ID、结构化 JSON 日志、`/metrics`、`/api/health/detailed`、告警 Webhook、客户端错误上报。
+- 个人 API 配置与独立走账（Fernet 加密、掩码返回、多服务商、参考价、币种、月度预算、用量账本、管理员分账）；论文/数据集/模型/实验 AI 工作流。
+- 磁盘水位监控/告警、SQLite/对象存储备份与恢复（`HISPLATFORM_BACKUP_BASE`/`--keep`）、一致性巡检、保留策略清理。
+- Alembic 迁移（`0001` 基线 42 张 + `0002` 2 张 = 44 张 ORM 业务表）及旧库兼容路径；前端 vitest 单测、OpenAPI 契约快照与本机部署模板（`deploy/`）。
 - 单 run/多 seed 实验组、调度、取消、重试、日志 SSE。
 - 对比预览、保存和导出。
 - 论文库：PDF 上传与本地导入、元数据/标签、阅读状态（待读/在读/已读）、收藏、阅读笔记、搜索筛选和删除。
-- 当前验证链路：synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference；API 端点可响应；前端 TypeScript 构建通过。验证使用隔离的测试数据库/对象目录；本次文档整理未运行训练，也未修改数据。
+- 当前本地库 `alembic_version=0002`、45 张 SQLite 表（44 ORM 业务表 + `alembic_version`）；`/api/health`、`/api/health/detailed`、`/metrics` 已启动验证通过（磁盘处于 warning 水位时只会报告状态，不影响接口可用性）。
+- 当前验证链路：synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference；API 端点可响应；前端 TypeScript 构建、lint、单测通过。验证使用隔离的测试数据库/对象目录；本次文档整理未运行训练，也未修改数据。
 
 仍在进行中/已知边界：
 
 - **外部模型适配器**：`adapters/` 已登记 19 个外部模型（CSPT/CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba、IEEE TGRS GCN）。25 个模型 doctor 均为 ready；其中 GCN 使用 `$HOME/lab/.venvs/compare_tf` 的 TensorFlow 1.x 兼容环境。19 个外部模型全部完成真实 1 epoch smoke（PaviaU），包括 CSPT、CSPT2、WD-SSMamba、NoCode 六个、DGFNet、SSEFN、HGTFN、SCMT、CSCANet、DBMGNet、SpectralFormer、SS-Mamba、Mamba-in-Mamba 和 GCN（CPU）；原生 MLP/1D-CNN 也已完成真实训练。外部推理目前仅提供扩展点：现有 19 个适配器均未配置 `inference.entry`（`capabilities.inference` 仍为 false），需要逐个配置并在真实模型上验证。
 - **外部模型能力差异**：CSPT2/SCMT/SpectralFormer/SS-Mamba 无 checkpoint；CSPT/CSPT2/NoCode 无分类图；DBMGNet 仅日志解析；平台在模型库中按能力标记，不伪造产物。
-- **自动化测试**：后端 pytest 共 115 个用例（原 52 + 本轮新增 63：认证安全 12、一致性巡检 13、迁移 10、保留策略 11、备份脚本 5、SVM 推理 4、外部推理 6、OpenAPI 契约 2），覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）、知识图谱/Obsidian 导出，以及认证安全、巡检、迁移、保留策略、SVM/外部推理和 OpenAPI 契约。前端 vitest 6 个测试文件 43 个用例（format/cx/tags/storage/papers meta/password-policy），`npm run lint` 为 0 errors 0 warnings；CI 运行后端 pytest + OpenAPI 契约检查与前端 lint/test/build。测试通过 `HISPLATFORM_ROOT_DIR` 隔离到临时目录，不写真实 `data/tmp`。
-- **数据库迁移与旧库遗留**：已接入 Alembic（`alembic.ini` + `migrations/`，基线 `0001` 对应 42 张 ORM 业务表）。`db.py init_db` 对空库执行 `upgrade head`；对没有 `alembic_version` 的旧库先 `create_all` + 补齐历史列/索引再 `stamp 0001`；已有版本的库执行 `upgrade head`。旧本地库可能仍有不属于 ORM 的遗留空表（如历史版本的 `agent_sessions`、`agent_messages`）或未引用/缺失的 FileRecord 与孤儿对象：首次升级不会自动删除这些表和对象，巡检会如实报告；`--fix` 只清理未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
+- **自动化测试**：后端 pytest 共 **158** 个用例（原 115 + 本轮新增 43：agent_llm 15、observability 8、rate_limit 8、quotas 11、备份脚本 1；逐文件运行全部通过；本机环境偶尔会在 pytest 汇总后被外部 SIGKILL(137)，因此不宣称单进程全量稳定通过）。覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）、知识图谱/Obsidian 导出，以及认证安全、巡检、迁移、保留策略、SVM/外部推理、OpenAPI 契约、个人 API 加密/走账/预算/工作流、安全头/可信代理/请求 ID/日志/metrics/告警/客户端错误、通用限流与存储/并发配额。前端 vitest **8 个测试文件、73 个用例**（format/cx/tags/storage/papers meta/password-policy/error-reporting/llm），`npm run lint` 为 0 errors 0 warnings，`npm run build` 通过（路由懒加载与共享依赖分包，入口约 128.6KB，无 >500KB 警告）。CI 运行后端 pytest（覆盖率门槛 55%，实测总覆盖率约 67%）+ OpenAPI 契约检查、前端 lint/test/build，并有 Playwright 冒烟 E2E job（临时隔离 root + `auth_disabled` + local 存储，上传 `var/ui-smoke`）。测试通过 `HISPLATFORM_ROOT_DIR` 隔离到临时目录，不写真实 `data/tmp`。
+- **数据库迁移与旧库遗留**：已接入 Alembic（`alembic.ini` + `migrations/`，`0001` 基线 42 张 ORM 业务表，`0002_agent_llm` 新增 `user_llm_configs`、`agent_usage_events` 2 张，共 44 张）。`db.py init_db` 对空库执行 `upgrade head`；对没有 `alembic_version` 的旧库先 `create_all` + 补齐历史列/索引再 `stamp 0001` 并继续 `upgrade head`；已有版本的库执行 `upgrade head`。旧本地库可能仍有不属于 ORM 的遗留空表（如历史版本的 `agent_sessions`、`agent_messages`）或未引用/缺失的 FileRecord 与孤儿对象：首次升级不会自动删除这些表和对象，巡检会如实报告；`--fix` 只清理未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
+- **Orca 与个人 API 的边界**：Orca 仍是本机共享桌面运行时，提供完整会话/终端/工作区；个人 API 与用量账本仅用于平台流程智能体与 `/api/agent/llm/*`，不会改变 Orca 自身对话使用的模型配置，也不会对 Orca 对话计费。
+- **个人 API 密钥**：API Key 依赖 `HISPLATFORM_AGENT_SECRET_KEY` 或自动生成的 `var/agent-llm.key`（权限 600）解密；数据库备份不包含该密钥，恢复/迁移时需单独备份并保持一致，否则用户需重新保存 API Key。
+- **配额统计边界**：模型包导入入口会按大小检查存储配额（超限 413），但解压到 `var/model_packages/` 的文件未登记 FileRecord，当前不计入已用统计；无 owner 的历史共享数据集/论文不计入个人配额。
+- **单机边界**：`deploy/` 面向单机 Linux（一个 uvicorn 进程 + 进程内调度/保留/告警线程 + SQLite + 本地/MinIO 对象存储）；不支持多实例同时写、多节点 GPU 调度或高可用。
 
 ## 架构概览
 
@@ -87,16 +103,20 @@ HISplatform 是一个本地优先的高光谱图像（HSI）分类实验平台�
   │  React SPA（frontend，React 19/Vite 8/Tailwind 4/BoardUI）
   ▼
 FastAPI（backend/hsi_platform）
+  ├─ 中间件链：可观测性/安全头/可信代理 → CORS → 通用 API 限流 → 审计
   ├─ SQLite（var/hsi.db）：元数据、参数、指标、索引（Alembic 管理迁移）
   ├─ MinIO（bucket: hsi-platform）/ 本地对象存储：数据集、split、checkpoint、分类图、日志
   ├─ RunScheduler（API 进程内线程）：排队、并发限制、GPU 选择、取消
   ├─ RetentionWorker（API 进程内线程）：启动后执行并每 6 小时清理过期数据
+  ├─ AlertWorker（API 进程内线程）：周期检查磁盘/对象存储/DB 并发送告警 Webhook
+  ├─ 个人 API/LLM 客户端（services/agent/llm_*）：加密配置、用量账本、预算控制
+  ├─ 流程智能体（services/agent/workflows.py）：论文/数据集/模型/实验 AI 操作
   └─ runner 子进程（python -m hsi_platform.runner）
        ├─ 原生训练/推理（training/，PyTorch 与 SVM joblib）
        └─ 外部模型子进程（services/runner_external.py + adapters/*.yml，含可选推理入口）
 ```
 
-更完整的组件、数据流和数据库表说明见 [docs/architecture.md](docs/architecture.md)。
+更完整的组件、数据流、44 张表说明和部署边界见 [docs/architecture.md](docs/architecture.md)；服务器部署步骤见 [docs/deployment.md](docs/deployment.md)。
 
 ## 目录结构
 
@@ -104,47 +124,62 @@ FastAPI（backend/hsi_platform）
 HISplatform/
 ├── backend/hsi_platform/
 │   ├── main.py                 # FastAPI 应用、静态页面、SPA 回退、后台线程启动
-│   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*，含磁盘/登录/保留阈值）
+│   ├── config.py               # pydantic-settings 配置（HISPLATFORM_*，含安全/可观测性/限流/配额/备份阈值）
 │   ├── db.py                   # SQLite 引擎、会话、PRAGMA、Alembic 初始化/旧库兼容
-│   ├── models.py               # SQLAlchemy 3NF 模型（42 张表）
+│   ├── models.py               # SQLAlchemy 3NF 模型（44 张表）
 │   ├── schemas.py              # 请求/响应 Pydantic 模型
 │   ├── runner.py               # 单个 run 的子进程入口（训练/推理分派）
 │   ├── catalog.py              # 已知数据集目录与类别名
 │   ├── data/
 │   │   └── reference_protocols.json
-│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/files/auth/users/agent 路由
-│   ├── services/               # 对象存储、入库、split、调度、适配器、记录、对比、论文库、知识图谱、agent、maintenance、retention
+│   ├── api/                    # system/datasets/models/runs/groups/comparisons/papers/knowledge/auth/users/agent/observability 等路由
+│   ├── services/               # 对象存储、入库、split、调度、适配器、论文库、知识图谱、agent（含 llm_*/workflows）、observability、rate_limit、quotas、maintenance、retention
 │   └── training/               # 原生模型、pipeline、trainer、inference、metrics
 ├── frontend/
 │   ├── components/             # BoardUI 免费组件（源码自有，@/ 别名引用），含 agent 页面组件
 │   ├── pages/                  # Dashboard/Datasets/Models/Papers/Knowledge/Agent/Runs/NewRun/Compare/...
-│   ├── lib/                    # REST + SSE 客户端、storage 磁盘水位工具与格式化工具
+│   ├── lib/                    # REST + SSE 客户端、error-reporting、llm 格式化、storage 与格式化工具
 │   ├── src/
 │   │   ├── layout/AppFrame.tsx # 侧栏 + 面包屑 + 页面头部 + 内容居中
-│   │   └── components/         # 图表、运行表格、DiskWarning、通用 Surface/StatusChip 等
+│   │   └── components/         # 图表、运行表格、DiskWarning、ErrorBoundary、通用 Surface/StatusChip 等
 │   ├── scripts/ui-smoke.mjs    # Playwright 页面验收
 │   ├── styles/globals.css      # BoardUI 设计 token
 │   ├── vitest.config.ts        # vitest 配置（npm test）
-│   └── vite.config.ts          # 开发端口 5174，代理 /api -> 127.0.0.1:8010
+│   └── vite.config.ts          # 开发端口 5174，代理 /api -> 127.0.0.1:8010；构建拆包配置
 ├── adapters/                   # 外部模型 YAML 适配器（指向 vendor 源码副本）
 ├── vendor/models/              # 19 个外部模型的源码副本（不含数据/权重/输出）
+├── deploy/
+│   ├── install-systemd.sh      # systemd/logrotate/可选 nginx 安装脚本（--dry-run 等）
+│   ├── systemd/                # hisplatform.service / backup service / 每日 03:30 timer 模板
+│   ├── nginx/                  # hisplatform.conf.in（TLS 反代、SSE/WebSocket、/metrics 仅本机）
+│   ├── logrotate/              # hisplatform.in（var/logs/*.log 轮转）
+│   ├── docker/model-runner/    # 外部模型运行时 Dockerfile（原 docker/model-runner 迁移而来）
+│   └── README.md               # 部署模板说明
 ├── alembic.ini                 # Alembic 配置（数据库 URL 由 config.py 解析）
-├── migrations/                 # Alembic 迁移脚本（基线 0001，42 张业务表）
+├── migrations/                 # Alembic 迁移脚本（0001 基线 42 表 + 0002 新增 2 表 = 44 表）
 ├── scripts/                    # 环境、MinIO、启动/停止、数据入库、backup/restore、check_consistency、export_openapi
-├── tests/                      # pytest 自动化测试（115 个用例）
-├── .github/workflows/ci.yml    # CI：后端 pytest + OpenAPI 检查；前端 lint/test/build
+├── scripts/README.md           # 脚本索引与说明
+├── tests/                      # pytest 自动化测试（158 个用例）
+├── .github/
+│   ├── workflows/ci.yml        # CI：后端 pytest+覆盖率 + OpenAPI 检查；前端 lint/test/build；Playwright E2E
+│   ├── workflows/security.yml  # CodeQL（python/js-ts）+ PR Dependency Review
+│   ├── workflows/release.yml   # v* tag 构建 Python dist + frontend-dist.tar.gz 并发布 Release
+│   ├── dependabot.yml          # pip/npm/github-actions/docker 依赖更新
+│   └── constraints.txt         # CI 关键包固定版本
 ├── docs/
-│   ├── architecture.md         # 架构、数据流、3NF、对象存储布局
-│   ├── backup-restore.md       # 备份、恢复与一致性巡检
+│   ├── architecture.md         # 架构、数据流、44 张 3NF 表、可观测性/安全/个人 API、部署
+│   ├── deployment.md           # 单机服务器部署手册（systemd/nginx/TLS/备份/监控/排障）
+│   ├── backup-restore.md       # 备份、恢复、一致性巡检与 API Key 密钥备份
 │   ├── model-matrix.md         # 模型就绪与能力矩阵
-│   ├── openapi.json            # OpenAPI 契约快照（81 paths）
+│   ├── openapi.json            # OpenAPI 契约快照（93 paths）
 │   └── report/                 # 组会汇报材料：讲稿、截图、五张图（drawio / png / svg）
 ├── 日志/                       # 编号工作日志
-├── var/                        # 本地运行时目录（gitignore，含 backups/）
+├── var/                        # 本地运行时目录（gitignore，含 backups/、objects/、agent-llm.key 等）
 ├── data/
 │   ├── dataset/                # 项目内数据集副本（gitignore）
 │   ├── literature/             # 模型论文 PDF 本地副本（gitignore；论文库可一键导入）
 │   └── tmp/、cache/            # 上传临时目录/缓存
+├── CHANGELOG.md                # 更新日志（Keep a Changelog）
 ├── pyproject.toml
 ├── environment.txt
 └── README.md / README.zh-CN.md
@@ -306,11 +341,28 @@ uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 PYTHONPATH=backend uvicorn hsi_platform.main:app --host 127.0.0.1 --port 8010
 ```
 
+### 服务器部署
+
+生产/实验室服务器建议使用 `deploy/` 下的 systemd + nginx 模板和安装脚本，而不是长期依赖 `scripts/start.sh`：
+
+```bash
+# 预览渲染结果（不写 /etc，不需要 root）
+bash deploy/install-systemd.sh --dry-run
+
+# 正式安装（需 root；按需加 --with-nginx、--server-name、--ssl-cert/--ssl-key 等）
+sudo bash deploy/install-systemd.sh --with-nginx --server-name <域名或IP> \
+  --ssl-cert <证书路径> --ssl-key <私钥路径>
+```
+
+完整前置条件、TLS 证书、防火墙、升级回滚和排障步骤见 [docs/deployment.md](docs/deployment.md)，模板占位符说明见 [deploy/README.md](deploy/README.md)。
+
 ### 备份、恢复与一致性巡检
 
 ```bash
-# 备份 SQLite 与对象存储到 var/backups/<UTC时间戳>/
+# 备份 SQLite 与对象存储到 var/backups/<UTC时间戳>/（也可设置 HISPLATFORM_BACKUP_BASE）
 bash scripts/backup.sh
+# 备份成功后仅保留最近 7 份时间戳备份（仅清理 YYYYMMDDTHHMMSSZ 目录，跳过 pre-restore-*）
+bash scripts/backup.sh --keep 7
 
 # 停止平台后恢复（恢复脚本拒绝在 API 存活时执行）
 bash scripts/stop.sh
@@ -324,7 +376,7 @@ python scripts/check_consistency.py --json
 python -m hsi_platform.cli prune --dry-run
 ```
 
-详细步骤、`manifest.json` 校验、预恢复快照、本地/MinIO 对象存储差异和 `--fix` 风险见 [docs/backup-restore.md](docs/backup-restore.md)。保留策略由后台 worker 在 API 启动时运行一次、之后每 6 小时运行一次，默认阈值见“配置说明”。备份不包含 `.env` 或任何凭据。
+详细步骤、`manifest.json` 校验、预恢复快照、本地/MinIO 对象存储差异和 `--fix` 风险见 [docs/backup-restore.md](docs/backup-restore.md)。保留策略由后台 worker 在 API 启动时运行一次、之后每 6 小时运行一次，默认阈值见“配置说明”。备份不包含 `.env`、凭据或个人 API 加密密钥（`HISPLATFORM_AGENT_SECRET_KEY` / `var/agent-llm.key`），后者需单独备份。
 
 ## 配置说明
 
@@ -348,6 +400,28 @@ python -m hsi_platform.cli prune --dry-run
 | `HISPLATFORM_TMUX_SESSION_PREFIX` | `hsi-run` | tmux 会话名前缀 |
 | `HISPLATFORM_AUTH_SESSION_DAYS` | `7` | 登录会话有效天数 |
 | `HISPLATFORM_AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `HISPLATFORM_SECURITY_HEADERS_ENABLED` | `true` | 开启安全响应头（X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy/COOP/CSP/HSTS） |
+| `HISPLATFORM_CONTENT_SECURITY_POLICY` | 内置默认策略 | 覆盖默认 CSP；`/orca*` 路径自动跳过 CSP |
+| `HISPLATFORM_HSTS_ENABLED` | `true` | HTTPS 或 `X-Forwarded-Proto: https` 时下发 HSTS |
+| `HISPLATFORM_CORS_ORIGINS` | `[]` | 允许跨域的 origin JSON 数组；同源/开发代理保持空即可 |
+| `HISPLATFORM_TRUSTED_PROXIES` | `""` | 逗号分隔可信代理 IP/CIDR；命中时才信任 `X-Forwarded-For`/`X-Real-IP`，同机 nginx 设 `127.0.0.1` |
+| `HISPLATFORM_ACCESS_LOG_ENABLED` | `true` | 输出访问日志（不记录 query string） |
+| `HISPLATFORM_LOG_JSON` | `false` | 输出单行 JSON 结构日志（含 request_id） |
+| `HISPLATFORM_METRICS_ENABLED` | `true` | 开启 Prometheus `/metrics`（关闭返回 404） |
+| `HISPLATFORM_METRICS_TOKEN` | `""` | `/metrics` 令牌；空时仅允许回环访问，非空时需 `Authorization: Bearer`（不接受 `?token=`） |
+| `HISPLATFORM_ALERT_WEBHOOK_URL` | `""` | 告警 Webhook；空时仅写日志不发送外部请求 |
+| `HISPLATFORM_ALERT_CHECK_INTERVAL_SECONDS` | `60` | 后台告警检查周期（秒） |
+| `HISPLATFORM_ALERT_MIN_INTERVAL_SECONDS` | `300` | 同类型/级别告警的最小发送间隔（秒） |
+| `HISPLATFORM_RATE_LIMIT_ENABLED` | `true` | 通用 API 限流总开关 |
+| `HISPLATFORM_API_RATE_LIMIT_PER_MINUTE` | `600` | general 桶每分钟上限；0 关闭该桶 |
+| `HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE` | `60` | heavy（非 GET 写请求）桶每分钟上限；0 关闭该桶 |
+| `HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE` | `30` | upload（上传/导入）桶每分钟上限；0 关闭该桶 |
+| `HISPLATFORM_USER_STORAGE_QUOTA_GB` | `0` | 每用户存储配额（GB，0 不限）；超限 413；模型包暂不计入已用统计 |
+| `HISPLATFORM_MAX_ACTIVE_RUNS_PER_USER` | `0` | 每用户最大活跃 run 数（queued/starting/running/cancelling，0 不限）；超限 429 |
+| `HISPLATFORM_AGENT_SECRET_KEY` | `""` | 个人 API Key 的 Fernet 加密密钥来源；空时使用/生成 `var/agent-llm.key`（600），需单独备份 |
+| `HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS` | `""` | 允许个人 API Base URL 指向本机/内网/保留地址的主机/IP/CIDR 白名单（逗号分隔）；默认拒绝 SSRF 目标，仅本地模型网关才需显式配置 |
+| `HISPLATFORM_BACKUP_BASE` | `var/backups` | 备份基准目录（脚本/systemd 备份 unit 使用） |
+| `HISPLATFORM_BACKUP_KEEP` | `0` | 备份默认保留份数；`--keep` 优先，`0` 不清理（systemd 安装默认 7） |
 | `HISPLATFORM_LOGIN_MAX_FAILURES` | `5` | 登录限流窗口内最大失败次数；设为 0 可关闭限流 |
 | `HISPLATFORM_LOGIN_FAILURE_WINDOW_MINUTES` | `15` | 登录失败滑动窗口长度（分钟） |
 | `HISPLATFORM_LOGIN_LOCKOUT_MINUTES` | `15` | 触发限流后的锁定时长（分钟） |
@@ -362,7 +436,7 @@ python -m hsi_platform.cli prune --dry-run
 | `HISPLATFORM_API_HOST` | `127.0.0.1` | API 监听地址 |
 | `HISPLATFORM_API_PORT` | `8010` | API 端口（`.env` 示例） |
 
-`config.py` 默认端口为 8000，`.env` 中设置为 8010；`scripts/start.sh` 和 `scripts/dev.sh` 加载 `.env` 后使用 8010。磁盘水位、登录限流和保留阈值都可在 `.env` 中覆盖，修改后重启 API；登录限流状态保存在 API 进程内存中，重启会清空。
+`config.py`、`scripts/start.sh` 与部署脚本默认端口均为 8010；`scripts/start.sh` 和 `scripts/dev.sh` 加载 `.env` 后使用 8010。磁盘水位、登录限流、保留阈值、安全响应头、可信代理、可观测性、API 限流、配额、备份基准/保留份数等都可以在 `.env` 覆盖，修改后重启 API（systemd 用 `systemctl restart hisplatform.service`）。登录/API 限流与告警节流状态保存在 API 进程内存中，重启会清空。`HISPLATFORM_AGENT_SECRET_KEY` 请使用随机长字符串并通过环境变量/受限 EnvironmentFile 提供，不要提交到 Git；未设置时自动生成 `var/agent-llm.key`（权限 600），两者都需与数据库备份分开保存。
 
 ## 界面页面
 
@@ -370,17 +444,17 @@ python -m hsi_platform.cli prune --dry-run
 | --- | --- | --- |
 | 仪表盘 | `/` | 数据集/模型/实验计数，对象存储与 GPU 状态、磁盘使用率状态与告警条，最近/运行中/OA 最高的实验，按用户切换的贡献热力图，当前队列（可点击切换调度队列 / tmux 会话，含所属用户） |
 | 数据集 | `/datasets` | 搜索、从源目录入库、上传文件或 ZIP/TAR 压缩包（自动解压）、预览缩略图；卡片显示数据集发布时间；管理员可在详情页删除数据集 |
-| 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、发布时间、RGB/GT 预览、来源论文、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改） |
+| 数据集详情 | `/datasets/:id` | 版本、形状、波段、类别、标注像素、发布时间、RGB/GT 预览、来源论文、文件列表、split 创建/删除、类别名展示（可通过 PATCH API 修改）；可编辑用户可使用「AI 诊断」（个人 API）查看质量问题、风险与建议步骤 |
 | 模型库 | `/models` | 按 family 分组；同一基模型下展示不同代码变体（来自模型文件夹）；卡片显示期刊与发表年份；支持关键词、期刊来源、发表年份筛选；同步注册表、环境自检（doctor）；管理员可删除模型（从库移除，历史保留） |
-| 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF） |
+| 模型详情 | `/models/:id` | 来源、入口、Python、适配器、能力、该模型的历史 run、对应文献（标题/作者/期刊/DOI，可打开本地 PDF）；可编辑用户可使用「AI 诊断」获取就绪度评估、问题与测试计划 |
 | 模型资产 | `/model-assets` | 按基模型分组；支持按基模型、数据集、日期和关键词筛选；展开查看代码变体和模型资产（数据集/种子/参数），重命名、下载 checkpoint、回到实验；管理员可删除模型资产 |
 | 论文库 | `/papers` | 上传单个 PDF 或 ZIP/TAR 压缩包并自动识别元数据与中科院分区；平台按文件 SHA-256、正文指纹、DOI 和标题去重，并提供「检查重复」报告；一键导入 `data/literature/` 已有文献；按期刊、年份、分区、标签、阅读状态和收藏筛选；关键词自动提取，卡片/详情可见，点击卡片关键词填入搜索框；搜索标题、作者、期刊、关键词、摘要、笔记和 PDF 正文，支持模糊匹配；列表每页 18 篇分页；卡片可收藏、编辑和删除 |
 | 知识库 | `/knowledge` | 论文—作者—期刊/会议—标签—关键词—年份—分区知识图谱；Obsidian 风格力导向画布，节点可拖拽、关联跟随、平移缩放、标签避让；类型筛选、节点详情、实体索引搜索/分页；每 15 秒自动检查更新；导出 Obsidian 兼容 Markdown 仓库 |
-| 智能体 | `/agent` | 嵌入 Orca 自带完整 Web 客户端（Claude/Codex/OpenCode、终端、worktree、插件等）；平台负责运行时检测、仓库注册和配对链接；另提供受控的文献补全、数据集桥接和模型诊断 API |
-| 论文详情 | `/papers/:id` | 内嵌 PDF 阅读；切换阅读状态、收藏、编辑元数据、编辑并保存阅读笔记；打开原文/下载 PDF/删除 |
+| 智能体 | `/agent` | 两个分段：「Orca 智能体」嵌入 Orca 自带完整 Web 客户端（Claude/Codex/OpenCode、终端、worktree、插件等；平台负责运行时检测、仓库注册和配对链接）；「个人 API 与走账」配置服务商/Base URL/模型/API Key/参考价/币种/月度预算、测试连接、查看个人月度费用与调用明细，管理员可查看全用户分账表；另提供受控的文献补全、数据集桥接和模型诊断 API |
+| 论文详情 | `/papers/:id` | 内嵌 PDF 阅读；切换阅读状态、收藏、编辑元数据、编辑并保存阅读笔记；可编辑用户可使用「AI 校对/补全」只补空白字段与建议标签（不覆盖已有字段/status/title/notes）；打开原文/下载 PDF/删除 |
 | 实验列表 | `/runs` | 先选模型，再按数据集、日期、状态筛选；搜索覆盖名称、模型、数据集和备注；参数使用可折叠表单，可添加多个参数条件（同时满足）；表头可点击按正序/逆序排序，创建时间显示完整年月日时分秒；模型/数据集、备注分列显示，并支持多选显示列（本地记忆）；管理员可多选批量删除，确认弹窗 5 秒倒计时后按钮才可用 |
 | 新建实验 | `/runs/new` | 先按类型筛选并选择模型，再多选该模型支持的数据集（每个数据集分别创建实验），然后选择已有或新建 split、动态参数、seed/重复次数、设备、stage/tags/notes |
-| 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、按模型能力显示推理按钮（原生 PyTorch/SVM，或已配置 `inference.entry` 的外部模型） |
+| 实验详情 | `/runs/:id` | OA/AA/Kappa/Best epoch/耗时、资源开销（GPU 显存/利用率、CPU/内存峰值）、训练曲线、逐类精度、混淆矩阵、产物、日志、取消/重试/删除、按模型能力显示推理按钮（原生 PyTorch/SVM，或已配置 `inference.entry` 的外部模型）；可编辑用户可使用「AI 分析」获取亮点、关注点、后续实验与参数建议 |
 | 实验组 | `/groups/:id` | 多 seed 聚合（mean/std/min/max）与各 run |
 | 对比中心 | `/compare`、`/compare/:id` | 模型 → 实验记录 → 数据集/日期/参数筛选，选 2–8 个 run 对比指标、曲线、逐类精度、混淆矩阵、分类图和配置差异 |
 | 我的账号 | `/account` | 当前用户资料：显示名称、修改密码（显示统一密码提示） |
@@ -432,6 +506,15 @@ python -m hsi_platform.cli prune --dry-run
 - 查看 summary table、训练曲线、逐类精度热图、混淆矩阵、分类图和配置差异。
 - 如果所选 run 的 split 指纹不同，会提示“指标不可直接横向比较”；数据集不同也会提示。
 - 可保存对比，之后在 `/compare/:id` 打开；支持 JSON、CSV、Markdown 导出。
+
+### 5. 个人 API 与 AI 流程工作流
+
+1. 进入侧栏「智能体 → 个人 API 与走账」，选择服务商（deepseek/openai/anthropic/google/moonshot/qwen/zhipu/custom），填写 Base URL、模型、API Key、币种、输入/输出参考价（每百万 token）与月度预算（0 不限），保存配置；API Key 加密保存，界面只显示 `****abcd` 掩码，留空保存会保留旧 Key。
+2. 点击「测试连接」会用已保存配置发送一次最小请求（operation=`config:test`），结果展示回复、延迟、token 与估算费用，并计入个人走账。测试连接要求先保存配置。
+3. 在论文详情点「AI 校对/补全」、数据集/模型详情点「AI 诊断」、实验详情点「AI 分析」。平台会先创建 `AgentTask`（kind `llm_paper`/`llm_dataset`/`llm_model`/`llm_run`），再用当前用户的个人 API 调用上游模型，并把本次用量与费用独立写入 `agent_usage_events`。论文工作流只填空白的 authors/venue/year/doi/abstract，并最多添加 5 个不重复建议标签，**不覆盖已有字段，不修改 status/title/notes/url**；API 调用 `POST /api/agent/workflows/paper/{id}?apply=false` 可只预览建议。
+4. 结果弹窗展示摘要、诊断/分析条目、建议标签/笔记、已写回字段与本次 token/费用；失败提示会把 400（未配置/停用/Key 解密失败）/402（月度预算用尽）/404（目标不存在）/502（上游服务异常）转成中文引导。
+5. 「我的走账」按月展示请求数、token、估算费用、预算进度与调用明细；管理员额外看到「管理员走账总览」，按用户汇总配置、本月费用/预算使用、累计费用与最近使用时间。费用是按配置参考价估算，实际扣费以服务商账单为准。
+6. 个人 API 只适用于平台流程智能体与 `/api/agent/llm/*`；Orca 页签的内嵌客户端仍使用本机 Orca 运行时进行对话/终端操作，两者配置与账本相互独立。
 
 ## 模型集成状态
 
@@ -545,14 +628,16 @@ python scripts/import_history.py --apply
 - **活跃时间**：每次请求更新 `user_sessions.last_seen_at`，写入按 `HISPLATFORM_LAST_SEEN_UPDATE_SECONDS`（默认 300 秒）节流，避免高频轮询写 SQLite。
 - **用户管理**：管理员从左下角团队菜单进入「用户与权限」独立页面，添加用户、调整角色、停用账号和重置密码；侧栏导航不单列入口。点击左下角头像直接进入「我的账号」。
 - **实验室共享**：数据集和模型库对登录用户共享；实验记录显示创建者；所有写操作经过后端角色校验，不能仅靠隐藏按钮。
-- **接口**：`/api/auth/*`、`/api/users` 为认证/用户接口；其余 `/api/*` 需要登录，`/api/health` 保持公开。
+- **接口**：`/api/auth/*`、`/api/users` 为认证/用户接口；其余 `/api/*` 需要登录，`/api/health`、`/api/health/detailed`、`/metrics`（按规则）与 `POST /api/client-errors` 保持公开。`/api/system` 的 `security` 段与 `warnings` 汇总当前安全配置风险。
+- **配额**：`GET /api/auth/quota` 返回当前用户存储已用/配额/剩余与数据集/run/论文分类明细，管理员可传 `user_id` 查询他人；超存储配额返回 413，超每用户活跃 run 并发返回 429。
+- **个人 API 与走账**：每个编辑者（admin/researcher）可在「智能体 → 个人 API 与走账」配置个人模型 API；只读用户不能配置或调用，管理员可查看全用户走账总览。API Key 用 Fernet 加密存于 `user_llm_configs`，密钥来自 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key`（权限 600），接口只返回 `****abcd` 掩码；每次调用（成功或失败）写入 `agent_usage_events`，按 UTC 自然月统计预算，超预算返回 402。个人 API 仅用于平台工作流与 `/api/agent/llm/*`，与 Orca 自身对话无关。
 - 密码使用 PBKDF2-SHA256 加盐哈希，用户和会话分别存于 `users` / `user_sessions` 表；不在配置文件里保存明文密码。
 
 ## 项目边界与只读原则
 
 - **原始数据只读**：外部数据集、模型仓库和历史结果目录只在复制/导入时读取；平台运行默认使用 `data/dataset` 和 `vendor/models/compare`，不写回、不修改原文件。
 - **模型代码副本**：19 个外部模型源码复制到 `vendor/models/compare/`，适配器和容器只使用副本；后续适配修改只改副本。
-- **结果落在项目内**：SQLite 在 `var/hsi.db`，MinIO 对象在 `var/minio-data/`，运行工作目录在 `var/work/`，缓存和日志在 `var/cache/`、`var/logs/`；这些目录都在项目内且已 gitignore。
+- **结果落在项目内**：SQLite 在 `var/hsi.db`，MinIO 对象在 `var/minio-data/`，本地对象存储在 `var/objects/`，运行工作目录在 `var/work/`，缓存和日志在 `var/cache/`、`var/logs/`，模型包解压在 `var/model_packages/`，个人 API 加密密钥文件在 `var/agent-llm.key`（权限 600）；这些目录都在项目内且已 gitignore，密钥文件需单独妥善备份。
 - **历史结果复制而非引用**：历史实验的指标写入本项目数据库，结果文件、日志、分类图和 checkpoint 复制进本项目 MinIO；原结果目录保持不变。
 - **容器只负责环境**：`hsi-model-runner:cu118` 镜像只提供 Python/CUDA 依赖，不包含也不修改原始模型仓库。
 
@@ -561,9 +646,10 @@ python scripts/import_history.py --apply
 ### 数据库
 
 - SQLite 文件：`var/hsi.db`；WAL 模式，外键开启。
-- 42 张 ORM 业务表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签/正文、用户/会话、对比/关联/选项、审计日志、agent 适配任务、平台设置。
+- 44 张 ORM 业务表，按 3NF 拆分：文件、数据集/版本/类别/文件关联、split/参数/逐类统计/划分预设、模型/参数/默认值/能力/属性、run/组/参数/标签/摘要/指标/逐类指标/混淆矩阵/产物/checkpoint/资源开销、论文库/标签/正文、用户/会话、对比/关联/选项、审计日志、agent 适配任务、平台设置、个人 LLM 配置（`user_llm_configs`）、LLM 用量账本（`agent_usage_events`）。
 - 数组和二进制不入库：数据库只保存对象键、SHA-256、大小、业务参数和指标。
-- 迁移：`alembic.ini` + `migrations/`（基线 `0001`，与 42 张 ORM 表一致）；`init_db()` 对空库执行 `upgrade head`，对没有 `alembic_version` 的旧库先补齐历史列/索引再 `stamp 0001`，已有版本则 `upgrade head`。旧库中不属于 ORM 的遗留表（如历史版本的 `agent_sessions`、`agent_messages`）或未引用/缺失的 FileRecord 与孤儿对象不会被自动清理，`scripts/check_consistency.py` 会报告它们；`--fix` 只删除未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
+- 迁移：`alembic.ini` + `migrations/`（`0001` 基线创建 42 张 ORM 业务表，`0002_agent_llm` 新增 `user_llm_configs`、`agent_usage_events` 2 张，共 44 张；当前本地库 `alembic_version=0002`，连同 `alembic_version` 共 45 张 SQLite 表）。`init_db()` 对空库执行 `upgrade head`，对没有 `alembic_version` 的旧库先补齐历史列/索引再 `stamp 0001` 并继续 `upgrade head`，已有版本则 `upgrade head`。旧库中不属于 ORM 的遗留表（如历史版本的 `agent_sessions`、`agent_messages`）或未引用/缺失的 FileRecord 与孤儿对象不会被自动清理，`scripts/check_consistency.py` 会报告它们；`--fix` 只删除未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
+- `user_llm_configs` 每用户 1 行（user_id UNIQUE），保存 provider/base_url/model/api_key_encrypted/api_key_last4/价格/币种/月度预算/enabled；`agent_usage_events` 记录每次调用的 provider/model/operation/tokens/费用/币种/价格快照/status/error/request_id/meta/created_at，按 `(user_id, created_at)` 索引。
 - 完整表清单、字段和关系见 [docs/architecture.md](docs/architecture.md#5-数据库-3nf-设计)。
 
 ### 对象存储
@@ -675,18 +761,25 @@ doctor:
 
 ## 测试与验证
 
-后端 pytest 共 **115** 个用例（原 52 + 本轮新增 63：认证安全 12、一致性巡检 13、迁移 10、保留策略 11、备份脚本 5、SVM 推理 4、外部推理 6、OpenAPI 契约 2），覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）、知识图谱/Obsidian 导出，以及认证安全、巡检、迁移、保留策略、SVM/外部推理和 OpenAPI 契约。前端 vitest 共 **6 个测试文件、43 个用例**（format/cx/tags/storage/papers meta/password-policy），`npm run lint` 为 0 errors、0 warnings。GitHub Actions CI（`.github/workflows/ci.yml`）在 push/PR 时运行后端 Python 3.10 + CPU torch + pytest + OpenAPI 契约检查，以及前端 Node 22 + `npm ci` + lint + test + build。
+后端 pytest 共 **158** 个用例（原 115 + 本轮新增 43：agent_llm 15、observability 8、rate_limit 8、quotas 11、备份脚本 1），覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库（压缩包、去重、分区/关键词筛选、内容/模糊搜索）、知识图谱/Obsidian 导出，以及认证安全、巡检、迁移、保留策略、SVM/外部推理、OpenAPI 契约、个人 API 加密/配置/走账/预算/工作流、安全响应头/可信代理/请求 ID/JSON 日志/metrics/告警 Webhook/客户端错误上报、通用限流与存储/并发配额。**说明**：本机环境偶尔会在 pytest 汇总后被外部 `SIGKILL(137)`，逐文件运行时 158 个用例全部通过；不把“一次全量单进程稳定通过”作为结论。前端 vitest 共 **8 个测试文件、73 个用例**（format/cx/tags/storage/papers meta/password-policy/error-reporting/llm），`npm run lint` 为 0 errors、0 warnings，`npm run build` 通过（路由懒加载与依赖分包后入口约 128.6KB，无 >500KB 警告）。
+
+GitHub Actions CI（`.github/workflows/ci.yml`）在 push/PR 时运行：
+- `backend`：Python 3.10 + CPU torch，`pytest --cov=hsi_platform --cov-report=term-missing --cov-fail-under=55`（实测总覆盖率约 67%），并执行 OpenAPI 快照检查；
+- `frontend`：Node 22.12.0 + `npm ci` + lint + test + build；
+- `e2e`：构建前端、用临时隔离 `HISPLATFORM_ROOT_DIR` + `HISPLATFORM_AUTH_DISABLED=1` + local 存储启动 8031 端口后端，运行 Playwright `ui-smoke` 并上传 `var/ui-smoke` artifact。
+- `.github/workflows/security.yml`：CodeQL（python + javascript-typescript）与 PR Dependency Review（high 级别失败）；`.github/workflows/release.yml`：`v*` tag 构建 Python dist 与 `frontend-dist.tar.gz` 并 `gh release create/upload`；`.github/dependabot.yml`：pip/npm/github-actions 每周、docker 每月检查；`.github/constraints.txt` 固定 FastAPI/Pydantic/SQLAlchemy/Alembic/cryptography 等关键包版本。
 
 已有验证包括：
 
 - synthetic 数据集 → split → 原生 MLP 训练 → metrics/checkpoints/classification map → inference 全流程。
 - SVM joblib checkpoint 推理端到端（`tests/test_svm_inference.py`）。
-- API 端点响应（`/api/health`、数据集/模型/实验/对比接口）。
+- API 端点响应（`/api/health`、`/api/health/detailed`、`/metrics`、数据集/模型/实验/对比/智能体接口）。
 - 前端构建：`cd frontend && npm run build`（`tsc -b` + Vite）。
-- 前端单测与静态检查：`cd frontend && npm test`、`npm run lint`。
-- OpenAPI 契约快照：`docs/openapi.json`（81 paths），`python scripts/export_openapi.py --check` 校验与当前 FastAPI schema 一致。
-- Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`。
-- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 42 张 ORM 业务表；Alembic 基线 `0001` 与之一致，`tests/test_migrations.py` 覆盖升级/降级/旧库 stamp。
+- 前端单测与静态检查：`cd frontend && npm test`（8 文件 73 用例）、`npm run lint`（0/0）。
+- OpenAPI 契约快照：`docs/openapi.json`（**93 paths**，约 144 KB），`python scripts/export_openapi.py --check` 校验与当前 FastAPI schema 一致。
+- Playwright UI 验收：`cd frontend && npm run ui-smoke`，检查所有页面、模型/数据集详情、对比结果、导入弹窗、移动端导航和横向溢出，截图与报告输出到 `var/ui-smoke/`；CI E2E job 已自动运行该冒烟。
+- 数据库与 ORM 元数据一致性检查：`models.py` 的 `Base.metadata` 定义 44 张 ORM 业务表；Alembic 基线 `0001`（42 张）与 `0002`（+2 张）与之一致，`tests/test_migrations.py` 覆盖升级/降级/旧库 stamp。
+- 部署与可观测性实测：当前本地库 `alembic_version=0002`、同步 45 张 SQLite 表（44 ORM 业务表 + `alembic_version`）；`/api/health`、`/api/health/detailed`、`/metrics` 已启动验证通过（磁盘 warning 时 detailed 仍正常返回并可报告 level）。
 - 一致性巡检：`python scripts/check_consistency.py` 检查缺失对象、孤儿对象、未引用 FileRecord 和遗留表；本地旧库可能报告历史遗留空表（如 `agent_sessions`/`agent_messages`）、未引用且对象缺失的 FileRecord 与孤儿对象，`--fix` 只删除未引用且对象缺失的 FileRecord，遗留表和孤儿对象需人工确认后处理。
 - 测试隔离：`tests/conftest.py` 使用 `HISPLATFORM_ROOT_DIR`（兼容旧 `HISPLATFORM_ROOT`）把测试数据库、对象、缓存、日志和临时目录隔离到临时目录，不写真实 `data/tmp`。
 
@@ -696,8 +789,8 @@ doctor:
 # 后端语法/导入检查
 python -m compileall -q backend/hsi_platform
 
-# 后端测试与 OpenAPI 契约检查
-python -m pytest -q
+# 后端测试（覆盖率门槛与 CI 一致）与 OpenAPI 契约检查
+python -m pytest -q --cov=hsi_platform --cov-report=term-missing --cov-fail-under=55
 python scripts/export_openapi.py --check
 
 # 一致性巡检与保留策略预览
@@ -709,18 +802,22 @@ cd frontend
 npm run lint
 npm test
 npm run build
-npm run ui-smoke   # 需要 API 已在 8010 运行
+npm run ui-smoke   # 需要 API 已在 8010/对应 HISPLATFORM_URL 运行
 
-# API 健康检查（服务启动后）
+# API 健康、详细健康、安全姿态与指标（服务启动后）
 curl -fsS http://127.0.0.1:8010/api/health
+curl -fsS http://127.0.0.1:8010/api/health/detailed
+curl -fsS http://127.0.0.1:8010/api/system
+curl -fsS http://127.0.0.1:8010/metrics | head
 ```
 
 后续建议补充：
 
 - 外部模型推理适配器逐个配置 `inference:`（19 个适配器目前均未配置）并在真实模型/数据集上验证。
 - 真实 GPU 环境下的 SVM/2D-CNN/3D-CNN/HybridSN 训练与推理 smoke，以及演示 exe 在真实 Windows 机器上的双击验证。
-- 前端表单提交、拖拽上传等交互的 E2E 测试。
-- 备份/恢复脚本在 MinIO 后端和大数据量下的恢复演练，以及保留策略在长期运行库上的观察。
+- 表单提交、拖拽上传、个人 API/工作流等交互的完整 E2E（现有 Playwright 主要为页面 smoke）。
+- 备份/恢复脚本在 MinIO 后端、大数据量以及个人 API 密钥轮换场景下的恢复演练，以及保留策略在长期运行库上的观察。
+- 多节点/PostgreSQL/外部任务队列与集中式日志/Prometheus/Grafana 接入（单机部署模板见 `docs/deployment.md`）。
 
 ## 故障排查
 
@@ -732,6 +829,13 @@ curl -fsS http://127.0.0.1:8010/api/health
 | 对象存储显示 `local-fallback` | MinIO 不可达，平台已回退到 `var/objects/`；修复 MinIO 后重启 API；此前写入本地对象的记录不会自动迁移 |
 | 磁盘告警 / 磁盘已满 | 查看 `/api/storage` 的 `storage.disk`（`percent_used`/`level`）和 `storage.warnings`；清理旧备份、`data/tmp`、`var/work`、`var/cache` 或迁移数据；可用 `python -m hsi_platform.cli prune --dry-run` 预览保留策略；仍不足时调整 `HISPLATFORM_DISK_WARN_PERCENT`/`HISPLATFORM_DISK_CRITICAL_PERCENT` 或扩容 |
 | 登录返回 429 | 触发登录失败限流（默认 15 分钟内 5 次失败锁定 15 分钟）；按响应 `Retry-After` 等待，或由管理员确认账号状态；限流状态在 API 进程内存中，重启 API 会清空；检查 `HISPLATFORM_LOGIN_*` 配置 |
+| 普通接口返回 429 | 触发通用 API 限流（general 600/min、heavy 写 60/min、upload 30/min）；查看 `Retry-After`/`X-RateLimit-*`，等待窗口恢复或调整 `HISPLATFORM_API_RATE_LIMIT_PER_MINUTE`/`HISPLATFORM_HEAVY_RATE_LIMIT_PER_MINUTE`/`HISPLATFORM_UPLOAD_RATE_LIMIT_PER_MINUTE`（0 关闭对应桶，`HISPLATFORM_RATE_LIMIT_ENABLED=false` 全关）；若所有客户端共享同一 IP，确认 `HISPLATFORM_TRUSTED_PROXIES=127.0.0.1` 且 nginx 转发 `X-Forwarded-For`/`X-Real-IP` |
+| 接口返回 413 / 配额不足 | 用户存储配额 `HISPLATFORM_USER_STORAGE_QUOTA_GB` 超限（错误详情含已用/配额/本次需要）；查看 `GET /api/auth/quota` 分类明细，清理或由管理员调整配额；模型包只在导入入口检查、暂不计入已用统计；无 owner 的历史共享数据不计入个人配额 |
+| 个人 API / AI 工作流调用失败 | `400`：未配置/已停用/API Key 解密失败或参数校验失败，到「智能体 → 个人 API 与走账」重新保存并测试连接；`402`：本月预算用尽（按 UTC 自然月与配置币种统计）；`404`：目标论文/数据集/模型/实验不存在；`502`：上游 LLM HTTP/网络/响应异常，检查 Base URL、模型名、服务商额度与网络（错误文本已脱敏 Key）。测试连接使用已保存配置并计入走账 |
+| `/metrics` 返回 403/401/404 | `HISPLATFORM_METRICS_ENABLED=false` 时为 404；`HISPLATFORM_METRICS_TOKEN` 为空时仅本机回环可访问，非回环 403；设置了 token 时缺少/错误 Authorization Bearer 返回 401（不接受 `?token=`，避免令牌进入日志）；nginx 模板对 `/metrics` 仅允许 127.0.0.1/::1（其它来源 403）。同机 Prometheus 直接抓 `127.0.0.1:8010` 并配置 `authorization` |
+| CSP / 安全响应头 / Orca 异常 | 安全响应头默认开启，`/orca*` 路径自动跳过 CSP；查看浏览器控制台 CSP 报错，必要时调整 `HISPLATFORM_CONTENT_SECURITY_POLICY`（保留 `frame-src 'self'`、`connect-src 'self' ws: wss:` 等）或临时 `HISPLATFORM_SECURITY_HEADERS_ENABLED=false` 排查；HSTS 只在 HTTPS 或 `X-Forwarded-Proto: https` 时下发；`/api/system` 的 `security.warnings` 会提示 `auth_disabled`、`cookie_secure`、监听 `0.0.0.0`、metrics token、trusted proxies、rate_limit、host runtime 等风险 |
+| 恢复数据库后个人 API 报 Key 解密失败 | 数据库中的 `user_llm_configs.api_key_encrypted` 依赖 `HISPLATFORM_AGENT_SECRET_KEY` 或 `var/agent-llm.key` 解密；确认恢复后这两者与备份前一致（权限 600、属主正确），否则让用户重新保存 API Key；备份时把密钥与数据库备份分开妥善保存 |
+| systemd/nginx 部署问题 | 服务失败看 `journalctl -u hisplatform.service -n 100 --no-pager` 与 `var/logs/api.log`；核对 `--python`/用户权限/端口占用；502 检查 `systemctl status hisplatform.service` 与 `curl http://127.0.0.1:8010/api/health`；修改 nginx 后 `sudo nginx -t && sudo systemctl reload nginx`，或重新运行 `deploy/install-systemd.sh --with-nginx`（会备份旧配置并在 `nginx -t` 失败时还原）；详见 [docs/deployment.md](docs/deployment.md) |
 | 数据集入库失败 | 确认文件后缀受支持、目录非空、存在三维 cube；查看 warning；GT 形状不匹配时先修正数据 |
 | 找不到 reference protocol | 当前只覆盖 Botswana、KSC、PaviaU、WHU-Hi-LongKou；其他数据集用固定数量/比例/预定义掩膜 |
 | 训练启动后立即失败 | 查看 run 详情日志和 `var/logs/run_<id>.scheduler.log`；确认 split 非空、GT 存在、模型/数据集匹配 |
@@ -749,21 +853,25 @@ curl -fsS http://127.0.0.1:8010/api/health
 
 ## 隐私、许可与数据合规
 
-- **不要提交**：`.env`、真实 MinIO/数据库凭据、访问令牌、SSH 私钥、sudo 密码、数据集原文件、checkpoint、SQLite 数据库、MinIO 数据目录、`var/` 和 `data/tmp/`。这些路径已在 `.gitignore` 中排除。
-- **本地凭据**：`.env.example` 中的 MinIO 访问键/密钥只是本地示例，非本地或共享环境必须替换；凭据只放在本地 `.env` 或环境变量中。
+- **不要提交**：`.env`、真实 MinIO/数据库凭据、访问令牌、SSH 私钥、sudo 密码、`HISPLATFORM_AGENT_SECRET_KEY`、`var/agent-llm.key`、用户个人模型 API Key、数据集原文件、checkpoint、SQLite 数据库、MinIO 数据目录、`var/` 和 `data/tmp/`。这些路径已在 `.gitignore` 中排除。
+- **本地凭据与个人 API Key**：`.env.example` 中的 MinIO 访问键/密钥只是本地示例，非本地或共享环境必须替换；凭据只放在本地 `.env` 或环境变量中。用户个人 API Key 以 Fernet 密文保存在数据库，密钥来自 `HISPLATFORM_AGENT_SECRET_KEY` 或自动生成的 `var/agent-llm.key`（权限 600）；请把环境变量/key 文件与数据库备份分开妥善保管，接口只显示 `****abcd` 掩码，日志和错误文本会脱敏原始 Key。
+- **客户端错误数据**：`POST /api/client-errors` 会把前端错误的 message/stack/component_stack/url 写入审计日志（kind `client_error`，按 4000 字符上限截断）；不采集 cookie/token/密码或认证头，但分享审计日志前仍应检查是否包含敏感路径/信息。
 - **数据许可**：Indian Pines、PaviaU、KSC、Botswana、WHU-Hi、Houston 等数据集有各自的引用和许可要求；使用、再分发或发表前请遵守原始数据提供方条款。平台不附带数据集。
 - **代码许可**：仓库当前没有声明开源许可证。对外发布前应补充 `LICENSE` 并确认所有依赖/外部仓库的许可兼容性。
 - **第三方组件**：MinIO 二进制为 AGPLv3（见其上游许可）；PyTorch、scikit-learn、FastAPI、React、Vite 等遵循各自上游许可。不要把 MinIO 二进制或大数据文件提交到 Git。
 - **外部仓库**：19 个对比模型的源码快照保存在 `vendor/models/compare/`，不包含数据集、权重和训练输出；适配器和容器运行时使用这些副本，原仓库保持只读且不被修改。源码和许可仍由各自上游项目负责，更新快照用 `python scripts/vendor_model_code.py --clean`。
 - **论文 PDF**：模型文献的引用元数据在 `backend/hsi_platform/data/model_literature.json`；PDF 只复制到本地 `data/literature/`（已 gitignore），不随仓库分发，使用时请遵守论文版权。
-- **隐私与访问控制**：平台默认只监听 `127.0.0.1`，并已内置本地多用户认证（管理员/研究员/只读）、HttpOnly Cookie 会话和登录失败限流；仍不建议直接暴露到公网，如需远程访问请使用 SSH 隧道或反向代理并启用 HTTPS（`HISPLATFORM_AUTH_COOKIE_SECURE=true`）。备份不复制 `.env` 或凭据；实验日志可能包含本地路径，分享日志前先检查。
+- **隐私与访问控制**：平台默认只监听 `127.0.0.1`，并已内置本地多用户认证（管理员/研究员/只读）、HttpOnly Cookie 会话、登录失败限流、通用 API 限流、安全响应头与可信代理；仍不建议直接暴露到公网，如需远程访问请使用 `deploy/` 提供的同机 nginx + HTTPS 部署（启用 `HISPLATFORM_AUTH_COOKIE_SECURE=true`、`HISPLATFORM_HSTS_ENABLED=true`）或 SSH 隧道。备份不复制 `.env`、凭据或个人 API 加密密钥；实验日志可能包含本地路径，分享日志前先检查。
 
 ## 相关文档
 
-- [架构设计（中文）](docs/architecture.md)：组件、数据流、42 张 3NF 表、对象存储布局、认证与运维、已知限制。
-- [备份、恢复与一致性巡检](docs/backup-restore.md)：备份脚本、manifest 校验、恢复步骤、一致性巡检与 `--fix` 风险。
+- [架构设计（中文）](docs/architecture.md)：组件、数据流、44 张 3NF 表、对象存储布局、安全/可观测性/限流配额、个人 API 与工作流、认证与运维、部署、已知限制。
+- [服务器部署手册](docs/deployment.md)：systemd/nginx/TLS/防火墙/日志轮转/定时备份/监控告警/限流配额调优/升级回滚/排障。
+- [备份、恢复与一致性巡检](docs/backup-restore.md)：备份脚本、`--keep`/`HISPLATFORM_BACKUP_BASE`、manifest 校验、恢复步骤、一致性巡检、`--fix` 风险与个人 API 密钥备份。
+- [部署模板说明](deploy/README.md) 与 [脚本索引](scripts/README.md)：`deploy/` 模板占位符/安装参数、`scripts/` 各脚本用途。
+- [更新日志](CHANGELOG.md)：按 Keep a Changelog 记录的功能/变更/安全/修复与测试数量。
 - [模型就绪矩阵](docs/model-matrix.md)：原生/外部模型 smoke 状态、能力与推理说明。
-- [OpenAPI 契约快照](docs/openapi.json)：81 paths，由 `scripts/export_openapi.py --check` 校验。
+- [OpenAPI 契约快照](docs/openapi.json)：93 paths，由 `scripts/export_openapi.py --check` 校验。
 - [组会汇报材料](docs/report/组会汇报.md)：讲稿提纲、界面截图与五张图（架构图、数据流程图、泳道图、用例图、技术路线图）。
 - [组会汇报幻灯片](docs/report/HISplatform-组会汇报.pptx)：32 页，默认模板、微软雅黑、三线表；20 个界面每个一页（截图 + 功能说明）。
 - [环境快照](environment.txt)：conda 环境、Python/Node/MinIO 版本、关键包版本。

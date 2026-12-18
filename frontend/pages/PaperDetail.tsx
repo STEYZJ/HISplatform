@@ -19,6 +19,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmen
 import { Switch } from "@/components/base/switch/switch";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
+import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
@@ -45,11 +46,18 @@ export default function PaperDetailPage() {
     enabled: Number.isFinite(paperId),
   });
 
-  const [prevPaperId, setPrevPaperId] = useState<number | undefined>(paper?.id);
-  if (prevPaperId !== paper?.id) {
-    setPrevPaperId(paper?.id);
-    setNotes(paper?.notes || "");
-    setNotesDirty(false);
+  const [syncedPaper, setSyncedPaper] = useState<{ id?: number; notes: string } | undefined>(undefined);
+  if (paper) {
+    const paperNotes = paper.notes || "";
+    if (syncedPaper?.id !== paper.id) {
+      setSyncedPaper({ id: paper.id, notes: paperNotes });
+      setNotes(paperNotes);
+      setNotesDirty(false);
+    } else if (!notesDirty && syncedPaper.notes !== paperNotes) {
+      // AI 校对或后台更新写回笔记后，在用户未编辑时同步到编辑框。
+      setSyncedPaper({ id: paper.id, notes: paperNotes });
+      setNotes(paperNotes);
+    }
   }
 
   const refresh = () => {
@@ -154,6 +162,14 @@ export default function PaperDetailPage() {
             >
               下载
             </ButtonLink>
+          )}
+          {canEdit && (
+            <AiWorkflowButton
+              kind="paper"
+              label="AI 校对/补全"
+              run={() => api.agentPaperWorkflow(paper.id, true)}
+              onApplied={refresh}
+            />
           )}
           {canEdit && (
             <Button variant="secondary" leadingIcon={RiEditLine} onClick={() => setEditOpen(true)}>编辑</Button>

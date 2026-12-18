@@ -20,9 +20,12 @@ AUDIT_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 AUTH_AUDIT_PATHS = {"/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
 SKIP_PATHS = {
     "/api/health",
+    "/api/health/detailed",
     "/api/openapi.json",
     "/api/docs",
     "/api/auth/status",
+    # 客户端错误上报由接口自身写入 kind=client_error 审计，避免通用中间件重复记录。
+    "/api/client-errors",
 }
 READ_DEDUPE_SECONDS = 300
 SSE_PATH = re.compile(r"^/api/runs/\d+/events$")

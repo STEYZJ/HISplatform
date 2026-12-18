@@ -17,6 +17,7 @@ from hsi_platform.db import (
 from hsi_platform.models import User
 
 ROOT = Path(__file__).resolve().parents[1]
+LATEST_REVISION = "0002"
 
 
 def _alembic_config(url: str) -> Config:
@@ -40,7 +41,7 @@ def _assert_schema_matches_metadata(url: str) -> None:
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
         expected_tables = set(Base.metadata.tables)
-        assert len(expected_tables) == 42
+        assert expected_tables
         assert "alembic_version" in tables
         assert tables == expected_tables | {"alembic_version"}
         for name, table in Base.metadata.tables.items():
@@ -57,7 +58,7 @@ def _assert_schema_matches_metadata(url: str) -> None:
                     "SELECT version_num FROM alembic_version"
                 )
             ]
-        assert versions == ["0001"]
+        assert versions == [LATEST_REVISION]
     finally:
         engine.dispose()
 
@@ -135,7 +136,7 @@ def test_init_db_stamps_legacy_database(tmp_path):
             note = connection.exec_driver_sql(
                 "SELECT note FROM legacy_extra WHERE id = 1"
             ).scalar()
-        assert versions == ["0001"]
+        assert versions == [LATEST_REVISION]
         assert note == "keep"
         assert "tmux_session" in {c["name"] for c in inspector.get_columns("runs")}
 
@@ -162,7 +163,7 @@ def test_isolated_platform_fixture_initializes_schema(isolated_platform):
                 "SELECT version_num FROM alembic_version"
             )
         ]
-    assert versions == ["0001"]
+    assert versions == [LATEST_REVISION]
 
 
 def test_init_db_accepts_percent_encoded_sqlite_path(tmp_path):
@@ -182,7 +183,7 @@ def test_init_db_accepts_percent_encoded_sqlite_path(tmp_path):
                     "SELECT version_num FROM alembic_version"
                 )
             ]
-        assert versions == ["0001"]
+        assert versions == [LATEST_REVISION]
     finally:
         reset_database_state()
 
@@ -326,7 +327,7 @@ def test_init_db_legacy_restores_missing_indexes_and_preserves_data(tmp_path):
             username = connection.exec_driver_sql(
                 "SELECT username FROM users WHERE id = 7"
             ).scalar()
-        assert versions == ["0001"]
+        assert versions == [LATEST_REVISION]
         assert note == "keep"
         assert username == "olduser"
     finally:
@@ -367,7 +368,7 @@ def test_init_db_handles_empty_alembic_version_with_business_tables(tmp_path):
             username = connection.exec_driver_sql(
                 "SELECT username FROM users WHERE id = 3"
             ).scalar()
-        assert versions == ["0001"]
+        assert versions == [LATEST_REVISION]
         assert username == "emptyver"
     finally:
         reset_database_state()

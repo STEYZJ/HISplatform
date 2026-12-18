@@ -160,6 +160,8 @@ def init_db(url: str | None = None) -> Engine:
             if _is_sqlite_engine(engine):
                 _repair_legacy_sqlite_schema(engine)
             _alembic_stamp(engine, _BASELINE_REVISION)
+            # 旧库已标记基线后继续升级到 head，否则会停留在 0001 缺少后续迁移表。
+            _alembic_upgrade(engine)
         else:
             # Empty version table and no application tables: let Alembic build
             # the schema from scratch.
@@ -177,6 +179,8 @@ def init_db(url: str | None = None) -> Engine:
             )
         _repair_legacy_sqlite_schema(engine)
         _alembic_stamp(engine, _BASELINE_REVISION)
+        # 继续升级到 head；0002 等后续迁移本身幂等，可安全重复执行。
+        _alembic_upgrade(engine)
     else:
         # Fresh database: let Alembic build the schema and record the revision.
         _alembic_upgrade(engine)

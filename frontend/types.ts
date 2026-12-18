@@ -725,3 +725,165 @@ export interface AgentHealth {
   issues: { severity: string; area: string; message: string; action: string; link: string }[];
   recommendations: string[];
 }
+
+export interface LLMProviderPrice {
+  input: number;
+  output: number;
+}
+
+export interface LLMProviderPreset {
+  id: string;
+  label: string;
+  api_style: string;
+  default_base_url: string;
+  default_models: string[];
+  currency: string;
+  suggested_prices: Record<string, LLMProviderPrice>;
+  requires_base_url: boolean;
+}
+
+export interface LLMConfig {
+  configured: boolean;
+  enabled: boolean;
+  provider: string;
+  provider_label: string;
+  base_url: string;
+  model: string;
+  api_key_masked: string;
+  has_api_key: boolean;
+  currency: string;
+  input_price_per_million: number;
+  output_price_per_million: number;
+  monthly_budget: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+  providers: LLMProviderPreset[];
+}
+
+export interface LLMConfigUpdate {
+  provider: string;
+  base_url?: string;
+  model: string;
+  api_key?: string;
+  currency?: string;
+  input_price_per_million?: number;
+  output_price_per_million?: number;
+  monthly_budget?: number;
+  enabled?: boolean;
+}
+
+export interface LLMUsage {
+  provider: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  input_cost: number;
+  output_cost: number;
+  total_cost: number;
+  currency: string;
+}
+
+export interface LLMConfigTestResult {
+  ok: boolean;
+  reply: string;
+  provider: string;
+  model: string;
+  usage: LLMUsage;
+  latency_ms: number;
+}
+
+export interface LLMUsageSummary {
+  month_requests: number;
+  month_prompt_tokens: number;
+  month_completion_tokens: number;
+  month_total_tokens: number;
+  month_cost: number;
+  month_cost_by_currency: Record<string, number>;
+  all_requests: number;
+  all_total_tokens: number;
+  all_cost_by_currency: Record<string, number>;
+}
+
+export interface LLMBudgetStatus {
+  monthly_budget: number;
+  currency: string;
+  spent: number;
+  remaining: number | null;
+  used_percent: number | null;
+  exceeded: boolean;
+}
+
+export interface LLMUsageItem {
+  id: number;
+  task_id: number | null;
+  operation: string;
+  provider: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  input_cost: number;
+  output_cost: number;
+  total_cost: number;
+  currency: string;
+  status: string;
+  error: string;
+  created_at: string | null;
+}
+
+export interface LLMUsageOverview {
+  month: string;
+  currency: string;
+  summary: LLMUsageSummary;
+  budget: LLMBudgetStatus;
+  items: LLMUsageItem[];
+  total: number;
+}
+
+export interface LLMBillingUser {
+  user_id: number;
+  username: string;
+  display_name: string;
+  role: string;
+  configured: boolean;
+  provider: string;
+  model: string;
+  currency: string;
+  monthly_budget: number;
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost: number;
+  cost_by_currency: Record<string, number>;
+  total_cost_all_time: number;
+  budget_used_percent: number | null;
+  last_used_at: string | null;
+}
+
+export interface LLMBillingTotals {
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost_by_currency: Record<string, number>;
+}
+
+export interface LLMBillingOverview {
+  month: string;
+  users: LLMBillingUser[];
+  totals: LLMBillingTotals;
+}
+
+export interface LLMWorkflowApplied {
+  fields?: string[];
+  tags?: string[];
+}
+
+export interface LLMWorkflowResponse {
+  task: AgentTask;
+  result: Record<string, any>;
+  applied: LLMWorkflowApplied;
+  usage: LLMUsage;
+}

@@ -281,3 +281,42 @@ def test_restore_objects_empty_directory_is_explicit(tmp_path):
     )
     assert result.returncode == 0
     assert "为空" in result.stdout
+
+def test_backup_keep_prunes_only_timestamp_dirs_inside_base(tmp_path):
+    env, _root, _db, _objects, _bin = _setup_env(tmp_path)
+    base = tmp_path / "backups"
+    base.mkdir()
+    env["HISPLATFORM_BACKUP_BASE"] = str(base)
+    old1 = base / "20260101T000000Z"
+    old2 = base / "20251231T000000Z"
+    keep_dir = base / "pre-restore-20260101T000000Z"
+    unrelated = base / "notes"
+    for directory in (old1, old2, keep_dir, unrelated):
+        directory.mkdir()
+        (directory / "keep.txt").write_text("x", encoding="utf-8")
+    target = base / "20260102T000000Z"
+    result = _run(
+        "backup.sh",
+        ["--dest", str(target), "--keep", "1"],
+        env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert target.is_dir() and (target / "hsi.db").is_file()
+    assert not old1.exists()
+    assert not old2.exists()
+    assert keep_dir.is_dir()
+    assert unrelated.is_dir()
+
+    # 显式 --dest 位于备份基准目录之外时不做 --keep 清理。
+    outside_base = tmp_path / "outside"
+    outside_base.mkdir()
+    outside_old = outside_base / "20250101T000000Z"
+    outside_old.mkdir()
+    outside_dest = outside_base / "20260103T000000Z"
+    result2 = _run(
+        "backup.sh",
+        ["--dest", str(outside_dest), "--keep", "1"],
+        env,
+    )
+    assert result2.returncode == 0, result2.stderr
+    assert outside_old.is_dir()

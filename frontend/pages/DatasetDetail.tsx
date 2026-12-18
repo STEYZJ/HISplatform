@@ -14,6 +14,7 @@ import { KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
+import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { formatBytes, formatDate, shortFingerprint } from "@/lib/format";
 
 export default function DatasetDetailPage() {
@@ -71,6 +72,14 @@ export default function DatasetDetailPage() {
       actions={
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/datasets")}>返回</Button>
+          {canEdit && (
+            <AiWorkflowButton
+              kind="dataset"
+              label="AI 诊断"
+              run={() => api.agentDatasetWorkflow(dataset.id)}
+              onApplied={() => queryClient.invalidateQueries({ queryKey: ["dataset", dataset.id] })}
+            />
+          )}
           {isAdmin && <Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={() => setDeleteOpen(true)}>删除数据集</Button>}
           {canEdit && <Button leadingIcon={RiFlaskLine} onClick={() => navigate(`/runs/new?dataset_version_id=${version.id}`)}>用该版本训练</Button>}
         </>

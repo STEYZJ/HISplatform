@@ -1,0 +1,76 @@
+# HISplatform nginx reverse proxy.
+# 本文件必须放在 nginx.conf 的 http {} 上下文会 include 的位置
+# （Debian/Ubuntu 默认 /etc/nginx/conf.d/*.conf 位于 http {} 内）。
+# map 指令只能出现在 http 上下文，因此放在文件顶部。
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Redirect HTTP to HTTPS, keeping ACME challenge available for certbot webroot.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @SERVER_NAME@;
+    server_tokens off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    # nginx >= 1.25.1 可改为 `listen 443 ssl;` + `http2 on;`；
+    # `listen 443 ssl http2;` 兼容较旧版本（新版本会有弃用提示但可用）。
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name @SERVER_NAME@;
+    server_tokens off;
+
+    ssl_certificate @SSL_CERT@;
+    ssl_certificate_key @SSL_KEY@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:hsi_ssl:10m;
+    ssl_session_timeout 1d;
+
+    # 5GB uploads need a bit of multipart/form-data overhead.
+    client_max_body_size 6g;
+    proxy_http_version 1.1;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    # Keep Prometheus metrics local-only through nginx.
+    location = /metrics {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        proxy_pass http://127.0.0.1:@PORT@;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:@PORT@;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_redirect off;
+    }
+}

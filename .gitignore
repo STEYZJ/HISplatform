@@ -25,7 +25,7 @@ replay_pid*.log
 
 .zcode/
 
-docker/model-runner/*.tar.gz
+deploy/docker/model-runner/*.tar.gz
 var/build/
 
 adapters/imported_*.yaml

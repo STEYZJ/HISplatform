@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from 
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
 import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
+import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { formatDateTime, formatDuration, formatMetric, shortFingerprint } from "@/lib/format";
 
 const PHASES = ["train", "val", "test"];
@@ -76,6 +77,14 @@ export default function RunDetailPage() {
           ) : (
             <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
           ))}
+          {canEdit && (
+            <AiWorkflowButton
+              kind="run"
+              label="AI 分析"
+              run={() => api.agentRunWorkflow(run.id)}
+              onApplied={() => queryClient.invalidateQueries({ queryKey: ["run", run.id] })}
+            />
+          )}
           {canEdit && run.status === "completed" && modelSupportsInference && checkpoints.length > 0 && (
             <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
           )}

@@ -89,15 +89,39 @@ class Settings(BaseSettings):
     docker_image: str = "hsi-model-runner:cu118"
     docker_python: str = "/opt/env/bin/python"
     api_host: str = "127.0.0.1"
-    api_port: int = 8000
-    cors_origins: list[str] = Field(
-        default_factory=lambda: [
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-            "http://127.0.0.1:8000",
-            "http://localhost:8000",
-        ]
+    api_port: int = 8010
+    # 同源部署和开发期 Vite 代理不需要 CORS；只有显式配置
+    # HISPLATFORM_CORS_ORIGINS（JSON 数组）时才开启跨域。
+    cors_origins: list[str] = Field(default_factory=list)
+
+    # 安全响应头与可信代理
+    security_headers_enabled: bool = True
+    content_security_policy: str = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; "
+        "connect-src 'self' ws: wss:; frame-src 'self'; object-src 'none'; "
+        "base-uri 'self'; frame-ancestors 'self'"
     )
+    hsts_enabled: bool = True
+    # 逗号分隔的可信代理 IP/CIDR，例如 127.0.0.1 或 10.0.0.0/8。
+    trusted_proxies: str = ""
+
+    # 可观测性与告警
+    log_json: bool = False
+    access_log_enabled: bool = True
+    metrics_enabled: bool = True
+    metrics_token: str = ""
+    alert_webhook_url: str = ""
+    alert_min_interval_seconds: int = 300
+    alert_check_interval_seconds: int = 60
+
+    # 通用 API 限流与配额（与其它模块共享的配置项）
+    rate_limit_enabled: bool = True
+    api_rate_limit_per_minute: int = 600
+    heavy_rate_limit_per_minute: int = 60
+    upload_rate_limit_per_minute: int = 30
+    user_storage_quota_gb: float = 0.0
+    max_active_runs_per_user: int = 0
 
     @property
     def var_dir(self) -> Path:

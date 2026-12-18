@@ -13,6 +13,7 @@ def isolated_platform(tmp_path, monkeypatch):
     from hsi_platform.config import reset_settings_cache
     from hsi_platform.db import init_db, reset_database_state
     from hsi_platform.services.object_store import reset_object_store
+    from hsi_platform.services.rate_limit import reset_rate_limiter
 
     root = tmp_path / "platform"
     root.mkdir()
@@ -35,9 +36,12 @@ def isolated_platform(tmp_path, monkeypatch):
     monkeypatch.setenv("HISPLATFORM_DATASET_SOURCE_ROOT", str(root / "source"))
     monkeypatch.setenv("HISPLATFORM_EXTERNAL_REPOS_ROOT", str(root / "repos"))
     monkeypatch.setenv("HISPLATFORM_AGENT_ONLINE_ENRICH", "0")
+    # 旧测试默认禁用通用 API 限流；专门的限流测试会显式覆盖该环境变量。
+    monkeypatch.setenv("HISPLATFORM_RATE_LIMIT_ENABLED", "0")
     reset_settings_cache()
     reset_database_state()
     reset_object_store()
+    reset_rate_limiter()
     init_db()
     # Existing tests exercise the deterministic paths; agent autopilot is
     # tested explicitly with a fake ZCode.
@@ -61,6 +65,7 @@ def isolated_platform(tmp_path, monkeypatch):
     finally:
         session.close()
     yield root
+    reset_rate_limiter()
     reset_settings_cache()
     reset_database_state()
     reset_object_store()

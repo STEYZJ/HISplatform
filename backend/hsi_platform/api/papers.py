@@ -12,12 +12,14 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import Paper
 from ..schemas import PaperUpdate
+from ..services import papers as papers_service
 from ..services.app_settings import get_app_settings
 from ..services.auth import require_user
 from ..utils import repair_filename_encoding
 from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.knowledge import keyword_facets, paper_keyword_map
 from ..services.paper_archives import MAX_ARCHIVE_BYTES, extract_pdf_archive, is_pdf_archive
+from ..services.quotas import ensure_storage_quota
 from ..services.papers import (
     MAX_PAPER_BYTES,
     PAPER_STATUSES,
@@ -202,23 +204,38 @@ def upload_paper(
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
+    filename = repair_filename_encoding(file.filename or "paper.pdf")
+    if not Path(filename).name.lower().endswith(".pdf"):
+        raise HTTPException(400, "仅支持上传 PDF 文件")
+    if status not in PAPER_STATUSES:
+        raise HTTPException(400, "无效的阅读状态")
+    parsed_year = _parse_year(year)
+    settings = get_settings()
+    temp_dir = settings.data_dir / "tmp"
+    temp_path = temp_dir / f"upload_{uuid.uuid4().hex}.pdf"
     try:
-        paper = create_paper_from_stream(
-            session,
-            file.file,
-            repair_filename_encoding(file.filename or "paper.pdf"),
-            owner=user,
-            title=title,
-            authors=authors,
-            venue=venue,
-            year=_parse_year(year),
-            doi=doi,
-            url=url,
-            abstract=abstract,
-            notes=notes,
-            status=status,
-            tags=_parse_tags(tags),
-        )
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        if getattr(file, "size", None) is not None:
+            ensure_storage_quota(session, user, int(file.size))
+        size = _save_upload(file, temp_path, MAX_PAPER_BYTES, "PDF ")
+        ensure_storage_quota(session, user, size)
+        with open(temp_path, "rb") as handle:
+            paper = create_paper_from_stream(
+                session,
+                handle,
+                filename,
+                owner=user,
+                title=title,
+                authors=authors,
+                venue=venue,
+                year=parsed_year,
+                doi=doi,
+                url=url,
+                abstract=abstract,
+                notes=notes,
+                status=status,
+                tags=_parse_tags(tags),
+            )
         session.commit()
     except HTTPException:
         session.rollback()
@@ -232,6 +249,8 @@ def upload_paper(
     except Exception as exc:  # noqa: BLE001 - surface storage errors to the uploader
         session.rollback()
         raise HTTPException(400, f"上传失败：{exc}") from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
     payload = paper_summary(session, paper)
     mode = _autopilot_mode(session, "autopilot.literature_upload")
     if mode == "agent":
@@ -319,10 +338,16 @@ def upload_paper_archive(
     temp_dir.mkdir(parents=True, exist_ok=True)
     archive_path = temp_dir / filename
     try:
+        if getattr(file, "size", None) is not None:
+            ensure_storage_quota(session, user, int(file.size))
         _save_upload(file, archive_path, MAX_ARCHIVE_BYTES, "压缩包")
         extracted = extract_pdf_archive(archive_path, temp_dir / "extracted")
         if not extracted:
             raise HTTPException(400, "压缩包中没有 PDF 文件")
+        pending_bytes = sum(
+            path.stat().st_size for path in extracted if path.is_file()
+        )
+        ensure_storage_quota(session, user, pending_bytes)
 
         catalog, catalog_by_title = catalog_index()
         hashes, text_hashes, titles, dois = paper_dedupe_keys(session)
@@ -382,14 +407,37 @@ def upload_paper_archive(
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+def _pending_local_import_bytes() -> int:
+    """Total size of local PDFs the literature importer may copy."""
+    settings = papers_service.get_settings()
+    directory = Path(settings.data_dir) / "literature"
+    if not directory.is_dir():
+        return 0
+    total = 0
+    for path in directory.iterdir():
+        if not path.is_file() or path.suffix.lower() != ".pdf":
+            continue
+        try:
+            total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 @router.post("/papers/import-local")
 def import_local(
     session: Session = Depends(get_db),
     user=Depends(require_user),
 ):
     try:
+        pending_bytes = _pending_local_import_bytes()
+        if pending_bytes > 0:
+            ensure_storage_quota(session, user, pending_bytes)
         result = import_local_papers(session, user)
         session.commit()
+    except HTTPException:
+        session.rollback()
+        raise
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise HTTPException(400, f"导入失败：{exc}") from exc

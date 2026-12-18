@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the HISplatform backup daily
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=15min
+Unit=hisplatform-backup.service
+
+[Install]
+WantedBy=timers.target

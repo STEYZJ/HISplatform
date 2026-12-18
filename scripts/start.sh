@@ -43,10 +43,10 @@ if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
 fi
 
 HOST="${HISPLATFORM_API_HOST:-127.0.0.1}"
-PORT="${HISPLATFORM_API_PORT:-8000}"
+PORT="${HISPLATFORM_API_PORT:-8010}"
 mkdir -p var/logs
-nohup python -m uvicorn hsi_platform.main:app --host "$HOST" --port "$PORT" --no-proxy-headers \
-  >var/logs/api.log 2>&1 &
+nohup python -m uvicorn hsi_platform.main:app --host "$HOST" --port "$PORT" --no-proxy-headers --no-access-log \
+  >>var/logs/api.log 2>&1 &
 echo $! >"$PID_FILE"
 for _ in $(seq 1 30); do
   if curl -fsS "http://${HOST}:${PORT}/api/health" >/dev/null 2>&1; then

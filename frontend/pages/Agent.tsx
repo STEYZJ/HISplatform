@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   RiExternalLinkLine,
+  RiKey2Line,
   RiPlayCircleLine,
   RiRefreshLine,
   RiRobot2Line,
@@ -12,12 +13,15 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { useAuth } from "@/src/auth/AuthContext";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
+import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { EmptyState, Surface } from "@/src/components/ui";
+import { AgentApiWorkspace } from "@/src/components/agent/AgentApiWorkspace";
 
 const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
 
 export default function AgentPage() {
-  const { canEdit } = useAuth();
+  const { canEdit, user } = useAuth();
+  const [section, setSection] = useState<"orca" | "api">("orca");
   const [busy, setBusy] = useState(false);
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -26,6 +30,15 @@ export default function AgentPage() {
   const recoveryAttempts = useRef(0);
   const recoveringRef = useRef(false);
   const lastRecoveryAt = useRef(0);
+
+  const llmConfigQuery = useQuery({
+    queryKey: ["agent-llm", "config"],
+    queryFn: api.agentLlmConfig,
+    enabled: canEdit && Boolean(user?.id),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const llmConfig = llmConfigQuery.data;
 
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
@@ -202,6 +215,40 @@ export default function AgentPage() {
         </>
       )}
     >
+      <Surface className="flex flex-wrap items-center justify-between gap-3 p-3">
+        <SegmentedControl
+          aria-label="智能体功能区"
+          selectedKeys={new Set([section])}
+          onSelectionChange={(keys) => {
+            const next = [...keys][0];
+            if (next === "orca" || next === "api") setSection(next);
+          }}
+        >
+          <SegmentedControlItem id="orca">Orca 智能体</SegmentedControlItem>
+          <SegmentedControlItem id="api">个人 API 与走账</SegmentedControlItem>
+        </SegmentedControl>
+        {canEdit && llmConfig && (
+          <Chip color={llmConfig.configured ? "lime" : "yellow"} variant="caption">
+            {llmConfig.configured ? "个人 API 已配置" : "个人 API 未配置"}
+          </Chip>
+        )}
+      </Surface>
+
+      {section === "orca" && canEdit && llmConfigQuery.isSuccess && llmConfig && !llmConfig.configured && (
+        <Surface className="flex flex-wrap items-center justify-between gap-3 bg-status-yellow-background p-3">
+          <div className="flex min-w-0 items-start gap-2">
+            <RiKey2Line className="mt-0.5 size-4 shrink-0 text-status-yellow-text" />
+            <p className="text-caption-1-medium text-status-yellow-text">
+              尚未配置个人 API。配置后才能使用文献 AI、数据集诊断、模型诊断和实验分析，费用将独立计入你的个人账本。
+            </p>
+          </div>
+          <Button size="small" variant="secondary" onClick={() => setSection("api")}>
+            去配置
+          </Button>
+        </Surface>
+      )}
+
+      <div className={section === "orca" ? "" : "hidden"} aria-hidden={section !== "orca"}>
       {statusQuery.isLoading ? (
         <Surface>
           <div className="flex flex-col items-center gap-2 py-20 text-center">
@@ -292,6 +339,8 @@ export default function AgentPage() {
           )}
         </Surface>
       )}
+      </div>
+      {section === "api" && <AgentApiWorkspace />}
 
       {!canEdit && (
         <Surface>

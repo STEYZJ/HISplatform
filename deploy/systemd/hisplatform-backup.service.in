@@ -1,0 +1,16 @@
+[Unit]
+Description=HISplatform daily backup (SQLite + object storage)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@ROOT@
+Environment=HISPLATFORM_BACKUP_BASE=@BACKUP_BASE@
+ExecStart=@ROOT@/scripts/backup.sh --keep @BACKUP_KEEP@
+# A full object backup can take a long time; disable the default 90s oneshot timeout.
+TimeoutStartSec=0
+Nice=10
+IOSchedulingClass=idle

@@ -12,11 +12,20 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import agent, auth, audit, comparisons, datasets, files, groups, knowledge, model_assets, models, orca_proxy, papers, runs, search, split_presets, system
+from .api import observability as observability_api
 from .config import get_settings
 from .db import get_session_factory, init_db
 from .services.audit import record_request, request_meta, should_audit
 from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
+from .services.observability import (
+    ObservabilityMiddleware,
+    configure_logging,
+    get_request_id,
+    start_alert_worker,
+    stop_alert_worker,
+)
+from .services.rate_limit import RateLimitMiddleware
 from .services.split_presets import ensure_builtin_presets
 from .services.object_store import get_object_store
 from .services.retention import start_retention_worker, stop_retention_worker
@@ -26,11 +35,15 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+for _root_handler in logging.getLogger().handlers:
+    # 标记默认文本 handler，log_json 模式下用于跳过重复输出。
+    setattr(_root_handler, "_hsi_default_handler", True)
 logger = logging.getLogger(__name__)
 
 
 def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> FastAPI:
     settings = get_settings()
+    configure_logging(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -74,6 +87,7 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         if start_scheduler:
             scheduler.start()
             start_retention_worker()
+            start_alert_worker()
         orca = get_orca_manager()
         if (start_orca if start_orca is not None else orca_autostart) and start_scheduler:
             orca.start()
@@ -82,6 +96,8 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         finally:
             if start_scheduler:
                 worker.stop()
+            if start_scheduler:
+                stop_alert_worker()
             if start_scheduler:
                 stop_retention_worker()
             if start_scheduler:
@@ -100,14 +116,10 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
+    # 注意：Starlette 的 add_middleware 采用 insert(0)，后添加的位于更外层。
+    # 最终请求顺序（外 -> 内）：
+    #   可观测性/安全响应头/可信代理 -> CORS -> 通用限流 -> 审计 -> 路由
+    # 可信客户端 IP 解析发生在最外层，因此限流与审计都能看到真实 IP。
     @app.middleware("http")
     async def audit_writes(request: Request, call_next):
         started = time.perf_counter()
@@ -145,14 +157,27 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
             )
         return response
 
+    app.add_middleware(RateLimitMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=bool(settings.cors_origins),
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.add_middleware(ObservabilityMiddleware)
+
     @app.get("/api/health", tags=["system"])
     def health():
         return {
             "ok": True,
             "app": settings.app_name,
             "version": settings.app_version,
+            "request_id": get_request_id(),
         }
 
+    # 指标、详细健康检查和客户端错误上报不要求登录/编辑权限。
+    app.include_router(observability_api.router)
     app.include_router(auth.router)
     app.include_router(orca_proxy.router)
     for router in (

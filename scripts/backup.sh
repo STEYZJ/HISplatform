@@ -7,14 +7,24 @@ cd "$ROOT"
 
 usage() {
   cat <<'EOF'
-用法: bash scripts/backup.sh [--dest DIR]
+用法: bash scripts/backup.sh [--dest DIR] [--keep N]
 
 备份 SQLite 数据库与对象存储中的全部对象。
-  --dest DIR   备份目标目录（默认 var/backups/<UTC时间戳>/，相对路径相对于仓库根目录）
+  --dest DIR   备份目标目录（默认 <HISPLATFORM_BACKUP_BASE 或 var/backups>/<UTC时间戳>/，
+               相对路径相对于仓库根目录）
+  --keep N     备份成功后保留最近 N 份时间戳备份（默认读取 HISPLATFORM_BACKUP_KEEP，
+               未设置时为 0 即不清理；N<=0 禁用清理）。仅清理严格匹配
+               YYYYMMDDTHHMMSSZ 的目录，跳过 pre-restore-* 等非时间戳目录和当前目标。
+               仅在未显式指定 --dest，或 --dest 目录名本身是 UTC 时间戳时生效。
+
+环境变量：
+  HISPLATFORM_BACKUP_BASE  备份基准目录（默认 var/backups；.env 同名项也可，进程环境变量优先）
+  HISPLATFORM_BACKUP_KEEP  默认保留份数（--keep 优先）
 
 说明：
   - 从 .env 读取 HISPLATFORM_DATABASE_URL / HISPLATFORM_STORAGE_BACKEND /
-    HISPLATFORM_LOCAL_OBJECTS_DIR；同名环境变量优先于 .env。
+    HISPLATFORM_LOCAL_OBJECTS_DIR / HISPLATFORM_BACKUP_BASE / HISPLATFORM_BACKUP_KEEP；
+    同名环境变量优先于 .env。
   - 备份内容为 hsi.db、objects/、objects_index.json 和 manifest.json；
     不会复制 .env 或凭据。
   - SQLite 优先使用 sqlite3 CLI 的 .backup，不可用时回退到 Python sqlite3
@@ -31,6 +41,8 @@ START_TS="$(date +%s)"
 UTC_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 DEST=""
+DEST_EXPLICIT=0
+CLI_KEEP=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dest)
@@ -39,10 +51,24 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       DEST="$2"
+      DEST_EXPLICIT=1
       shift 2
       ;;
     --dest=*)
       DEST="${1#--dest=}"
+      DEST_EXPLICIT=1
+      shift
+      ;;
+    --keep)
+      if [ $# -lt 2 ]; then
+        echo "错误：--keep 需要整数参数" >&2
+        exit 2
+      fi
+      CLI_KEEP="$2"
+      shift 2
+      ;;
+    --keep=*)
+      CLI_KEEP="${1#--keep=}"
       shift
       ;;
     -h|--help)
@@ -57,14 +83,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$DEST" ]; then
-  DEST="var/backups/$UTC_STAMP"
-fi
-
 # Load only plain KEY=VALUE entries we need; environment variables win over .env.
 ENV_DATABASE_URL=""
 ENV_STORAGE_BACKEND=""
 ENV_LOCAL_OBJECTS_DIR=""
+ENV_BACKUP_BASE=""
+ENV_BACKUP_KEEP=""
 if [ -f "$ROOT/.env" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
@@ -89,8 +113,23 @@ if [ -f "$ROOT/.env" ]; then
       HISPLATFORM_DATABASE_URL) ENV_DATABASE_URL="$val" ;;
       HISPLATFORM_STORAGE_BACKEND) ENV_STORAGE_BACKEND="$val" ;;
       HISPLATFORM_LOCAL_OBJECTS_DIR) ENV_LOCAL_OBJECTS_DIR="$val" ;;
+      HISPLATFORM_BACKUP_BASE) ENV_BACKUP_BASE="$val" ;;
+      HISPLATFORM_BACKUP_KEEP) ENV_BACKUP_KEEP="$val" ;;
     esac
   done < "$ROOT/.env"
+fi
+
+BACKUP_BASE="${HISPLATFORM_BACKUP_BASE:-${ENV_BACKUP_BASE:-var/backups}}"
+if [ -z "$BACKUP_BASE" ]; then
+  BACKUP_BASE="var/backups"
+fi
+KEEP="${CLI_KEEP:-${HISPLATFORM_BACKUP_KEEP:-${ENV_BACKUP_KEEP:-0}}}"
+if ! [[ "$KEEP" =~ ^-?[0-9]+$ ]]; then
+  echo "错误：--keep / HISPLATFORM_BACKUP_KEEP 必须是整数：$KEEP" >&2
+  exit 2
+fi
+if [ -z "$DEST" ]; then
+  DEST="${BACKUP_BASE%/}/$UTC_STAMP"
 fi
 
 DATABASE_URL="${HISPLATFORM_DATABASE_URL:-${ENV_DATABASE_URL:-sqlite:///var/hsi.db}}"
@@ -137,8 +176,26 @@ resolve_path() {
 }
 
 DB_PATH="$(resolve_path "$DB_PATH")"
+BASE_DIR="$(resolve_path "$BACKUP_BASE")"
 DEST="$(resolve_path "$DEST")"
 LOCAL_OBJECTS_DIR="$(resolve_path "$LOCAL_OBJECTS_DIR")"
+
+# Retention applies only to the default backup base or an explicitly supplied
+# --dest whose basename is exactly a UTC timestamp directory.
+RETENTION_DIR=""
+if [ "$KEEP" -gt 0 ]; then
+  if [ "$DEST_EXPLICIT" = "0" ]; then
+    RETENTION_DIR="$BASE_DIR"
+  else
+    DEST_NAME="$(basename "$DEST")"
+    DEST_PARENT="$(resolve_path "$(dirname "$DEST")")"
+    # 显式 --dest 只有位于配置的备份基准目录内且目录名为 UTC 时间戳时才允许清理，
+    # 避免在共享目录中误删其他时间戳命名的目录。
+    if [[ "$DEST_NAME" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] && [ "$DEST_PARENT" = "$BASE_DIR" ]; then
+      RETENTION_DIR="$BASE_DIR"
+    fi
+  fi
+fi
 
 if [ ! -f "$DB_PATH" ]; then
   echo "错误：数据库文件不存在：$DB_PATH" >&2
@@ -347,6 +404,73 @@ PY
 chmod 700 "$DEST" 2>/dev/null || true
 chmod 600 "$DEST/manifest.json" 2>/dev/null || true
 chmod 600 "$OBJECTS_INDEX" 2>/dev/null || true
+
+if [ "$KEEP" -gt 0 ]; then
+  if [ -n "$RETENTION_DIR" ]; then
+    echo "[清理] 保留最近 $KEEP 份时间戳备份（目录：$RETENTION_DIR）..."
+    if ! "$PYTHON" - "$RETENTION_DIR" "$DEST" "$KEEP" "$DB_PATH" "$LOCAL_OBJECTS_DIR" <<'PY'
+import os
+import re
+import shutil
+import sys
+
+base = os.path.realpath(sys.argv[1])
+current = os.path.realpath(sys.argv[2])
+keep = int(sys.argv[3])
+protected = [os.path.realpath(path) for path in sys.argv[4:6]]
+timestamp_pattern = re.compile(r"^[0-9]{8}T[0-9]{6}Z$")
+
+
+def within(child: str, parent: str) -> bool:
+    try:
+        return os.path.commonpath([child, parent]) == parent
+    except ValueError:
+        return False
+
+
+if not os.path.isdir(base):
+    sys.exit(0)
+
+candidates = []
+for entry in os.scandir(base):
+    if not timestamp_pattern.fullmatch(entry.name):
+        continue
+    try:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+    except OSError:
+        continue
+    candidates.append(entry.name)
+candidates.sort(reverse=True)
+
+failed = False
+for index, name in enumerate(candidates):
+    path = os.path.realpath(os.path.join(base, name))
+    if path == current:
+        continue
+    if index < keep:
+        continue
+    if path == base or not within(path, base):
+        continue
+    if any(within(protected_path, path) for protected_path in protected):
+        print(f"警告：跳过可能包含受保护数据的目录：{path}", file=sys.stderr)
+        continue
+    try:
+        shutil.rmtree(path)
+        print(f"已删除旧备份：{path}")
+    except OSError as exc:
+        failed = True
+        print(f"警告：删除旧备份失败 {path}: {exc}", file=sys.stderr)
+sys.exit(1 if failed else 0)
+PY
+    then
+      echo "警告：旧备份清理失败，已忽略（不影响本次备份）。" >&2
+    fi
+  else
+    echo "提示：显式指定的 --dest 不在 HISPLATFORM_BACKUP_BASE 内或目录名不是 UTC 时间戳，跳过 --keep 清理。"
+  fi
+fi
+
 ELAPSED=$(( $(date +%s) - START_TS ))
 echo "备份完成：$DEST"
 echo "耗时：${ELAPSED}s"

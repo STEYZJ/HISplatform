@@ -24,6 +24,7 @@ from ..services.app_settings import get_app_settings, setting_schema, update_app
 from ..services.auth import require_admin
 from ..services.model_registry import native_training_schema
 from ..services.object_store import get_object_store
+from ..services.observability import security_posture
 from .serializers import run_summary
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -313,6 +314,7 @@ def system_info(session: Session = Depends(get_db)):
             "api_host": settings.api_host,
             "api_port": settings.api_port,
         },
+        "security": security_posture(settings),
     }
 
 

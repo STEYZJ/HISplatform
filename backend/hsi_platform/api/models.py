@@ -13,7 +13,8 @@ from ..services.app_settings import get_app_settings
 from ..services.auth import require_admin, require_user
 from ..services.agent.task_queue import enqueue_task, get_agent_task_worker
 from ..services.model_registry import sync_all_models
-from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
+from ..services.quotas import ensure_storage_quota
+from ..services.upload_limits import MAX_EXTRACTED_BYTES, MAX_UPLOAD_BYTES, limit_label
 from .serializers import model_summary
 
 router = APIRouter(prefix="/api", tags=["models"])
@@ -125,6 +126,8 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
             raise HTTPException(
                 400, f"模型包超过 {limit_label(MAX_UPLOAD_BYTES)} 上限"
             )
+        if file.size is not None:
+            ensure_storage_quota(session, user, int(file.size))
         written = 0
         with open(archive, "wb") as handle:
             while chunk := file.file.read(1024 * 1024):
@@ -134,10 +137,24 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
                         400, f"模型包超过 {limit_label(MAX_UPLOAD_BYTES)} 上限"
                     )
                 handle.write(chunk)
+        extracted_bytes_during = 0
         with zipfile.ZipFile(archive) as zf:
             members = zf.infolist()
             if len(members) > 20000:
                 raise HTTPException(400, "模型包文件数过多")
+            declared_bytes = sum(
+                max(0, int(member.file_size or 0))
+                for member in members
+                if not member.is_dir()
+            )
+            if declared_bytes > MAX_EXTRACTED_BYTES:
+                raise HTTPException(
+                    400,
+                    f"模型包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限",
+                )
+            ensure_storage_quota(
+                session, user, max(int(written or 0), declared_bytes)
+            )
             for member in members:
                 name = member.filename.replace("\\", "/")
                 if name.startswith("/") or ".." in Path(name).parts:
@@ -150,9 +167,22 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
                     raise HTTPException(400, f"非法路径: {member.filename}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(member) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                    while chunk := src.read(1024 * 1024):
+                        extracted_bytes_during += len(chunk)
+                        if extracted_bytes_during > MAX_EXTRACTED_BYTES:
+                            raise HTTPException(
+                                400,
+                                f"模型包解压后超过 {limit_label(MAX_EXTRACTED_BYTES)} 上限",
+                            )
+                        dst.write(chunk)
 
         extracted = temp_dir / "extracted"
+        extracted_bytes = sum(
+            path.stat().st_size
+            for path in extracted.rglob("*")
+            if path.is_file()
+        )
+        ensure_storage_quota(session, user, max(int(written or 0), extracted_bytes))
         manifests = sorted(extracted.rglob("adapter.y*ml")) + sorted(extracted.rglob("model.y*ml"))
         settings_values = get_app_settings(session)
         autopilot_on = bool(settings_values.get("autopilot.enabled", True))

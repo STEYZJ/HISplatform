@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import uuid
@@ -10,6 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..catalog import find_spec
 from ..config import get_settings
 from ..db import get_db
 from ..models import Dataset, DatasetFile, DatasetVersion, FileRecord, Run, Split, utcnow
@@ -22,10 +24,11 @@ from ..services.dataset_archives import (
     extract_dataset_archive,
     is_dataset_archive,
 )
-from ..services.dataset_ingest import ingest_all, ingest_dataset_dir
+from ..services.dataset_ingest import discover_dataset_dirs, ingest_all, ingest_dataset_dir
 from ..services.files import cleanup_orphan_files
 from ..services.object_store import get_object_store
-from ..utils import repair_filename_encoding
+from ..services.quotas import ensure_storage_quota
+from ..utils import repair_filename_encoding, slugify
 from ..services.splits import create_split_record
 from ..services.records import fill_dataset_classes
 from ..services.upload_limits import MAX_UPLOAD_BYTES, limit_label
@@ -90,7 +93,40 @@ def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(ge
     root = Path(payload.source_root or settings.dataset_source_root)
     if not root.is_dir():
         raise HTTPException(400, f"Source root does not exist: {root}")
+    directories = discover_dataset_dirs(root)
+    pending_bytes = 0
+    user_id_for_owner = getattr(user, "id", None)
+    user_role = getattr(user, "role", "")
+    for directory in directories:
+        spec = find_spec(directory.name)
+        slug = spec.slug if spec else slugify(directory.name)
+        existing = session.scalar(select(Dataset).where(Dataset.slug == slug))
+        if existing is not None and user_id_for_owner is not None and user_role != "admin":
+            if existing.owner_id is not None and existing.owner_id != user_id_for_owner:
+                raise HTTPException(403, f"无权向其他用户的数据集追加版本：{slug}")
+            if existing.builtin:
+                raise HTTPException(403, f"内置数据集仅管理员可追加版本：{slug}")
+            if existing.owner_id is None:
+                existing.owner_id = user_id_for_owner
+                session.commit()
+        if payload.skip_existing:
+            if existing is not None:
+                continue
+        pending_bytes += _directory_bytes(directory)
+    if pending_bytes > 0:
+        ensure_storage_quota(session, user, pending_bytes)
     results = ingest_all(session, root, skip_existing=payload.skip_existing)
+    owner_id = getattr(user, "id", None)
+    if owner_id is not None:
+        for item in results:
+            if item.get("status") != "ok":
+                continue
+            dataset_id = item.get("dataset")
+            if dataset_id is None or item.get("version") != 1:
+                continue
+            dataset = session.get(Dataset, int(dataset_id))
+            if dataset is not None and dataset.owner_id is None:
+                dataset.owner_id = owner_id
     session.commit()
     mode = _autopilot_mode(session, "autopilot.dataset_bridge")
     task_id = None
@@ -101,6 +137,18 @@ def ingest_datasets(payload: DatasetIngestRequest, session: Session = Depends(ge
         })
         task_id = _enqueue_dataset_bridge(session, dataset_ids, getattr(user, "id", None))
     return {"results": results, "autopilot": mode, "task_id": task_id}
+
+
+def _directory_bytes(root: Path) -> int:
+    """Total size of regular files below ``root`` (conservative quota estimate)."""
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for filename in filenames:
+            try:
+                total += (Path(dirpath) / filename).stat().st_size
+            except OSError:
+                continue
+    return total
 
 
 def _unique_upload_path(root: Path, filename: str) -> Path:
@@ -145,11 +193,32 @@ def upload_dataset(
     if not files:
         raise HTTPException(400, "No files uploaded")
     settings = get_settings()
+    known_total = 0
+    for upload in files:
+        size = getattr(upload, "size", None)
+        if size is not None:
+            known_total += max(0, int(size))
+    if known_total > 0:
+        ensure_storage_quota(session, user, known_total)
+    existing_dataset = session.scalar(
+        select(Dataset).where(Dataset.slug == slugify(slug or name))
+    )
+    user_id_for_owner = getattr(user, "id", None)
+    user_role = getattr(user, "role", "")
+    if existing_dataset is not None and user_id_for_owner is not None and user_role != "admin":
+        if existing_dataset.owner_id is not None and existing_dataset.owner_id != user_id_for_owner:
+            raise HTTPException(403, "无权向其他用户的数据集追加版本")
+        if existing_dataset.builtin:
+            raise HTTPException(403, "内置数据集仅管理员可追加版本")
+        if existing_dataset.owner_id is None:
+            existing_dataset.owner_id = user_id_for_owner
+            session.commit()
     temp_root = settings.data_dir / "tmp"
     temp_root.mkdir(parents=True, exist_ok=True)
     temp_dir = temp_root / f"upload_{uuid.uuid4().hex}"
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
+        written_total = 0
         for index, upload in enumerate(files):
             filename = Path(repair_filename_encoding(upload.filename or "file.bin")).name
             if not filename:
@@ -171,6 +240,7 @@ def upload_dataset(
                             f"文件 {filename} 超过 {limit_label(MAX_UPLOAD_BYTES)} 上限",
                         )
                     handle.write(chunk)
+            written_total += written
             if not is_dataset_archive(filename):
                 continue
             extract_dir = temp_dir / f"_extract_{index}"
@@ -185,7 +255,14 @@ def upload_dataset(
         source_root = _resolve_upload_root(temp_dir)
         if not source_root.is_dir():
             raise HTTPException(400, "无法确定数据集目录")
+        source_bytes = _directory_bytes(source_root)
+        ensure_storage_quota(session, user, max(written_total, source_bytes))
         version = ingest_dataset_dir(session, source_root, slug=slug or name, name=name)
+        owner_id = getattr(user, "id", None)
+        if owner_id is not None and version.version == 1:
+            dataset_record = session.get(Dataset, version.dataset_id)
+            if dataset_record is not None and dataset_record.owner_id is None:
+                dataset_record.owner_id = owner_id
         session.commit()
         dataset = _get_dataset(session, version.dataset_id)
         payload = dataset_summary(session, dataset, include_versions=True)

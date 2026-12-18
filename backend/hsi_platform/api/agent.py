@@ -15,6 +15,20 @@ from ..services.agent.agent_datasets import dataset_compatibility, prepare_bridg
 from ..services.agent.agent_models import adapter_analysis
 from ..services.agent.health import platform_health, platform_overview
 from ..services.agent.literature import enrich_missing_papers, enrich_paper
+from ..services.agent.llm_client import (
+    LLMBudgetExceeded,
+    LLMConfigError,
+    LLMUpstreamError,
+    billing_overview,
+    test_connection,
+    usage_summary,
+)
+from ..services.agent.llm_config import (
+    config_payload,
+    delete_config,
+    get_config,
+    upsert_config,
+)
 from ..services.agent.orca_runtime import get_orca_manager
 from ..services.agent.task_queue import get_agent_task_worker
 from ..services.agent.providers import (
@@ -22,8 +36,15 @@ from ..services.agent.providers import (
     orca_state,
     workspace_path,
 )
+from ..services.agent.workflows import (
+    WorkflowNotFound,
+    dataset_workflow,
+    model_workflow,
+    paper_workflow,
+    run_workflow,
+)
 from ..services.adapters import load_adapter, load_adapter_files
-from ..services.auth import require_user
+from ..services.auth import require_admin, require_user
 from .orca_proxy import _proxied_pairing
 from .serializers import model_summary, paper_summary
 
@@ -371,3 +392,167 @@ def adapt_model(
         result=result,
     )
     return {"task": _task_payload(task), "result": result}
+
+def _llm_user_id(user) -> int:
+    user_id = getattr(user, "id", None)
+    if user_id is None:
+        raise HTTPException(400, "请启用多用户认证账号以配置个人 API")
+    return int(user_id)
+
+
+def _llm_http_exception(exc: Exception) -> HTTPException:
+    if isinstance(exc, WorkflowNotFound):
+        return HTTPException(404, exc.detail)
+    if isinstance(exc, LLMConfigError):
+        return HTTPException(400, str(exc))
+    if isinstance(exc, LLMBudgetExceeded):
+        return HTTPException(402, str(exc))
+    if isinstance(exc, LLMUpstreamError):
+        return HTTPException(502, str(exc))
+    return HTTPException(500, "智能体服务内部错误")
+
+
+@router.get("/agent/llm/config")
+def get_llm_config(
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    return config_payload(get_config(session, user_id), include_providers=True)
+
+
+@router.put("/agent/llm/config")
+def put_llm_config(
+    payload: dict,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        config = upsert_config(session, user_id, payload)
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    return config_payload(config, include_providers=True)
+
+
+@router.delete("/agent/llm/config")
+def remove_llm_config(
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    delete_config(session, user_id)
+    return {"ok": True}
+
+
+@router.post("/agent/llm/config/test")
+def test_llm_config(
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        return test_connection(session, user_id)
+    except (LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
+        raise _llm_http_exception(exc) from exc
+
+
+@router.get("/agent/llm/usage")
+def get_llm_usage(
+    month: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        return usage_summary(
+            session,
+            user_id,
+            month=month,
+            limit=limit,
+            offset=offset,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/agent/llm/billing")
+def get_llm_billing(
+    month: str | None = Query(default=None),
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    _llm_user_id(user)
+    try:
+        return billing_overview(session, month=month)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _workflow_response(outcome: dict) -> dict:
+    return {
+        "task": _task_payload(outcome["task"]),
+        "result": outcome["result"],
+        "applied": outcome["applied"],
+        "usage": outcome["usage"],
+    }
+
+
+@router.post("/agent/workflows/paper/{paper_id}")
+def agent_workflow_paper(
+    paper_id: int,
+    apply: bool = Query(default=True),
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        outcome = paper_workflow(session, user_id, paper_id, apply=apply)
+    except (WorkflowNotFound, LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
+        raise _llm_http_exception(exc) from exc
+    return _workflow_response(outcome)
+
+
+@router.post("/agent/workflows/dataset/{dataset_id}")
+def agent_workflow_dataset(
+    dataset_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        outcome = dataset_workflow(session, user_id, dataset_id)
+    except (WorkflowNotFound, LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
+        raise _llm_http_exception(exc) from exc
+    return _workflow_response(outcome)
+
+
+@router.post("/agent/workflows/model/{model_id}")
+def agent_workflow_model(
+    model_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        outcome = model_workflow(session, user_id, model_id)
+    except (WorkflowNotFound, LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
+        raise _llm_http_exception(exc) from exc
+    return _workflow_response(outcome)
+
+
+@router.post("/agent/workflows/run/{run_id}")
+def agent_workflow_run(
+    run_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(_agent_user),
+):
+    user_id = _llm_user_id(user)
+    try:
+        outcome = run_workflow(session, user_id, run_id)
+    except (WorkflowNotFound, LLMConfigError, LLMBudgetExceeded, LLMUpstreamError) as exc:
+        raise _llm_http_exception(exc) from exc
+    return _workflow_response(outcome)
