@@ -29,6 +29,12 @@ const EXPIRY_OPTIONS = [
   { id: "custom", label: "自定义天数" },
 ];
 
+const SCOPE_PRESETS = [
+  { id: "read,write", label: "SDK / CLI（读写）" },
+  { id: "read,write,agent", label: "外部 Agent 接入（读写 + 模型网关）" },
+  { id: "read", label: "只读查询" },
+];
+
 const STATUS_META: Record<TokenStatus, { label: string; color: "lime" | "yellow" | "neutral" }> = {
   active: { label: "有效", color: "lime" },
   expired: { label: "已过期", color: "yellow" },
@@ -40,6 +46,7 @@ export function ApiTokensPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [scopePreset, setScopePreset] = useState("read,write");
   const [expiry, setExpiry] = useState("never");
   const [customDays, setCustomDays] = useState("30");
   const [creating, setCreating] = useState(false);
@@ -110,7 +117,10 @@ export function ApiTokensPanel() {
       expiresDays = Number(expiry);
     }
 
-    const payload: ApiTokenCreatePayload = { expires_days: expiresDays };
+    const payload: ApiTokenCreatePayload = {
+      expires_days: expiresDays,
+      scopes: scopePreset.split(","),
+    };
     const trimmedName = name.trim();
     if (trimmedName) payload.name = trimmedName;
 
@@ -119,6 +129,7 @@ export function ApiTokensPanel() {
       const result = await api.authCreateToken(payload);
       setCreated(result);
       setName("");
+      setScopePreset("read,write");
       setExpiry("never");
       setCustomDays("30");
       toast.success("API Token 已创建");
@@ -162,7 +173,7 @@ export function ApiTokensPanel() {
             API Token
           </span>
         }
-        subtitle="API Token 可用于 SDK / CLI 自动化访问平台。请妥善保管，不要分享或提交到代码仓库。"
+        subtitle="API Token 可用于 SDK / CLI 自动化、外部 Agent MCP 工具与个人模型网关。请妥善保管，不要分享或提交到代码仓库。"
         actions={
           <Chip variant="caption" color="neutral">
             有效 {activeCount} / 共 {tokens.length}
@@ -216,11 +227,22 @@ export function ApiTokensPanel() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
             label="名称（可选）"
-            placeholder="例如：CLI 自动化"
+            placeholder="例如：CLI 自动化 / 自装 Agent"
             value={name}
             onChange={setName}
             hint="便于在列表中区分用途。"
           />
+          <Select
+            label="权限范围"
+            selectedKey={scopePreset}
+            onSelectionChange={(key) => setScopePreset(String(key))}
+          >
+            {SCOPE_PRESETS.map((option) => (
+              <SelectItem key={option.id} id={option.id}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </Select>
           <Select
             label="有效期"
             selectedKey={expiry}
@@ -233,6 +255,11 @@ export function ApiTokensPanel() {
             ))}
           </Select>
         </div>
+        <p className="text-caption-1-medium text-text-tertiary">
+          外部 Agent（MCP 工具 + 个人模型网关）需要选择「外部 Agent 接入」，权限为
+          read（读取平台）、write（创建/修改实验等）、agent（调用 /api/mcp 与模型网关）。
+          只读 Token 即使选了 read 也不能写平台数据。
+        </p>
         {expiry === "custom" && (
           <Input
             label="自定义天数"

@@ -637,11 +637,34 @@ export interface ApiTokenItem {
 export interface ApiTokenCreatePayload {
   name?: string;
   expires_days?: number | null;
+  scopes?: string[];
 }
 
 export interface ApiTokenCreateResult {
   token: string;
   item: ApiTokenItem;
+}
+
+export interface ExternalAgentConfig {
+  configured: boolean;
+  enabled: boolean;
+  provider: string;
+  provider_label: string;
+  model: string;
+  api_style: string;
+  gateway: {
+    supported: boolean;
+    reason: string;
+    base_url_path: string;
+    models_path: string;
+    chat_completions_path: string;
+  };
+  mcp: {
+    endpoint_path: string;
+    transport: string;
+    stdio_bridge: string;
+  };
+  required_token_scopes: string[];
 }
 
 export interface NotificationSettings {

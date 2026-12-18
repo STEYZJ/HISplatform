@@ -618,6 +618,98 @@ def chat_completion(
     }
 
 
+def reserve_gateway_budget(
+    session: Session,
+    *,
+    user_id: int | None,
+    config,
+    prompt_chars: int,
+    max_output_tokens: int,
+) -> float:
+    """Reserve a conservative worst-case budget before an external agent call."""
+    if user_id is None:
+        raise LLMConfigError("请启用多用户认证账号以配置个人 API")
+    price_in, price_out, _ = _resolve_pricing(config)
+    budget = float(config.monthly_budget or 0.0)
+    if budget <= 0:
+        return 0.0
+    month_start, month_end, _ = month_bounds(None)
+    spent = _month_spent(session, user_id, config.currency, month_start, month_end)
+    estimated_prompt_tokens = max(1, int(prompt_chars))
+    estimated_max_cost = (
+        estimated_prompt_tokens * price_in
+        + max(0, int(max_output_tokens)) * price_out
+    ) / 1_000_000
+    reserved_now = _reserved_budget(user_id, config.currency)
+    if spent + reserved_now + estimated_max_cost > budget or spent >= budget:
+        detail = (
+            f"本月 LLM 预算不足（币种 {config.currency}）："
+            f"已用 {spent:.4f} + 进行中预留 {reserved_now:.4f} + 本次预估上限 "
+            f"{estimated_max_cost:.4f} / 预算 {budget:.4f} {config.currency}"
+        )
+        raise LLMBudgetExceeded(detail)
+    return _reserve_budget(user_id, config.currency, estimated_max_cost)
+
+
+def release_gateway_budget(
+    user_id: int | None, currency: str, amount: float
+) -> None:
+    if user_id is None or amount <= 0:
+        return
+    _release_budget(user_id, currency, amount)
+
+
+def record_gateway_usage(
+    session: Session,
+    *,
+    user_id: int | None,
+    provider: str,
+    model: str,
+    currency: str,
+    price_input: float,
+    price_output: float,
+    pricing_known: bool,
+    operation: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    total_tokens: int,
+    request_id: str,
+    status: str,
+    error: str,
+    meta: dict[str, Any] | None = None,
+) -> AgentUsageEvent:
+    """Write an external-agent gateway call to the per-user ledger."""
+    prompt_tokens = max(0, int(prompt_tokens))
+    completion_tokens = max(0, int(completion_tokens))
+    total_tokens = max(0, int(total_tokens or (prompt_tokens + completion_tokens)))
+    input_cost = prompt_tokens / 1_000_000 * float(price_input)
+    output_cost = completion_tokens / 1_000_000 * float(price_output)
+    total_cost = input_cost + output_cost
+    merged_meta = dict(meta or {})
+    merged_meta["pricing_known"] = bool(pricing_known)
+    return _record_usage(
+        session,
+        user_id=user_id,
+        task_id=None,
+        provider=provider,
+        model=model,
+        operation=operation,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        input_cost=input_cost,
+        output_cost=output_cost,
+        total_cost=total_cost,
+        currency=currency,
+        price_input=float(price_input),
+        price_output=float(price_output),
+        status=status,
+        error=error,
+        request_id=request_id,
+        meta=merged_meta,
+    )
+
+
 def test_connection(session: Session, user_id: int | None) -> dict[str, Any]:
     """使用已保存的个人配置发送一次最小请求以验证连通性。"""
     result = chat_completion(

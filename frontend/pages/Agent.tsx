@@ -16,13 +16,14 @@ import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { EmptyState, Surface } from "@/src/components/ui";
 import { AgentApiWorkspace } from "@/src/components/agent/AgentApiWorkspace";
+import { ExternalAgentPanel } from "@/src/components/agent/ExternalAgentPanel";
 import { PlatformChatPanel } from "@/src/components/agent/PlatformChatPanel";
 
 const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
 
 export default function AgentPage() {
   const { canEdit, user } = useAuth();
-  const [section, setSection] = useState<"agent" | "orca" | "api">("agent");
+  const [section, setSection] = useState<"agent" | "external" | "orca" | "api">("agent");
   const [busy, setBusy] = useState(false);
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -40,6 +41,14 @@ export default function AgentPage() {
     staleTime: 30_000,
   });
   const llmConfig = llmConfigQuery.data;
+
+  const externalConfigQuery = useQuery({
+    queryKey: ["agent-external", "config"],
+    queryFn: api.agentExternalConfig,
+    enabled: canEdit && Boolean(user?.id),
+    retry: false,
+    staleTime: 30_000,
+  });
 
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
@@ -183,7 +192,15 @@ export default function AgentPage() {
   return (
     <AppFrame
       title="智能体"
-      eyebrow={section === "agent" ? "平台智能体" : section === "api" ? "个人 API 与走账" : "Orca"}
+      eyebrow={
+        section === "agent"
+          ? "平台智能体"
+          : section === "external"
+            ? "外部 Agent"
+            : section === "api"
+              ? "个人 API 与走账"
+              : "Orca"
+      }
       actions={section === "orca" ? (
         <>
           <Chip
@@ -222,10 +239,13 @@ export default function AgentPage() {
           selectedKeys={new Set([section])}
           onSelectionChange={(keys) => {
             const next = [...keys][0];
-            if (next === "agent" || next === "orca" || next === "api") setSection(next);
+            if (next === "agent" || next === "external" || next === "orca" || next === "api") {
+              setSection(next);
+            }
           }}
         >
           <SegmentedControlItem id="agent">平台智能体</SegmentedControlItem>
+          <SegmentedControlItem id="external">外部 Agent</SegmentedControlItem>
           <SegmentedControlItem id="orca">Orca 智能体</SegmentedControlItem>
           <SegmentedControlItem id="api">个人 API 与走账</SegmentedControlItem>
         </SegmentedControl>
@@ -244,12 +264,22 @@ export default function AgentPage() {
         />
       )}
 
+      {section === "external" && (
+        <ExternalAgentPanel
+          config={externalConfigQuery.data}
+          loading={externalConfigQuery.isLoading}
+          error={externalConfigQuery.isError ? (externalConfigQuery.error as Error).message : null}
+          onConfigureApi={() => setSection("api")}
+        />
+      )}
+
       {section === "orca" && canEdit && llmConfigQuery.isSuccess && llmConfig && !llmConfig.configured && (
         <Surface className="flex flex-wrap items-center justify-between gap-3 bg-status-yellow-background p-3">
           <div className="flex min-w-0 items-start gap-2">
             <RiKey2Line className="mt-0.5 size-4 shrink-0 text-status-yellow-text" />
             <p className="text-caption-1-medium text-status-yellow-text">
               尚未配置个人 API。配置后才能使用文献 AI、数据集诊断、模型诊断和实验分析，费用将独立计入你的个人账本。
+              内嵌 Orca 是服务器共享运行时，其账号与模型计费独立于平台；如需用你自己的 Agent 与个人账本，请使用「外部 Agent」页签。
             </p>
           </div>
           <Button size="small" variant="secondary" onClick={() => setSection("api")}>

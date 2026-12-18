@@ -24,6 +24,81 @@ PASSWORD_ITERATIONS = 200_000
 API_TOKEN_PREFIX = "hsi_pat_"
 API_TOKEN_PREFIX_LENGTH = 16
 API_TOKEN_LAST_USED_THROTTLE_SECONDS = 60
+TOKEN_SCOPE_READ = "read"
+TOKEN_SCOPE_WRITE = "write"
+TOKEN_SCOPE_AGENT = "agent"
+VALID_TOKEN_SCOPES = (TOKEN_SCOPE_READ, TOKEN_SCOPE_WRITE, TOKEN_SCOPE_AGENT)
+DEFAULT_TOKEN_SCOPES = (TOKEN_SCOPE_READ, TOKEN_SCOPE_WRITE)
+
+
+def parse_token_scopes(value: str | list[str] | tuple[str, ...] | set[str] | None) -> set[str]:
+    """Parse the persisted/comma-separated or submitted scope list."""
+    if value is None:
+        return set()
+    if isinstance(value, str):
+        raw_items = value.split(",")
+    else:
+        raw_items = list(value)
+    scopes: set[str] = set()
+    for item in raw_items:
+        text = str(item or "").strip().lower()
+        if text:
+            scopes.add(text)
+    return scopes
+
+
+def normalize_token_scopes(
+    value: str | list[str] | tuple[str, ...] | set[str] | None,
+) -> str:
+    """Validate and canonicalize token scopes for storage."""
+    if value is None:
+        return ",".join(DEFAULT_TOKEN_SCOPES)
+    if isinstance(value, str):
+        raw_items = value.split(",")
+    elif isinstance(value, (list, tuple, set)):
+        raw_items = list(value)
+    else:
+        raise ValueError("scopes 必须是权限字符串或数组")
+    scopes = parse_token_scopes(raw_items)
+    if not scopes:
+        raise ValueError("至少需要选择一个 API Token 权限")
+    unknown = sorted(scopes - set(VALID_TOKEN_SCOPES))
+    if unknown:
+        raise ValueError(
+            "无效的 API Token 权限: " + ", ".join(unknown)
+            + "（可用: " + ", ".join(VALID_TOKEN_SCOPES) + "）"
+        )
+    return ",".join(scope for scope in VALID_TOKEN_SCOPES if scope in scopes)
+
+
+def _resolve_api_token(
+    session: Session, token: str, *, touch_last_used: bool = True
+) -> tuple[User, ApiToken] | None:
+    if not token or not token.startswith(API_TOKEN_PREFIX):
+        return None
+    record = session.scalar(
+        select(ApiToken).where(ApiToken.token_hash == token_digest(token))
+    )
+    if record is None or record.revoked_at is not None:
+        return None
+    now = datetime.now(timezone.utc)
+    if record.expires_at is not None and _as_utc(record.expires_at) <= now:
+        return None
+    user = session.get(User, record.user_id)
+    if user is None or not user.is_active:
+        return None
+    if touch_last_used:
+        last_used = record.last_used_at
+        should_update = last_used is None
+        if last_used is not None:
+            should_update = (
+                (now - _as_utc(last_used)).total_seconds()
+                > API_TOKEN_LAST_USED_THROTTLE_SECONDS
+            )
+        if should_update:
+            record.last_used_at = now
+            session.commit()
+    return user, record
 
 
 def token_digest(token: str) -> str:
@@ -57,31 +132,8 @@ def authenticate_api_token(
     ``last_used_at`` is throttled to avoid a write on every request (SQLite
     is single-writer).
     """
-    if not token or not token.startswith(API_TOKEN_PREFIX):
-        return None
-    record = session.scalar(
-        select(ApiToken).where(ApiToken.token_hash == token_digest(token))
-    )
-    if record is None or record.revoked_at is not None:
-        return None
-    now = datetime.now(timezone.utc)
-    if record.expires_at is not None and _as_utc(record.expires_at) <= now:
-        return None
-    user = session.get(User, record.user_id)
-    if user is None or not user.is_active:
-        return None
-    if touch_last_used:
-        last_used = record.last_used_at
-        should_update = last_used is None
-        if last_used is not None:
-            should_update = (
-                (now - _as_utc(last_used)).total_seconds()
-                > API_TOKEN_LAST_USED_THROTTLE_SECONDS
-            )
-        if should_update:
-            record.last_used_at = now
-            session.commit()
-    return user
+    resolved = _resolve_api_token(session, token, touch_last_used=touch_last_used)
+    return resolved[0] if resolved else None
 
 
 def _now() -> float:
@@ -361,10 +413,16 @@ def current_user(request: Request, session: Session) -> User | None:
     )
     if record is None:
         if token.startswith(API_TOKEN_PREFIX):
-            user = authenticate_api_token(session, token)
-            if user is not None:
-                # End any open read transaction before the endpoint runs.
-                session.commit()
+            resolved = _resolve_api_token(session, token)
+            if resolved is None:
+                return None
+            user, token_record = resolved
+            # End any open read transaction before the endpoint runs.
+            session.commit()
+            request.state.api_token_id = token_record.id
+            request.state.api_token_scopes = parse_token_scopes(
+                token_record.scopes or ",".join(DEFAULT_TOKEN_SCOPES)
+            )
             return user
         return None
     now = datetime.now(timezone.utc)
@@ -412,6 +470,30 @@ def require_user(request: Request, session: Session = Depends(get_db)):
     user = current_user(request, session)
     if user is None:
         raise HTTPException(401, "请先登录")
+    scopes = getattr(request.state, "api_token_scopes", None)
+    if scopes is not None:
+        path = str(request.url.path or "").rstrip("/") or "/"
+        # The MCP endpoint handles tool-level read/write scope checks itself
+        # (it accepts POST for both read and write tools) and requires the
+        # dedicated "agent" scope.
+        if path != "/api/mcp":
+            required = (
+                TOKEN_SCOPE_READ
+                if request.method in {"GET", "HEAD", "OPTIONS"}
+                else TOKEN_SCOPE_WRITE
+            )
+            if required not in scopes:
+                raise HTTPException(403, f"API Token 缺少 {required} 权限")
+    return user
+
+
+def require_agent_scope(request: Request, user=Depends(require_user)):
+    """Require a multi-user account and, for tokens, the ``agent`` scope."""
+    if getattr(user, "id", None) is None:
+        raise HTTPException(400, "请启用多用户认证账号以使用外部 Agent 接入")
+    scopes = getattr(request.state, "api_token_scopes", None)
+    if scopes is not None and TOKEN_SCOPE_AGENT not in scopes:
+        raise HTTPException(403, "API Token 缺少 agent 权限")
     return user
 
 

@@ -27,6 +27,7 @@ from ..services.auth import (
     current_user,
     generate_api_token,
     hash_password,
+    normalize_token_scopes,
     record_login_failure,
     require_admin,
     require_user,
@@ -112,6 +113,7 @@ class MePatchPayload(BaseModel):
 class TokenCreatePayload(BaseModel):
     name: str = ""
     expires_days: int | None = None
+    scopes: list[str] | str | None = None
 
 
 class NotificationSettingsPayload(BaseModel):
@@ -739,6 +741,10 @@ def create_api_token(
     if expires_days is not None:
         if isinstance(expires_days, bool) or not 1 <= int(expires_days) <= 3650:
             raise HTTPException(400, "expires_days 必须在 1 到 3650 之间")
+    try:
+        scopes = normalize_token_scopes(payload.scopes)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     plain_token, token_hash, token_prefix = generate_api_token()
     now = utcnow()
     expires_at = (
@@ -749,7 +755,7 @@ def create_api_token(
         name=_clean_token_name(payload.name),
         token_prefix=token_prefix,
         token_hash=token_hash,
-        scopes="read,write",
+        scopes=scopes,
         expires_at=expires_at,
         created_at=now,
     )

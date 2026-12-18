@@ -1363,6 +1363,23 @@
             "default": "",
             "title": "Name",
             "type": "string"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
           }
         },
         "title": "TokenCreatePayload",
@@ -1917,6 +1934,86 @@
           }
         },
         "summary": "Agent Chat Send Message",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/external/config": {
+      "get": {
+        "description": "Return connection details for user-installed agents (no secrets).",
+        "operationId": "get_external_agent_config_api_agent_external_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get External Agent Config",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/gateway/v1/chat/completions": {
+      "post": {
+        "operationId": "external_agent_chat_completions_api_agent_gateway_v1_chat_completions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "External Agent Chat Completions",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/gateway/v1/models": {
+      "get": {
+        "operationId": "external_agent_models_api_agent_gateway_v1_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "External Agent Models",
         "tags": [
           "agent"
         ]
@@ -4954,6 +5051,25 @@
         "summary": "Export Obsidian",
         "tags": [
           "knowledge"
+        ]
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "operationId": "mcp_endpoint_api_mcp_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mcp Endpoint",
+        "tags": [
+          "agent"
         ]
       }
     },

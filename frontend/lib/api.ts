@@ -21,6 +21,7 @@ import type {
   Dashboard,
   Dataset,
   DatasetVersion,
+  ExternalAgentConfig,
   GpuDetail,
   KnowledgeGraph,
   LLMBillingOverview,
@@ -378,6 +379,8 @@ export const api = {
     }),
 
   agentLlmConfig: () => request<LLMConfig>("/agent/llm/config"),
+  agentExternalConfig: () =>
+    request<ExternalAgentConfig>("/agent/external/config"),
   updateAgentLlmConfig: (payload: LLMConfigUpdate) =>
     request<LLMConfig>("/agent/llm/config", { method: "PUT", body: JSON.stringify(payload) }),
   deleteAgentLlmConfig: () => request<{ ok: boolean }>("/agent/llm/config", { method: "DELETE" }),

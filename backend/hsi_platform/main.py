@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .services.worker_lock import acquire_worker_lock, release_worker_lock
 
-from .api import agent, auth, audit, benchmarks, comparisons, datasets, files, groups, knowledge, model_assets, models, orca_proxy, papers, runs, search, split_presets, system, visualization
+from .api import agent, auth, audit, benchmarks, comparisons, datasets, files, groups, knowledge, mcp, model_assets, models, orca_proxy, papers, runs, search, split_presets, system, visualization
 from .api import observability as observability_api
 from .config import get_settings
 from .db import get_session_factory, init_db
@@ -229,6 +229,9 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
     app.include_router(observability_api.router)
     app.include_router(auth.router)
     app.include_router(orca_proxy.router)
+    # MCP 端点自行校验 agent 权限与每个工具的读写 scope/角色，因此不套用
+    # require_editor_for_write（viewer 仍可调用只读工具）。
+    app.include_router(mcp.router)
     for router in (
         agent.router,
         system.router,

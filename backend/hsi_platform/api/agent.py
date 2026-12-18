@@ -4,13 +4,14 @@ import json
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AgentTask, ModelRegistry, Paper
-from ..services.agent import personal_agent
+from ..services.agent import llm_gateway, personal_agent
 from ..schemas import AgentAdaptRequest, AgentPaperEnrichRequest
 from ..services.agent.agent_datasets import dataset_compatibility, prepare_bridge_for_adapter
 from ..services.agent.agent_models import adapter_analysis
@@ -45,7 +46,7 @@ from ..services.agent.workflows import (
     run_workflow,
 )
 from ..services.adapters import load_adapter, load_adapter_files
-from ..services.auth import require_admin, require_user
+from ..services.auth import require_admin, require_agent_scope, require_user
 from .orca_proxy import _proxied_pairing
 from .serializers import model_summary, paper_summary
 
@@ -57,6 +58,34 @@ def _agent_user(user=Depends(require_user)):
     if getattr(user, "role", "") == "viewer":
         raise HTTPException(403, "只读用户不能使用 Orca 智能体")
     return user
+
+
+def _external_agent_user(user=Depends(require_agent_scope)):
+    """External agents need a real account, agent scope, and editor access."""
+    if getattr(user, "role", "") == "viewer":
+        raise HTTPException(403, "只读用户不能使用外部 Agent 接入")
+    return user
+
+
+def _gateway_error(exc: Exception) -> JSONResponse:
+    if isinstance(exc, LLMConfigError):
+        status_code, error_type = 400, "invalid_request_error"
+    elif isinstance(exc, LLMBudgetExceeded):
+        status_code, error_type = 402, "insufficient_quota"
+    elif isinstance(exc, LLMUpstreamError):
+        status_code, error_type = 502, "upstream_error"
+    else:
+        status_code, error_type = 500, "gateway_error"
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "message": str(exc),
+                "type": error_type,
+                "code": error_type,
+            }
+        },
+    )
 
 
 def _task_payload(task: AgentTask) -> dict:
@@ -644,3 +673,105 @@ def agent_chat_send_message(
         )
     except Exception as exc:
         raise _chat_http_exception(exc) from exc
+
+
+# ---------------------------------------------------------------- external agent
+
+
+@router.get("/agent/external/config")
+def get_external_agent_config(
+    session: Session = Depends(get_db),
+    user=Depends(_external_agent_user),
+):
+    """Return connection details for user-installed agents (no secrets)."""
+    user_id = _llm_user_id(user)
+    config = get_config(session, user_id)
+    payload = config_payload(config, include_providers=False)
+    api_style = str(payload.get("api_style") or "openai")
+    configured = bool(payload.get("configured"))
+    enabled = bool(payload.get("enabled", True))
+    supported = bool(configured and enabled and api_style == "openai")
+    if not configured:
+        reason = "尚未配置个人 LLM API"
+    elif not enabled:
+        reason = "个人 LLM API 配置已停用"
+    elif api_style != "openai":
+        reason = f"当前服务商（{payload.get('provider_label') or payload.get('provider')}）不是 OpenAI 兼容接口，模型网关不可用；可让 Agent 使用自己的 API 账号并只接入平台 MCP 工具"
+    else:
+        reason = ""
+    return {
+        "configured": configured,
+        "enabled": enabled,
+        "provider": payload.get("provider", ""),
+        "provider_label": payload.get("provider_label", ""),
+        "model": payload.get("model", ""),
+        "api_style": api_style,
+        "gateway": {
+            "supported": supported,
+            "reason": reason,
+            "base_url_path": "/api/agent/gateway/v1",
+            "models_path": "/api/agent/gateway/v1/models",
+            "chat_completions_path": "/api/agent/gateway/v1/chat/completions",
+        },
+        "mcp": {
+            "endpoint_path": "/api/mcp",
+            "transport": "streamable-http",
+            "stdio_bridge": "sdk/hsi_mcp.py",
+        },
+        "required_token_scopes": ["read", "write", "agent"],
+    }
+
+
+@router.get("/agent/gateway/v1/models")
+def external_agent_models(
+    session: Session = Depends(get_db),
+    user=Depends(_external_agent_user),
+):
+    try:
+        data = llm_gateway.models_payload(session, _llm_user_id(user))
+    except Exception as exc:
+        if isinstance(exc, LLMConfigError):
+            return _gateway_error(exc)
+        raise
+    return JSONResponse(data)
+
+
+@router.post("/agent/gateway/v1/chat/completions")
+def external_agent_chat_completions(
+    background_tasks: BackgroundTasks,
+    payload: dict = Body(...),
+    session: Session = Depends(get_db),
+    user=Depends(_external_agent_user),
+):
+    user_id = _llm_user_id(user)
+    stream_flag = payload.get("stream", False)
+    if not isinstance(stream_flag, bool):
+        return _gateway_error(
+            llm_gateway.GatewayRequestError("stream 必须是布尔值")
+        )
+    if stream_flag:
+        try:
+            stream = llm_gateway.open_gateway_stream(session, user_id, payload)
+        except Exception as exc:
+            if isinstance(
+                exc, (LLMConfigError, LLMBudgetExceeded, LLMUpstreamError)
+            ):
+                return _gateway_error(exc)
+            raise
+        background_tasks.add_task(stream.close)
+        return StreamingResponse(
+            stream.iter_bytes(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+            background=background_tasks,
+        )
+    try:
+        data = llm_gateway.complete_gateway_chat(session, user_id, payload)
+    except Exception as exc:
+        if isinstance(exc, (LLMConfigError, LLMBudgetExceeded, LLMUpstreamError)):
+            return _gateway_error(exc)
+        raise
+    return JSONResponse(data)
