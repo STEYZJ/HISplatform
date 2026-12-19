@@ -278,6 +278,10 @@ export interface InputProps
    * message under the default native validation.
    */
   errorMessage?: AriaFieldErrorProps["children"];
+  /** Native input validation attributes forwarded to the inner input element. */
+  min?: AriaInputProps["min"];
+  max?: AriaInputProps["max"];
+  step?: AriaInputProps["step"];
   /** Show an info icon next to the label. Replace with tooltip when Tooltip lands. */
   tooltip?: boolean | string;
   placeholder?: string;
@@ -293,6 +297,9 @@ export function Input({
   tooltip,
   placeholder,
   inputDir,
+  min,
+  max,
+  step,
   leadingIcon,
   trailingIcon,
   leadingAddon,
@@ -329,6 +336,9 @@ export function Input({
             ref={ref}
             groupRef={groupRef}
             placeholder={placeholder}
+            min={min}
+            max={max}
+            step={step}
             leadingIcon={leadingIcon}
             trailingIcon={trailingIcon}
             leadingAddon={leadingAddon}

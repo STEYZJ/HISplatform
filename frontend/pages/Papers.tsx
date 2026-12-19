@@ -18,7 +18,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Switch } from "@/components/base/switch/switch";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
-import { EmptyState, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, Surface } from "@/src/components/ui";
 import { PaperCard } from "@/src/components/papers/PaperCard";
 import { PaperDuplicatesDialog } from "@/src/components/papers/PaperDuplicatesDialog";
 import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
@@ -49,6 +49,7 @@ export default function PapersPage() {
   const [deleting, setDeleting] = useState<Paper | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [favoriteBusyId, setFavoriteBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -65,7 +66,7 @@ export default function PapersPage() {
     setQuery(searchQuery);
   }
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["papers", filterKey, page],
     queryFn: () => api.papers({
       q: debounced || undefined,
@@ -121,11 +122,15 @@ export default function PapersPage() {
   };
 
   const toggleFavorite = async (paper: Paper) => {
+    if (favoriteBusyId !== null) return;
+    setFavoriteBusyId(paper.id);
     try {
       await api.updatePaper(paper.id, { favorite: !paper.favorite });
       refresh();
     } catch (error) {
-      toast(`操作失败：${(error as Error).message}`);
+      toast.error(`操作失败：${(error as Error).message}`);
+    } finally {
+      setFavoriteBusyId(null);
     }
   };
 
@@ -271,7 +276,11 @@ export default function PapersPage() {
         </div>
       </Surface>
 
-      {isLoading ? (
+      {isError ? (
+        <Surface>
+          <ErrorState title="加载论文库失败" error={error} onRetry={() => refetch()} />
+        </Surface>
+      ) : isLoading ? (
         <Surface><div className="py-16 text-center text-body-regular text-text-tertiary">加载论文库…</div></Surface>
       ) : papers.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -284,6 +293,7 @@ export default function PapersPage() {
               onDelete={setDeleting}
               onToggleFavorite={toggleFavorite}
               onKeyword={(term) => setQuery(term)}
+              favoriteBusy={favoriteBusyId === paper.id}
             />
           ))}
         </div>
@@ -298,7 +308,7 @@ export default function PapersPage() {
         />
       )}
 
-      {!isLoading && total > 0 && (
+      {!isLoading && !isError && total > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-background-secondary-default px-4 py-3">
           <span className="text-caption-1-medium text-text-tertiary">
             第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 篇，共 {total} 篇

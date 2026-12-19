@@ -16,7 +16,7 @@ import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { RunsTable } from "@/src/components/RunsTable";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
-import { EmptyState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { DiskWarning } from "@/src/components/DiskWarning";
 import { Tag } from "@/src/components/Tag";
 import { formatBytes, formatMetric, timeAgo } from "@/lib/format";
@@ -40,7 +40,7 @@ export default function DashboardPage() {
   const [ingesting, setIngesting] = useState(false);
   const [selectedGpu, setSelectedGpu] = useState<number | null>(null);
   const [queueView, setQueueView] = useState<"runs" | "tmux">("runs");
-  const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, refetchInterval: 10000 });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, refetchInterval: 10000 });
 
   const ingest = async () => {
     if (!window.confirm("扫描源数据目录并入库全部数据集？已有数据集会跳过。")) return;
@@ -57,6 +57,15 @@ export default function DashboardPage() {
     }
   };
 
+  if (isError) {
+    return (
+      <AppFrame title="仪表盘" eyebrow="概览">
+        <Surface>
+          <ErrorState title="加载仪表盘失败" error={error} onRetry={() => refetch()} />
+        </Surface>
+      </AppFrame>
+    );
+  }
   if (isLoading || !data) {
     return (
       <AppFrame title="仪表盘" eyebrow="概览">
@@ -125,7 +134,8 @@ export default function DashboardPage() {
                   key={gpu.index}
                   type="button"
                   onClick={() => setSelectedGpu(gpu.index)}
-                  className="flex flex-col gap-1.5 rounded-xl p-1 text-left transition hover:bg-background-secondary-hover"
+                  aria-label={`查看 GPU ${gpu.index} 详情`}
+                  className="flex flex-col gap-1.5 rounded-xl p-1 text-left outline-none transition hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 >
                   <div className="flex items-center justify-between gap-2 text-body-regular text-text-secondary">
                     <span className="truncate">GPU {gpu.index} · {gpu.name}</span>
@@ -205,7 +215,7 @@ export default function DashboardPage() {
             {data.best_runs.length ? data.best_runs.map((run, index) => (
               <button
                 key={run.id}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition hover:bg-background-secondary-hover"
+                className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 onClick={() => navigate(`/runs/${run.id}`)}
               >
                 <span className="w-5 text-center font-mono text-caption-1-medium text-text-tertiary">{index + 1}</span>
@@ -241,7 +251,7 @@ export default function DashboardPage() {
               data.running_runs.length ? data.running_runs.map((run) => {
                 const session = tmuxSessions.find((item) => item.run_id === run.id);
                 return (
-                  <button key={`run-${run.id}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-background-secondary-hover" onClick={() => navigate(`/runs/${run.id}`)}>
+                  <button key={`run-${run.id}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left outline-none transition hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => navigate(`/runs/${run.id}`)}>
                     <RiServerLine className="size-4 shrink-0 text-accent-400" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-medium text-text-primary">{run.name}</span>
@@ -277,7 +287,7 @@ export default function DashboardPage() {
                   </>
                 );
                 return session.run_id ? (
-                  <button key={`session-${session.name}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-background-secondary-hover" onClick={() => navigate(`/runs/${session.run_id}`)}>
+                  <button key={`session-${session.name}`} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left outline-none transition hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => navigate(`/runs/${session.run_id}`)}>
                     {row}
                   </button>
                 ) : (

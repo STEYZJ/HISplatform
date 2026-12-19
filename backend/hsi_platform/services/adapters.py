@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -694,6 +695,59 @@ def parse_history_line(line: str) -> dict | None:
     return None
 
 
+_DOCTOR_IMPORT_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"
+)
+_DOCTOR_SAFE_ENV_KEYS = frozenset(
+    {"LANG", "LC_ALL", "LC_CTYPE", "TZ", "CUDA_VISIBLE_DEVICES"}
+)
+
+
+def _validated_doctor_imports(raw_imports: Any) -> tuple[list[str], str]:
+    """Validate doctor.imports as dotted module identifiers only.
+
+    Paths, relative components, shell metacharacters and arbitrary code are
+    rejected before reaching the interpreter. Package-local modules are not
+    on ``sys.path`` because the subprocess runs with ``-I`` from an isolated
+    temporary working directory.
+    """
+    if isinstance(raw_imports, str):
+        raw_imports = [raw_imports]
+    imports: list[str] = []
+    for item in raw_imports or []:
+        name = str(item).strip()
+        if not name or not _DOCTOR_IMPORT_RE.fullmatch(name):
+            return [], f"doctor.imports 中存在非法模块名: {item!r}（只允许点分 Python 模块标识符）"
+        if name not in imports:
+            imports.append(name)
+    return imports, ""
+
+
+def _doctor_sandbox_env(python_executable: str, home: str) -> dict[str, str]:
+    """Minimal environment for doctor imports: no platform secrets or user site."""
+    import os as _os
+
+    python_dir = ""
+    candidate = Path(python_executable)
+    if candidate.is_absolute():
+        python_dir = str(candidate.parent)
+    path_parts = [part for part in (python_dir, "/usr/local/bin", "/usr/bin", "/bin") if part]
+    env = {
+        "PATH": _os.pathsep.join(dict.fromkeys(path_parts)),
+        "HOME": home,
+        "TMPDIR": home,
+        "TEMP": home,
+        "TMP": home,
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    for key in _DOCTOR_SAFE_ENV_KEYS:
+        value = _os.environ.get(key)
+        if value:
+            env[key] = value
+    return env
+
+
 def doctor(spec: AdapterSpec, timeout: int = 20) -> dict:
     checks = []
     ok = True
@@ -706,31 +760,32 @@ def doctor(spec: AdapterSpec, timeout: int = 20) -> dict:
     python_ok = python_path.is_file() if python_path.is_absolute() else bool(shutil_which(effective_python))
     checks.append({"name": "python", "ok": python_ok, "detail": effective_python})
     ok &= python_ok
-    imports = list(spec.doctor.get("imports") or [])
-    if imports and python_ok:
-        code = "import " + ", ".join(imports)
-        try:
-            import os as _os
-
-            env = dict(_os.environ)
-            env["PYTHONPATH"] = _os.pathsep.join(
-                [str(source_path), str(source_path.parent), env.get("PYTHONPATH", "")]
-            ).strip(_os.pathsep)
-            result = subprocess.run(
-                [spec.effective_python, "-c", code],
-                cwd=str(source_path),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-            import_ok = result.returncode == 0
-            detail = (result.stderr or result.stdout).strip()[-800:]
-        except Exception as exc:
-            import_ok = False
-            detail = str(exc)
-        checks.append({"name": "imports", "ok": import_ok, "detail": detail})
-        ok &= import_ok
+    raw_imports = spec.doctor.get("imports") or []
+    if raw_imports and python_ok:
+        imports, validation_error = _validated_doctor_imports(raw_imports)
+        if validation_error:
+            checks.append({"name": "imports", "ok": False, "detail": validation_error})
+            ok = False
+        else:
+            code = "import " + ", ".join(imports)
+            try:
+                with tempfile.TemporaryDirectory(prefix="hsi-doctor-") as temp_home:
+                    env = _doctor_sandbox_env(effective_python, temp_home)
+                    result = subprocess.run(
+                        [effective_python, "-I", "-c", code],
+                        cwd=temp_home,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=timeout,
+                    )
+                import_ok = result.returncode == 0
+                detail = (result.stderr or result.stdout).strip()[-800:]
+            except Exception as exc:
+                import_ok = False
+                detail = str(exc)
+            checks.append({"name": "imports", "ok": import_ok, "detail": detail})
+            ok &= import_ok
     return {"ok": ok, "checks": checks, "status": "ready" if ok else "unavailable"}
 
 
@@ -738,6 +793,106 @@ def shutil_which(command: str) -> str | None:
     import shutil
 
     return shutil.which(command)
+
+
+_DOCKER_DISALLOWED_FLAGS = frozenset(
+    {
+        "-v",
+        "--volume",
+        "--mount",
+        "--volume-driver",
+        "--network",
+        "--net",
+        "--ipc",
+        "--pid",
+        "--uts",
+        "--userns",
+        "--privileged",
+        "--cap-add",
+        "--cap-drop",
+        "--security-opt",
+        "--device",
+        "--devices",
+        "--device-cgroup-rule",
+        "--read-only",
+        "--tmpfs",
+        "--sysctl",
+        "--add-host",
+        "--hostname",
+        "-h",
+        "--name",
+        "--link",
+        "--group-add",
+        "--cgroup-parent",
+        "--entrypoint",
+        "-e",
+        "--env",
+        "--env-file",
+        "--user",
+        "-u",
+        "--publish",
+        "-p",
+    }
+)
+_DOCKER_VALUE_FLAGS = frozenset(
+    {
+        "-v",
+        "--volume",
+        "--mount",
+        "--volume-driver",
+        "--network",
+        "--net",
+        "--ipc",
+        "--pid",
+        "--uts",
+        "--userns",
+        "--security-opt",
+        "--device",
+        "--devices",
+        "--device-cgroup-rule",
+        "--tmpfs",
+        "--sysctl",
+        "--add-host",
+        "--hostname",
+        "-h",
+        "--name",
+        "--link",
+        "--group-add",
+        "--cgroup-parent",
+        "--entrypoint",
+        "-e",
+        "--env",
+        "--env-file",
+        "--user",
+        "-u",
+        "--publish",
+        "-p",
+    }
+)
+
+
+def _safe_docker_extra_args(extra_args: list[str] | None) -> list[str]:
+    """Drop container-escape/override flags from adapter-supplied extra args.
+
+    Adapter YAML can be imported from untrusted packages; isolation flags must
+    not be overridable via ``docker_extra_args``.
+    """
+    cleaned: list[str] = []
+    items = [str(item) for item in (extra_args or [])]
+    index = 0
+    while index < len(items):
+        token = items[index]
+        flag = token.split("=", 1)[0]
+        if flag in _DOCKER_DISALLOWED_FLAGS:
+            logger.warning("Ignoring unsafe docker_extra_args token: %s", flag)
+            if flag in _DOCKER_VALUE_FLAGS and "=" not in token:
+                index += 2
+                continue
+            index += 1
+            continue
+        cleaned.append(token)
+        index += 1
+    return cleaned
 
 
 def build_docker_command(
@@ -752,25 +907,51 @@ def build_docker_command(
     extra_args: list[str] | None = None,
 ) -> list[str]:
     import os as _os
-    from ..config import get_settings
 
-    root = str(get_settings().root_dir)
-    source = str(spec.resolved_source_path)
-    pythonpath = _os.pathsep.join([source, str(spec.resolved_source_path.parent)])
-    mounts = [(root, False)]
-    if not source.startswith(root.rstrip("/") + "/"):
-        mounts.append((source, True))
-    command = ["docker", "run", "--rm", "--ipc=host"]
+    source_path = spec.resolved_source_path.resolve()
+    work_path = Path(work_dir).resolve()
+    mounts: dict[str, str] = {}
+
+    def add_mount(path: Path, mode: str) -> None:
+        text = str(path.resolve())
+        if mode == "rw" or text not in mounts:
+            mounts[text] = mode
+
+    # Mount only the model source tree read-only, the materialized data root
+    # read-only, explicit sandbox link inputs read-only, and the dedicated
+    # per-run work/output directory read-write.
+    add_mount(source_path, "ro")
+    for link in spec.sandbox_links:
+        link_path = (source_path / link).resolve()
+        if link_path.exists():
+            add_mount(link_path, "ro")
+    if str(data_root or "").strip():
+        add_mount(Path(data_root), "ro")
+    add_mount(work_path, "rw")
+
+    source = str(source_path)
+    pythonpath = source
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--network=none",
+        "--ipc=private",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,nosuid,nodev,size=2g",
+        "--pids-limit",
+        "512",
+    ]
     if str(device).lower().startswith("cuda"):
         command.extend(["--gpus", "all"])
     command.extend(["--user", f"{_os.getuid()}:{_os.getgid()}"])
-    seen = set()
-    for path, read_only in mounts:
-        if path in seen:
-            continue
-        seen.add(path)
-        command.extend(["-v", f"{path}:{path}{':ro' if read_only else ''}"])
-    command.extend(["-w", str(work_dir)])
+    for path, mode in mounts.items():
+        suffix = ":ro" if mode == "ro" else ""
+        command.extend(["-v", f"{path}:{path}{suffix}"])
+    command.extend(["-w", str(work_path)])
     command.extend(["-e", f"HSI_DATA_ROOT={data_root}"])
     command.extend(["-e", f"PYTHONPATH={pythonpath}"])
     command.extend(["-e", "PYTHONNOUSERSITE=1"])
@@ -779,8 +960,7 @@ def build_docker_command(
     cuda_visible = _os.environ.get("CUDA_VISIBLE_DEVICES", "")
     if cuda_visible:
         command.extend(["-e", f"CUDA_VISIBLE_DEVICES={cuda_visible}"])
-    if extra_args:
-        command.extend(extra_args)
+    command.extend(_safe_docker_extra_args(extra_args))
     command.extend([image, docker_python or "/opt/env/bin/python"])
     command.extend(host_command[1:])
     return command

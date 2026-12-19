@@ -16,13 +16,16 @@ usage() {
 
 安全措施：
   - 若 API 的 pid 文件（HISPLATFORM_API_PID_FILE 可覆盖，默认 var/api.pid）、
-    pgrep 匹配的 uvicorn hsi_platform.main:app 进程、tmux 会话 hsi-run*
-    或目标数据库中仍有 starting/running/cancelling 的 run，始终拒绝恢复。
+    pgrep 匹配的 uvicorn hsi_platform.main:app 或 python -m hsi_platform.worker
+    进程、被占用的 Worker 文件锁（默认 var/worker.lock，可用
+    HISPLATFORM_WORKER_LOCK 覆盖）、tmux 会话 hsi-run*，或目标数据库中仍有
+    queued/starting/running/cancelling 的 run，始终拒绝恢复。
   - 恢复前校验 manifest、数据库 integrity_check 与非空 sha256、对象文件
     数量/总字节与 manifest（及索引）一致。
   - 先把备份库复制到目标同目录临时文件并再次校验，再把当前库及 -wal/-shm
     完整移入 pre-restore 回滚目录，最后原子重命名替换；任一步失败尝试回滚。
-  - 尽力把当前对象快照到 pre-restore 目录；恢复对象后校验对象数量。
+  - 先把当前对象快照到 pre-restore 目录；本地对象恢复先在暂存目录完成并校验
+    后再原子切换，失败不修改现有对象；MinIO 恢复失败时用快照尽力回滚对象。
   - 脚本使用 umask 077，创建的回滚目录/数据库权限收紧为 700/600。
 EOF
 }
@@ -98,9 +101,9 @@ if [ -f "$PID_FILE" ]; then
   fi
 fi
 
-# Detect running API processes even if the pid file is stale/missing.
+# Detect running API/Worker processes even if pid files are stale/missing.
 if command -v pgrep >/dev/null 2>&1; then
-  PGREP_OUT="$(pgrep -f 'uvicorn hsi_platform.main:app' 2>/dev/null || true)"
+  PGREP_OUT="$(pgrep -f 'uvicorn hsi_platform.main:app|hsi_platform[.]worker' 2>/dev/null || true)"
   RUNNING_API_PID=""
   if [ -n "$PGREP_OUT" ]; then
     while IFS= read -r candidate; do
@@ -116,8 +119,49 @@ if command -v pgrep >/dev/null 2>&1; then
     done <<< "$PGREP_OUT"
   fi
   if [ -n "$RUNNING_API_PID" ]; then
-    echo "错误：检测到平台 API 进程正在运行（pgrep pid $RUNNING_API_PID）。" >&2
-    echo "请先执行：bash scripts/stop.sh 后再恢复。" >&2
+    echo "错误：检测到平台 API 或 Worker 进程正在运行（worker pgrep pid $RUNNING_API_PID）。" >&2
+    echo "请先执行：bash scripts/stop.sh 并停止 hisplatform-worker.service 后再恢复。" >&2
+    exit 1
+  fi
+fi
+
+# Refuse if the Worker file lock (fcntl.flock) is currently held.
+WORKER_ROOT="${HISPLATFORM_ROOT_DIR:-$ROOT}"
+WORKER_LOCK="${HISPLATFORM_WORKER_LOCK:-$WORKER_ROOT/var/worker.lock}"
+if [ -f "$WORKER_LOCK" ]; then
+  if ! "$PYTHON" - "$WORKER_LOCK" <<'PY'
+import fcntl
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, "r+") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit(1)
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+except FileNotFoundError:
+    pass
+except OSError:
+    # 无权限打开锁文件时保守拒绝恢复。
+    sys.exit(1)
+PY
+  then
+    echo "错误：检测到后台 Worker 持有文件锁：$WORKER_LOCK。" >&2
+    echo "请先停止 hisplatform-worker.service 或 python -m hsi_platform.worker 后再恢复。" >&2
+    exit 1
+  fi
+fi
+WORKER_PID_FILE="${HISPLATFORM_WORKER_PID_FILE:-$WORKER_ROOT/var/worker.pid}"
+if [ -f "$WORKER_PID_FILE" ]; then
+  WORKER_PID="$(cat "$WORKER_PID_FILE" 2>/dev/null || true)"
+  if [ -n "$WORKER_PID" ] && kill -0 "$WORKER_PID" 2>/dev/null; then
+    echo "错误：检测到后台 Worker 正在运行（pid $WORKER_PID）。" >&2
+    echo "请先停止 hisplatform-worker.service 或 python -m hsi_platform.worker 后再恢复。" >&2
     exit 1
   fi
 fi
@@ -458,7 +502,7 @@ try:
     try:
         try:
             rows = con.execute(
-                "SELECT id FROM runs WHERE status IN ('starting','running','cancelling')"
+                "SELECT id FROM runs WHERE status IN ('queued','starting','running','cancelling')"
             ).fetchall()
             count = len(rows)
         except sqlite3.OperationalError as exc:
@@ -480,7 +524,7 @@ PY
     ''|*[!0-9]*) ACTIVE_RUNS=0 ;;
   esac
   if [ "$ACTIVE_RUNS" -gt 0 ]; then
-    echo "错误：目标数据库仍有 $ACTIVE_RUNS 个活动 run（starting/running/cancelling）。" >&2
+    echo "错误：目标数据库仍有 $ACTIVE_RUNS 个活动 run（queued/starting/running/cancelling）。" >&2
     echo "请等待运行结束并再次执行 bash scripts/stop.sh 后再恢复。" >&2
     exit 1
   fi
@@ -516,17 +560,38 @@ if ! mkdir -p "$PRE_DIR"; then
   exit 1
 fi
 chmod 700 "$PRE_DIR" 2>/dev/null || true
-echo "创建恢复前快照/回滚目录：$PRE_DIR（尽力而为保存对象）"
+echo "创建恢复前快照/回滚目录：$PRE_DIR"
 
-# Best-effort snapshot of current objects before touching the database.
-if [ -d "$LOCAL_OBJECTS_DIR" ] && [ "$BACKEND_LOWER" = "local" ]; then
-  if ! cp -al "$LOCAL_OBJECTS_DIR" "$PRE_DIR/objects" 2>/dev/null; then
-    rm -rf "$PRE_DIR/objects"
-    echo "警告：当前本地对象快照失败（已继续恢复）" >&2
-  fi
-elif [ "$BACKEND_LOWER" = "minio" ]; then
-  if ! "$PYTHON" "$ROOT/scripts/backup_objects.py" --dest "$PRE_DIR/objects" --quiet >/dev/null; then
-    echo "警告：当前 MinIO 对象快照失败（已继续恢复）" >&2
+HAS_BACKUP_OBJECTS=0
+if [ -d "$BACKUP_DIR/objects" ]; then
+  HAS_BACKUP_OBJECTS=1
+elif [ "$OBJ_COUNT" != "0" ] || [ "$OBJ_BYTES" != "0" ]; then
+  echo "错误：manifest 记录了对象但缺少 $BACKUP_DIR/objects 目录。" >&2
+  exit 2
+fi
+
+# Snapshot current objects before touching the database. Object restore
+# failures must not leave DB and object store inconsistent, so snapshot
+# failures abort before any mutation.
+if [ "$HAS_BACKUP_OBJECTS" = "1" ]; then
+  if [ "$BACKEND_LOWER" = "local" ]; then
+    if [ -d "$LOCAL_OBJECTS_DIR" ]; then
+      if ! cp -al "$LOCAL_OBJECTS_DIR" "$PRE_DIR/objects" 2>/dev/null; then
+        rm -rf "$PRE_DIR/objects" 2>/dev/null || true
+        if ! cp -a "$LOCAL_OBJECTS_DIR" "$PRE_DIR/objects" 2>/dev/null; then
+          rm -rf "$PRE_DIR/objects" 2>/dev/null || true
+          echo "错误：无法创建当前本地对象快照，已中止恢复（未修改数据库/对象）。" >&2
+          exit 1
+        fi
+      fi
+    else
+      mkdir -p "$PRE_DIR/objects"
+    fi
+  elif [ "$BACKEND_LOWER" = "minio" ]; then
+    if ! "$PYTHON" "$ROOT/scripts/backup_objects.py" --dest "$PRE_DIR/objects" --quiet >/dev/null; then
+      echo "错误：无法创建当前 MinIO 对象快照，已中止恢复（未修改数据库/对象）。" >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -540,10 +605,15 @@ fi
 TMP_DB=""
 MOVED_OLD_SUFFIXES=()
 DB_REPLACED=0
+STAGE_OBJECTS=""
+OLD_OBJECTS_MOVED=""
 
 cleanup_exit() {
   if [ -n "${TMP_DB:-}" ] && [ -e "$TMP_DB" ]; then
     rm -f "$TMP_DB" 2>/dev/null || true
+  fi
+  if [ -n "${STAGE_OBJECTS:-}" ] && [ -e "$STAGE_OBJECTS" ]; then
+    rm -rf "$STAGE_OBJECTS" 2>/dev/null || true
   fi
 }
 trap cleanup_exit EXIT
@@ -602,6 +672,60 @@ if digest.hexdigest() != expected:
     sys.exit(1)
 PY
 }
+
+rollback_objects() {
+  if [ "$BACKEND_LOWER" = "local" ]; then
+    if [ -n "${STAGE_OBJECTS:-}" ] && [ -e "$STAGE_OBJECTS" ]; then
+      rm -rf "$STAGE_OBJECTS" 2>/dev/null || true
+      STAGE_OBJECTS=""
+    fi
+    if [ -n "${OLD_OBJECTS_MOVED:-}" ] && [ -e "$OLD_OBJECTS_MOVED" ]; then
+      rm -rf "$LOCAL_OBJECTS_DIR" 2>/dev/null || true
+      if mv -f "$OLD_OBJECTS_MOVED" "$LOCAL_OBJECTS_DIR"; then
+        echo "已恢复原对象目录：$LOCAL_OBJECTS_DIR" >&2
+      else
+        echo "错误：对象目录回滚失败，请手动从 $OLD_OBJECTS_MOVED 恢复。" >&2
+      fi
+      OLD_OBJECTS_MOVED=""
+    fi
+  elif [ "$BACKEND_LOWER" = "minio" ]; then
+    if [ -d "$PRE_DIR/objects" ]; then
+      if ! "$PYTHON" "$ROOT/scripts/restore_objects.py" "$PRE_DIR/objects" --force >/dev/null; then
+        echo "错误：MinIO 对象回滚失败，请手动从 $PRE_DIR/objects 恢复。" >&2
+      fi
+    else
+      echo "错误：缺少对象回滚快照，请检查 MinIO 对象状态。" >&2
+    fi
+  fi
+}
+
+# For the local object backend, restore into a sibling staging directory
+# pre-populated with hardlinks to the current objects (preserving skip logic)
+# and swap atomically only after verification. On failure the live objects are
+# untouched.
+if [ "$HAS_BACKUP_OBJECTS" = "1" ] && [ "$BACKEND_LOWER" = "local" ]; then
+  OBJECTS_PARENT="$(dirname "$LOCAL_OBJECTS_DIR")"
+  if ! mkdir -p "$OBJECTS_PARENT"; then
+    echo "错误：无法创建对象目录父目录：$OBJECTS_PARENT" >&2
+    exit 1
+  fi
+  if ! STAGE_OBJECTS="$(mktemp -d "$OBJECTS_PARENT/.objects.restore.XXXXXX")"; then
+    STAGE_OBJECTS=""
+    echo "错误：无法创建对象恢复暂存目录：$OBJECTS_PARENT" >&2
+    exit 1
+  fi
+  chmod 700 "$STAGE_OBJECTS" 2>/dev/null || true
+  if [ -d "$LOCAL_OBJECTS_DIR" ]; then
+    if ! cp -al "$LOCAL_OBJECTS_DIR/." "$STAGE_OBJECTS/" 2>/dev/null; then
+      if ! cp -a "$LOCAL_OBJECTS_DIR/." "$STAGE_OBJECTS/" 2>/dev/null; then
+        rm -rf "$STAGE_OBJECTS" 2>/dev/null || true
+        STAGE_OBJECTS=""
+        echo "错误：无法准备对象恢复暂存目录，已中止恢复（未修改数据库/对象）。" >&2
+        exit 1
+      fi
+    fi
+  fi
+fi
 
 # Stage the new database in the same directory (same filesystem) and validate
 # before touching the live database.
@@ -667,7 +791,11 @@ if [ -d "$BACKUP_DIR/objects" ]; then
   else
     RESTORE_CMD=("$PYTHON" "$ROOT/scripts/restore_objects.py" "$BACKUP_DIR/objects")
   fi
-  if ! "${RESTORE_CMD[@]}"; then
+  if [ -n "${STAGE_OBJECTS:-}" ]; then
+    if ! HISPLATFORM_LOCAL_OBJECTS_DIR="$STAGE_OBJECTS" "${RESTORE_CMD[@]}"; then
+      RESTORE_FAILED=1
+    fi
+  elif ! "${RESTORE_CMD[@]}"; then
     RESTORE_FAILED=1
   fi
 else
@@ -680,14 +808,20 @@ else
 fi
 
 if [ "$RESTORE_FAILED" = "1" ]; then
-  echo "错误：对象恢复失败，尝试回滚数据库..." >&2
+  echo "错误：对象恢复失败，尝试回滚对象与数据库..." >&2
+  rollback_objects
   rollback_db
-  echo "数据库已回滚（如回滚失败请按 $PRE_DIR 手动恢复）。" >&2
+  echo "已尝试回滚对象与数据库（如回滚失败请按 $PRE_DIR 手动恢复）。" >&2
   exit 1
 fi
 
-# Verify restored object count/content sizes in the target store.
-if ! "$PYTHON" - "$ROOT" "$BACKUP_DIR" "$OBJ_COUNT" "$OBJ_BYTES" <<'PY'
+# Verify restored object count/content sizes in the target store (for local
+# restores this verifies the staged directory before swapping it live).
+VERIFY_ENV=("env")
+if [ -n "${STAGE_OBJECTS:-}" ]; then
+  VERIFY_ENV+=("HISPLATFORM_LOCAL_OBJECTS_DIR=$STAGE_OBJECTS")
+fi
+if ! "${VERIFY_ENV[@]}" "$PYTHON" - "$ROOT" "$BACKUP_DIR" "$OBJ_COUNT" "$OBJ_BYTES" <<'PY'
 import os
 import sys
 from pathlib import Path
@@ -767,9 +901,41 @@ if total_bytes != expected_bytes:
 print(f"对象数量/大小校验通过：{len(keys)} 个对象，{total_bytes} 字节")
 PY
 then
-  echo "错误：恢复后对象校验失败，尝试回滚数据库..." >&2
+  echo "错误：恢复后对象校验失败，尝试回滚对象与数据库..." >&2
+  rollback_objects
   rollback_db
   exit 1
+fi
+
+# Local backend: atomically swap the verified staging directory into place.
+if [ -n "${STAGE_OBJECTS:-}" ]; then
+  if [ -e "$LOCAL_OBJECTS_DIR" ]; then
+    OLD_OBJECTS_MOVED="$PRE_DIR/objects-live-before-swap"
+    rm -rf "$OLD_OBJECTS_MOVED" 2>/dev/null || true
+    if ! mv "$LOCAL_OBJECTS_DIR" "$OLD_OBJECTS_MOVED"; then
+      OLD_OBJECTS_MOVED=""
+      echo "错误：切换对象目录失败，尝试回滚数据库..." >&2
+      rollback_db
+      exit 1
+    fi
+    if ! mv "$STAGE_OBJECTS" "$LOCAL_OBJECTS_DIR"; then
+      echo "错误：切换新对象目录失败，恢复原对象目录并回滚数据库..." >&2
+      mv -f "$OLD_OBJECTS_MOVED" "$LOCAL_OBJECTS_DIR" 2>/dev/null || true
+      OLD_OBJECTS_MOVED=""
+      rollback_db
+      exit 1
+    fi
+    STAGE_OBJECTS=""
+    rm -rf "$OLD_OBJECTS_MOVED" 2>/dev/null || true
+    OLD_OBJECTS_MOVED=""
+  else
+    if ! mv "$STAGE_OBJECTS" "$LOCAL_OBJECTS_DIR"; then
+      echo "错误：切换新对象目录失败，尝试回滚数据库..." >&2
+      rollback_db
+      exit 1
+    fi
+    STAGE_OBJECTS=""
+  fi
 fi
 
 echo "恢复前快照/回滚目录：$PRE_DIR"

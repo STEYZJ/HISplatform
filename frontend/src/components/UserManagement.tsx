@@ -9,7 +9,7 @@ import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { tagLabel } from "@/lib/tags";
 import { formatDate } from "@/lib/format";
@@ -27,7 +27,7 @@ export function UserManagement() {
   const [active, setActive] = useState("active");
   const [busy, setBusy] = useState(false);
 
-  const { data } = useQuery({ queryKey: ["users"], queryFn: api.users, enabled: isAdmin });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["users"], queryFn: api.users, enabled: isAdmin });
   const users = data?.items || [];
   const [searchParams] = useSearchParams();
   const addRequested = isAdmin && searchParams.get("add") === "1";
@@ -107,34 +107,49 @@ export function UserManagement() {
         subtitle={`${users.length} 个账号；管理员可添加用户、调整角色和停用账号`}
         actions={<Button size="small" leadingIcon={RiAddLine} onClick={() => { resetForm(); setAddOpen(true); }}>添加用户</Button>}
       />
-      <div className="mt-4 overflow-x-auto">
-        <Table aria-label="用户列表" containerClassName="w-full">
-          <TableHeader>
-            <TableColumn isRowHeader>用户</TableColumn>
-            <TableColumn>角色</TableColumn>
-            <TableColumn>状态</TableColumn>
-            <TableColumn className="text-right">实验</TableColumn>
-            <TableColumn className="text-right">数据集</TableColumn>
-            <TableColumn className="text-right">最近登录</TableColumn>
-            <TableColumn>操作</TableColumn>
-          </TableHeader>
-          <TableBody>
-            {users.map((item) => (
-              <TableRow key={item.id ?? item.username} id={String(item.id ?? item.username)}>
-                <TableCell>
-                  <div className="text-body-medium text-text-primary">{item.display_name || item.username}</div>
-                  <div className="font-mono text-caption-2-regular text-text-tertiary">@{item.username}{item.id === current?.id ? " · 当前用户" : ""}</div>
-                </TableCell>
-                <TableCell><Tag domain="user_role" value={item.role} /></TableCell>
-                <TableCell><Tag domain="account_status" value={item.is_active ? "active" : "inactive"} /></TableCell>
-                <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.run_count ?? 0}</TableCell>
-                <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.dataset_count ?? 0}</TableCell>
-                <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDate(item.last_login_at)}</TableCell>
-                <TableCell><Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => openEdit(item)}>编辑</Button></TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <div className="mt-4">
+        {isError ? (
+          <ErrorState title="加载用户失败" error={error} onRetry={() => refetch()} />
+        ) : isLoading ? (
+          <div className="py-16 text-center text-body-regular text-text-tertiary">加载用户…</div>
+        ) : users.length ? (
+          <div className="overflow-x-auto">
+            <Table aria-label="用户列表" containerClassName="w-full">
+              <TableHeader>
+                <TableColumn isRowHeader>用户</TableColumn>
+                <TableColumn>角色</TableColumn>
+                <TableColumn>状态</TableColumn>
+                <TableColumn className="text-right">实验</TableColumn>
+                <TableColumn className="text-right">数据集</TableColumn>
+                <TableColumn className="text-right">最近登录</TableColumn>
+                <TableColumn>操作</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {users.map((item) => (
+                  <TableRow key={item.id ?? item.username} id={String(item.id ?? item.username)}>
+                    <TableCell>
+                      <div className="text-body-medium text-text-primary">{item.display_name || item.username}</div>
+                      <div className="font-mono text-caption-2-regular text-text-tertiary">@{item.username}{item.id === current?.id ? " · 当前用户" : ""}</div>
+                    </TableCell>
+                    <TableCell><Tag domain="user_role" value={item.role} /></TableCell>
+                    <TableCell><Tag domain="account_status" value={item.is_active ? "active" : "inactive"} /></TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.run_count ?? 0}</TableCell>
+                    <TableCell className="text-right font-mono text-caption-1-medium text-text-secondary">{item.dataset_count ?? 0}</TableCell>
+                    <TableCell className="text-right text-caption-1-medium text-text-tertiary">{formatDate(item.last_login_at)}</TableCell>
+                    <TableCell><Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => openEdit(item)}>编辑</Button></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<RiGroupLine className="size-6" />}
+            title="还没有用户"
+            description="添加第一个账号并分配角色。"
+            action={<Button leadingIcon={RiAddLine} onClick={() => { resetForm(); setAddOpen(true); }}>添加用户</Button>}
+          />
+        )}
       </div>
 
       <Modal isOpen={addOpen} onOpenChange={(open) => { if (!open) setAddOpen(false); }}>
@@ -152,8 +167,8 @@ export function UserManagement() {
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onClick={() => setAddOpen(false)}>取消</Button>
-          <Button onClick={create} disabled={busy || !username.trim() || password.length < 8}>创建用户</Button>
+          <Button variant="secondary" onClick={() => setAddOpen(false)} disabled={busy}>取消</Button>
+          <Button onClick={create} disabled={busy || !username.trim() || password.length < 8}>{busy ? "创建中…" : "创建用户"}</Button>
         </ModalFooter>
       </Modal>
 
@@ -175,8 +190,8 @@ export function UserManagement() {
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onClick={() => setEditTarget(null)}>取消</Button>
-          <Button onClick={save} disabled={busy || Boolean(password) && password.length < 8}>保存</Button>
+          <Button variant="secondary" onClick={() => setEditTarget(null)} disabled={busy}>取消</Button>
+          <Button onClick={save} disabled={busy || Boolean(password) && password.length < 8}>{busy ? "保存中…" : "保存"}</Button>
         </ModalFooter>
       </Modal>
     </Surface>

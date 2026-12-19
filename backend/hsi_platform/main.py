@@ -10,13 +10,17 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from .services.worker_lock import acquire_worker_lock, release_worker_lock
 
 from .api import agent, auth, audit, benchmarks, comparisons, datasets, files, groups, knowledge, mcp, model_assets, models, orca_proxy, papers, runs, search, split_presets, system, visualization
 from .api import observability as observability_api
+from . import db as _db_module
 from .config import get_settings
 from .db import get_session_factory, init_db
+from .services import object_store as _object_store_module
+from .services import observability as _observability_module
 from .services.audit import record_request, request_meta, should_audit
 from .services.auth import require_editor_for_write
 from .services.model_registry import sync_all_models
@@ -32,6 +36,18 @@ from .services.split_presets import ensure_builtin_presets
 from .services.object_store import get_object_store
 from .services.retention import start_retention_worker, stop_retention_worker
 from .services.run_queue import get_scheduler
+
+_ORIGINAL_GET_SESSION_FACTORY = get_session_factory
+_ORIGINAL_GET_OBJECT_STORE = get_object_store
+
+
+def _resolve_injected_getter(original, current, *candidates):
+    if current is not original:
+        return current
+    for candidate in candidates:
+        if candidate is not None and candidate is not original:
+            return candidate
+    return current
 
 logging.basicConfig(
     level=logging.INFO,
@@ -224,6 +240,87 @@ def create_app(start_scheduler: bool = True, start_orca: bool | None = None) -> 
             "version": settings.app_version,
             "request_id": get_request_id(),
         }
+
+    @app.get("/api/health/live", include_in_schema=False)
+    @app.get("/livez", include_in_schema=False)
+    def health_live():
+        """Liveness probe: process is up and able to serve HTTP."""
+        return {
+            "ok": True,
+            "status": "alive",
+            "app": settings.app_name,
+            "version": settings.app_version,
+            "request_id": get_request_id(),
+        }
+
+    @app.get("/api/health/ready", include_in_schema=False)
+    @app.get("/readyz", include_in_schema=False)
+    def health_ready():
+        """Readiness probe: DB query and object store health must be ready."""
+        db_ok = False
+        session = None
+        try:
+            session_getter = _resolve_injected_getter(
+                _ORIGINAL_GET_SESSION_FACTORY,
+                get_session_factory,
+                getattr(_db_module, "get_session_factory", None),
+                getattr(_observability_module, "get_session_factory", None),
+            )
+            session = session_getter()()
+            session.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+            if session is not None:
+                try:
+                    session.rollback()
+                except Exception:
+                    pass
+        finally:
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+
+        store_ok = False
+        store_backend = "unknown"
+        try:
+            store_getter = _resolve_injected_getter(
+                _ORIGINAL_GET_OBJECT_STORE,
+                get_object_store,
+                getattr(_object_store_module, "get_object_store", None),
+                getattr(_observability_module, "get_object_store", None),
+            )
+            health_payload = store_getter().health()
+            if isinstance(health_payload, dict):
+                store_ok = bool(health_payload.get("ready"))
+                store_backend = str(health_payload.get("backend") or "unknown")[:64]
+            else:
+                store_ok = bool(health_payload)
+        except Exception:
+            store_ok = False
+
+        ready = bool(db_ok and store_ok)
+        payload = {
+            "ok": ready,
+            "status": "ready" if ready else "not_ready",
+            "app": settings.app_name,
+            "version": settings.app_version,
+            "request_id": get_request_id(),
+            "checks": {
+                "database": {
+                    "ok": db_ok,
+                    "detail": "ok" if db_ok else "error",
+                },
+                "object_store": {
+                    "ok": store_ok,
+                    "backend": store_backend,
+                    "detail": "ok" if store_ok else "unavailable",
+                },
+            },
+        }
+        return JSONResponse(payload, status_code=200 if ready else 503)
 
     # 指标、详细健康检查和客户端错误上报不要求登录/编辑权限。
     app.include_router(observability_api.router)

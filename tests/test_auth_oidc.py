@@ -192,6 +192,7 @@ def _claims(login, **overrides):
         "aud": CLIENT_ID,
         "sub": "sub-123",
         "email": "alice@example.com",
+        "email_verified": True,
         "name": "Alice",
         "preferred_username": "alice",
         "nonce": login.stored["nonce"],
@@ -495,6 +496,110 @@ def test_oidc_existing_local_user_bound_by_email(oidc_env):
     assert _user_count() == 1
     stored = _find_user("bob_local")
     assert stored.oidc_subject == "sub-bob"
+
+
+def test_oidc_unverified_email_does_not_bind_existing_local_user(oidc_env):
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.models import User
+    from hsi_platform.services.auth import hash_password
+
+    session = get_session_factory()()
+    try:
+        local = User(
+            username="bob_local",
+            display_name="Bob Local",
+            password_hash=hash_password("AnotherPass123!"),
+            role="viewer",
+            is_active=True,
+            email="bob@example.com",
+            oidc_subject="",
+        )
+        session.add(local)
+        session.commit()
+        local_id = local.id
+    finally:
+        session.close()
+
+    client = oidc_env.client
+    provider = oidc_env.provider
+    login = _begin_login(client)
+    callback = _finish_callback(
+        client,
+        provider,
+        login,
+        _claims(
+            login,
+            sub="sub-evil",
+            email="bob@example.com",
+            email_verified=False,
+            preferred_username="bob_sso",
+            name="Bob SSO",
+        ),
+    )
+    assert callback.status_code == 302, callback.text
+    assert callback.headers["location"] == "/"
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200, me.text
+    payload = me.json()["user"]
+    assert payload["id"] != local_id
+    assert payload["username"] != "bob_local"
+    assert payload["role"] == "researcher"
+    assert payload["email"] == ""
+    assert _user_count() == 2
+    stored = _find_user("bob_local")
+    assert stored.oidc_subject == ""
+    assert stored.email == "bob@example.com"
+
+
+def test_oidc_does_not_bind_existing_username_without_subject(oidc_env):
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.models import User
+    from hsi_platform.services.auth import hash_password
+
+    session = get_session_factory()()
+    try:
+        local = User(
+            username="carol",
+            display_name="Carol Local",
+            password_hash=hash_password("AnotherPass123!"),
+            role="admin",
+            is_active=True,
+            email="carol@example.com",
+            oidc_subject="",
+        )
+        session.add(local)
+        session.commit()
+        local_id = local.id
+    finally:
+        session.close()
+
+    client = oidc_env.client
+    provider = oidc_env.provider
+    login = _begin_login(client)
+    callback = _finish_callback(
+        client,
+        provider,
+        login,
+        _claims(
+            login,
+            sub="sub-carol",
+            email="other@example.com",
+            email_verified=True,
+            preferred_username="carol",
+            name="Carol SSO",
+        ),
+    )
+    assert callback.status_code == 302, callback.text
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200, me.text
+    payload = me.json()["user"]
+    assert payload["id"] != local_id
+    assert payload["username"].startswith("carol-")
+    assert payload["role"] == "researcher"
+    assert _user_count() == 2
+    stored = _find_user("carol")
+    assert stored.oidc_subject == ""
+    assert stored.role == "admin"
 
 
 def test_oidc_username_conflict_appends_sub_prefix(oidc_env):

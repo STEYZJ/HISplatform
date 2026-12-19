@@ -6,7 +6,7 @@ import re
 from datetime import timedelta
 from http.cookies import SimpleCookie
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote, urlencode
 
 from sqlalchemy import select
 
@@ -30,6 +30,39 @@ SKIP_PATHS = {
 }
 READ_DEDUPE_SECONDS = 300
 SSE_PATH = re.compile(r"^/api/runs/\d+/events$")
+
+
+_SENSITIVE_QUERY_KEYS = {
+    "token",
+    "access_token",
+    "api_key",
+    "apikey",
+    "key",
+    "password",
+    "passwd",
+    "secret",
+    "authorization",
+}
+
+
+def redact_query(query: str) -> str:
+    """脱敏审计 detail 中的查询参数，避免 token/key/password 落入审计日志。"""
+    raw = str(query or "").lstrip("?")
+    if not raw:
+        return ""
+    try:
+        pairs = parse_qsl(raw, keep_blank_values=True)
+    except Exception:
+        return "?<redacted>"
+    redacted = []
+    for key, value in pairs:
+        if key.lower() in _SENSITIVE_QUERY_KEYS or any(
+            token in key.lower() for token in ("secret", "password", "token", "api_key", "apikey")
+        ):
+            redacted.append((key, "***"))
+        else:
+            redacted.append((key, value))
+    return "?" + urlencode(redacted, doseq=True)
 
 
 def should_audit(method: str, path: str) -> bool:
@@ -153,7 +186,7 @@ def record_request(
 ) -> None:
     if not should_audit(method, path):
         return
-    detail = f"?{query}" if query else ""
+    detail = redact_query(query) if query else ""
     session = get_session_factory()()
     try:
         actor = _actor(session, cookie_header, authorization)

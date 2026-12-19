@@ -31,6 +31,11 @@ def benchmark_filter_params(
     min_runs: int = Query(default=1, ge=1),
     metric: str = Query(default="oa"),
     q: str | None = Query(default=None),
+    dataset_version_id: int | None = Query(default=None),
+    split_fingerprint: str | None = Query(default=None),
+    split_method: str | None = Query(default=None),
+    protocol: str | None = Query(default=None),
+    val_is_train: bool | None = Query(default=None),
 ) -> dict:
     return {
         "model_family": model_family,
@@ -42,6 +47,11 @@ def benchmark_filter_params(
         "min_runs": min_runs,
         "metric": metric,
         "q": q,
+        "dataset_version_id": dataset_version_id,
+        "split_fingerprint": split_fingerprint,
+        "split_method": split_method,
+        "protocol": protocol,
+        "val_is_train": val_is_train,
     }
 
 

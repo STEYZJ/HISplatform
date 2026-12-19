@@ -23,6 +23,7 @@ older config files keep working until the fields are rolled out.
 from __future__ import annotations
 
 import math
+import threading
 from typing import Any
 
 from fastapi import HTTPException
@@ -46,6 +47,9 @@ ACTIVE_RUN_STATUSES = ("queued", "starting", "running", "cancelling")
 
 _BYTES_PER_MB = 1024 ** 2
 _BYTES_PER_GB = 1024 ** 3
+# Serialize quota checks within the process to reduce check-then-act (TOCTOU)
+# races between concurrent uploads/run creations.
+_quota_lock = threading.Lock()
 
 
 def quota_bytes(settings=None) -> int:
@@ -194,11 +198,12 @@ def ensure_storage_quota(
     quota = quota_bytes(settings)
     if quota <= 0:
         return
-    usage = user_storage_usage(session, _user_id(user), settings=settings)
-    current = int(usage["total_bytes"])
     additional = max(0, int(additional_bytes or 0))
-    if current + additional <= quota:
-        return
+    with _quota_lock:
+        usage = user_storage_usage(session, _user_id(user), settings=settings)
+        current = int(usage["total_bytes"])
+        if current + additional <= quota:
+            return
     raise HTTPException(
         413,
         "存储配额不足："
@@ -221,18 +226,19 @@ def ensure_run_concurrency(
     if limit <= 0:
         return
     owner_id = _user_id(user)
-    active = int(
-        session.scalar(
-            select(func.count(Run.id)).where(
-                _owner_condition(Run.owner_id, owner_id),
-                Run.status.in_(ACTIVE_RUN_STATUSES),
-            )
-        )
-        or 0
-    )
     additional = max(0, int(additional_runs or 0))
-    if active + additional <= limit:
-        return
+    with _quota_lock:
+        active = int(
+            session.scalar(
+                select(func.count(Run.id)).where(
+                    _owner_condition(Run.owner_id, owner_id),
+                    Run.status.in_(ACTIVE_RUN_STATUSES),
+                )
+            )
+            or 0
+        )
+        if active + additional <= limit:
+            return
     raise HTTPException(
         429,
         f"活动实验数已达上限（{active}/{limit}）："

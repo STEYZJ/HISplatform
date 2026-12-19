@@ -58,6 +58,38 @@ def _reserved_budget(user_id: int, currency: str) -> float:
         return float(_budget_reserved.get(key, 0.0))
 
 
+def _reserve_budget_atomic(
+    user_id: int,
+    currency: str,
+    *,
+    spent: float,
+    budget: float,
+    amount: float,
+) -> float:
+    """Atomically check remaining budget and reserve ``amount`` under one lock.
+
+    Checking ``spent + reserved`` and inserting the reservation in a single
+    critical section closes the TOCTOU window between concurrent callers.
+    Raises :class:`LLMBudgetExceeded` without reserving when over budget.
+    """
+    amount = max(0.0, float(amount))
+    spent = float(spent)
+    budget = float(budget)
+    key = (int(user_id), str(currency or "CNY"))
+    with _budget_lock:
+        reserved_now = float(_budget_reserved.get(key, 0.0))
+        if spent >= budget or spent + reserved_now + amount > budget:
+            detail = (
+                f"本月 LLM 预算不足（币种 {currency}）："
+                f"已用 {spent:.4f} + 进行中预留 {reserved_now:.4f} + 本次预估上限 "
+                f"{amount:.4f} / 预算 {budget:.4f} {currency}"
+            )
+            raise LLMBudgetExceeded(detail)
+        if amount > 0:
+            _budget_reserved[key] = reserved_now + amount
+    return amount
+
+
 class LLMError(Exception):
     """智能体 LLM 相关异常基类。"""
 
@@ -428,16 +460,12 @@ def chat_completion(
         estimated_max_cost = (
             estimated_prompt_tokens * price_in + max(0, int(max_tokens)) * price_out
         ) / 1_000_000
-        reserved_now = _reserved_budget(user_id, config.currency)
-        if spent + reserved_now + estimated_max_cost > budget or spent >= budget:
-            detail = (
-                f"本月 LLM 预算不足（币种 {config.currency}）："
-                f"已用 {spent:.4f} + 进行中预留 {reserved_now:.4f} + 本次预估上限 "
-                f"{estimated_max_cost:.4f} / 预算 {budget:.4f} {config.currency}"
-            )
-            raise LLMBudgetExceeded(detail)
-        reserved_amount = _reserve_budget(
-            user_id, config.currency, estimated_max_cost
+        reserved_amount = _reserve_budget_atomic(
+            user_id,
+            config.currency,
+            spent=spent,
+            budget=budget,
+            amount=estimated_max_cost,
         )
     request_id = ""
 
@@ -488,66 +516,70 @@ def chat_completion(
     except LLMUpstreamError as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
         error_text = _truncate(_redact(str(exc), api_key))
-        _release_budget(user_id, config.currency, reserved_amount)
-        reserved_amount = 0.0
-        _record_usage(
-            session,
-            user_id=user_id,
-            task_id=task_id,
-            provider=config.provider,
-            model=config.model,
-            operation=operation,
-            prompt_tokens=0,
-            completion_tokens=0,
-            total_tokens=0,
-            input_cost=0.0,
-            output_cost=0.0,
-            total_cost=0.0,
-            currency=config.currency,
-            price_input=price_in,
-            price_output=price_out,
-            status="failed",
-            error=error_text,
-            request_id=request_id,
-            meta={
-                "pricing_known": pricing_known,
-                "usage_estimated": False,
-                "latency_ms": latency_ms,
-            },
-        )
+        try:
+            _record_usage(
+                session,
+                user_id=user_id,
+                task_id=task_id,
+                provider=config.provider,
+                model=config.model,
+                operation=operation,
+                prompt_tokens=0,
+                completion_tokens=0,
+                total_tokens=0,
+                input_cost=0.0,
+                output_cost=0.0,
+                total_cost=0.0,
+                currency=config.currency,
+                price_input=price_in,
+                price_output=price_out,
+                status="failed",
+                error=error_text,
+                request_id=request_id,
+                meta={
+                    "pricing_known": pricing_known,
+                    "usage_estimated": False,
+                    "latency_ms": latency_ms,
+                },
+            )
+        finally:
+            _release_budget(user_id, config.currency, reserved_amount)
+            reserved_amount = 0.0
         raise LLMUpstreamError(error_text) from exc
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
         error_text = _truncate(
             _redact(f"调用上游 LLM 失败: {type(exc).__name__}: {exc}", api_key)
         )
-        _release_budget(user_id, config.currency, reserved_amount)
-        reserved_amount = 0.0
-        _record_usage(
-            session,
-            user_id=user_id,
-            task_id=task_id,
-            provider=config.provider,
-            model=config.model,
-            operation=operation,
-            prompt_tokens=0,
-            completion_tokens=0,
-            total_tokens=0,
-            input_cost=0.0,
-            output_cost=0.0,
-            total_cost=0.0,
-            currency=config.currency,
-            price_input=price_in,
-            price_output=price_out,
-            status="failed",
-            error=error_text,
-            request_id=request_id,
-            meta={
-                "pricing_known": pricing_known,
-                "usage_estimated": False,
-                "latency_ms": latency_ms,
-            },
-        )
+        try:
+            _record_usage(
+                session,
+                user_id=user_id,
+                task_id=task_id,
+                provider=config.provider,
+                model=config.model,
+                operation=operation,
+                prompt_tokens=0,
+                completion_tokens=0,
+                total_tokens=0,
+                input_cost=0.0,
+                output_cost=0.0,
+                total_cost=0.0,
+                currency=config.currency,
+                price_input=price_in,
+                price_output=price_out,
+                status="failed",
+                error=error_text,
+                request_id=request_id,
+                meta={
+                    "pricing_known": pricing_known,
+                    "usage_estimated": False,
+                    "latency_ms": latency_ms,
+                },
+            )
+        finally:
+            _release_budget(user_id, config.currency, reserved_amount)
+            reserved_amount = 0.0
         raise LLMUpstreamError(error_text) from exc
 
     estimated = False
@@ -573,29 +605,31 @@ def chat_completion(
         "usage_estimated": estimated,
         "latency_ms": latency_ms,
     }
-    event = _record_usage(
-        session,
-        user_id=user_id,
-        task_id=task_id,
-        provider=config.provider,
-        model=config.model,
-        operation=operation,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
-        input_cost=input_cost,
-        output_cost=output_cost,
-        total_cost=total_cost,
-        currency=config.currency,
-        price_input=price_in,
-        price_output=price_out,
-        status="ok",
-        error="",
-        request_id=request_id,
-        meta=meta,
-    )
-    _release_budget(user_id, config.currency, reserved_amount)
-    reserved_amount = 0.0
+    try:
+        event = _record_usage(
+            session,
+            user_id=user_id,
+            task_id=task_id,
+            provider=config.provider,
+            model=config.model,
+            operation=operation,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            input_cost=input_cost,
+            output_cost=output_cost,
+            total_cost=total_cost,
+            currency=config.currency,
+            price_input=price_in,
+            price_output=price_out,
+            status="ok",
+            error="",
+            request_id=request_id,
+            meta=meta,
+        )
+    finally:
+        _release_budget(user_id, config.currency, reserved_amount)
+        reserved_amount = 0.0
     usage = {
         "provider": config.provider,
         "model": config.model,
@@ -640,15 +674,13 @@ def reserve_gateway_budget(
         estimated_prompt_tokens * price_in
         + max(0, int(max_output_tokens)) * price_out
     ) / 1_000_000
-    reserved_now = _reserved_budget(user_id, config.currency)
-    if spent + reserved_now + estimated_max_cost > budget or spent >= budget:
-        detail = (
-            f"本月 LLM 预算不足（币种 {config.currency}）："
-            f"已用 {spent:.4f} + 进行中预留 {reserved_now:.4f} + 本次预估上限 "
-            f"{estimated_max_cost:.4f} / 预算 {budget:.4f} {config.currency}"
-        )
-        raise LLMBudgetExceeded(detail)
-    return _reserve_budget(user_id, config.currency, estimated_max_cost)
+    return _reserve_budget_atomic(
+        user_id,
+        config.currency,
+        spent=spent,
+        budget=budget,
+        amount=estimated_max_cost,
+    )
 
 
 def release_gateway_budget(

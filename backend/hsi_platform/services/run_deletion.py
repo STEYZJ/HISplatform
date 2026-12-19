@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..models import Artifact, Checkpoint, ModelAsset, Run
@@ -32,6 +32,17 @@ def delete_run_records(
             missing.append(run_id)
             continue
         if run.status not in TERMINAL_STATUSES:
+            blocked_active.append(run_id)
+            continue
+        # Re-check terminal status atomically in the DB before destructively
+        # deleting records (the no-op UPDATE takes a write lock on the row).
+        locked = session.execute(
+            update(Run)
+            .where(Run.id == run.id, Run.status.in_(tuple(TERMINAL_STATUSES)))
+            .values(updated_at=Run.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        if int(locked.rowcount or 0) != 1:
             blocked_active.append(run_id)
             continue
         asset = session.scalar(select(ModelAsset).where(ModelAsset.run_id == run.id))

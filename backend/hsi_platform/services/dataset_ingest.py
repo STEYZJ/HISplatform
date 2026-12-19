@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Iterable
 
+import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from ..utils import guess_content_type, slugify
 from .dataset_reader import (
     DATA_SUFFIXES,
     LoadedFile,
+    align_class_names_to_ids,
     dataset_metadata,
     detect_cube_and_gt,
     load_array_file,
@@ -105,6 +107,11 @@ def ingest_dataset_dir(
 
     cube = detected.cube
     gt = detected.gt
+    if gt is not None and tuple(np.asarray(gt).shape[:2]) != tuple(cube.shape[:2]):
+        raise ValueError(
+            f"GT spatial shape {tuple(np.asarray(gt).shape[:2])} != cube spatial shape "
+            f"{tuple(cube.shape[:2])}; refusing to mark dataset ready"
+        )
     meta = dataset_metadata(cube, gt)
     classes = int(meta.get("classes", 0))
 
@@ -134,6 +141,8 @@ def ingest_dataset_dir(
     class_names = make_class_names(dataset_slug, classes) if classes else []
     if not class_names and dataset.latest_version:
         class_names = list(dataset.latest_version.class_names)
+    if classes:
+        class_names = align_class_names_to_ids(class_names, meta.get("class_ids") or meta.get("class_counts"))
     dataset.name = dataset.name or display
 
     version = DatasetVersion(

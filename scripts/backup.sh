@@ -358,6 +358,39 @@ try:
 except ValueError:
     index_relative = index_path.name
 
+# 交叉校验：备份数据库 files 表中引用的对象键必须全部出现在对象备份索引中，
+# 避免备份期间对象被删除/缺失时仍生成“成功”备份。
+try:
+    index_payload = json.loads(index_path.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    raise SystemExit(f"错误：无法读取对象备份索引：{exc}")
+index_objects = index_payload.get("objects")
+if isinstance(index_objects, dict):
+    backup_keys = {str(key) for key in index_objects.keys()}
+elif isinstance(index_objects, list):
+    backup_keys = {str(item.get("key")) for item in index_objects if isinstance(item, dict) and item.get("key")}
+else:
+    backup_keys = set()
+import sqlite3 as _sqlite3
+_con = _sqlite3.connect(str(db_path))
+try:
+    _tables = {row[0] for row in _con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "files" in _tables:
+        _referenced = {
+            str(row[0])
+            for row in _con.execute("SELECT object_key FROM files").fetchall()
+            if row and row[0]
+        }
+        _missing = sorted(_referenced - backup_keys)
+        if _missing:
+            print(
+                f"错误：数据库引用的 {len(_missing)} 个对象未出现在对象备份中：{_missing[:5]}",
+                file=__import__("sys").stderr,
+            )
+            raise SystemExit(1)
+finally:
+    _con.close()
+
 backend = obj_summary.get("backend") or os.environ.get("STORAGE_BACKEND") or "unknown"
 manifest = {
     "schema": 1,

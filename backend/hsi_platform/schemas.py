@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -64,6 +65,62 @@ class RunCreate(BaseModel):
         raise ValueError("device must be auto, cpu, an integer GPU index or cuda:N")
 
 
+def validate_native_training_params(
+    params: dict[str, Any],
+    schema: list[dict[str, Any]] | None = None,
+) -> None:
+    """Validate training params against ``native_training_schema()`` constraints.
+
+    Raises ``ValueError`` with an explicit Chinese message on the first invalid
+    parameter. Keys not present in the shared native training schema (model
+    specific params) are left for the model builder/adapters.
+    """
+    if schema is None:
+        from .services.model_registry import native_training_schema
+
+        schema = native_training_schema()
+    for spec in schema or []:
+        key = str(spec.get("key") or "")
+        if not key or key not in (params or {}):
+            continue
+        value = params.get(key)
+        if value is None:
+            continue
+        type_ = str(spec.get("type") or "str").lower()
+        if type_ == "int":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"参数 {key} 必须为整数，实际为 {value!r}")
+            if isinstance(value, float) and not value.is_integer():
+                raise ValueError(f"参数 {key} 必须为整数，实际为 {value!r}")
+            number: int | float = int(value)
+        elif type_ == "float":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"参数 {key} 必须为数值，实际为 {value!r}")
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError(f"参数 {key} 必须为有限数值，实际为 {value!r}")
+        elif type_ in {"bool", "boolean"}:
+            if not isinstance(value, bool):
+                raise ValueError(f"参数 {key} 必须为布尔值，实际为 {value!r}")
+            continue
+        else:
+            choices = spec.get("choices")
+            if choices:
+                if value not in choices:
+                    raise ValueError(
+                        f"参数 {key} 必须是 {', '.join(map(str, choices))} 之一，实际为 {value!r}"
+                    )
+            elif type_ in {"str", "select"} and not isinstance(value, str):
+                raise ValueError(f"参数 {key} 必须为字符串，实际为 {value!r}")
+            continue
+        minimum = spec.get("min")
+        maximum = spec.get("max")
+        if minimum is not None and number < float(minimum):
+            raise ValueError(f"参数 {key} 不能小于 {minimum}，实际为 {value!r}")
+        if maximum is not None and number > float(maximum):
+            raise ValueError(f"参数 {key} 不能大于 {maximum}，实际为 {value!r}")
+
+
 class RunBatchCreate(BaseModel):
     runs: list[RunCreate]
 
@@ -75,6 +132,7 @@ class RunBatchDelete(BaseModel):
 class InferenceRequest(BaseModel):
     dataset_version_id: int | None = None
     checkpoint_id: int | None = None
+    split_id: int | None = None
     device: str = "auto"
     notes: str = ""
 

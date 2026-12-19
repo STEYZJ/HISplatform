@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,23 @@ CLI_MAX_ARGS = 20
 CLI_MAX_ARG_CHARS = 500
 CLI_OUTPUT_MAX_CHARS = 12000
 CLI_ALLOWED_COMMANDS = frozenset({"models", "datasets", "papers", "overview", "health"})
+# 只读 CLI 子命令白名单：聊天与后台任务都只能查询，不允许修改平台数据。
+CLI_ALLOWED_SUBCOMMANDS: dict[str, frozenset[str]] = {
+    "overview": frozenset(),
+    "health": frozenset(),
+    "models": frozenset({"list", "analyze"}),
+    "datasets": frozenset({"list", "compatibility"}),
+    "papers": frozenset({"missing", "context"}),
+}
+# 后台自动任务仅在明确的任务类型下允许对应受控写入子命令；普通聊天/未指定任务保持只读。
+TASK_CLI_WRITE_SUBCOMMANDS: dict[str, dict[str, frozenset[str]]] = {
+    "literature": {"papers": frozenset({"enrich", "apply"})},
+    "model_import": {"models": frozenset({"doctor"})},
+    "dataset_script": {"models": frozenset({"doctor"})},
+    "dataset_bridge": {"datasets": frozenset({"bridge"})},
+}
+_CLI_ID_RE = re.compile(r"^[0-9]{1,12}$")
+_CLI_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 DEFAULT_WRITE_SUBDIRS = ("adapters", "vendor/models", "var/model_packages")
 
@@ -69,17 +87,18 @@ TOOL_PROTOCOL = """可用工具协议（每次只输出一个 JSON 对象，不�
 - {"action":"list_files","path":"相对路径"}：列出目录内容（最多 200 条，返回相对路径/大小/类型）。
 - {"action":"read_file","path":"相对路径"}：读取文本文件前 20000 字符。
 - {"action":"write_file","path":"相对路径","content":"..."}：写入文件（仅后台任务且仅限白名单目录，聊天场景禁止）。
-- {"action":"run_cli","args":["models","doctor","--slug","x"]}：运行平台 CLI，顶层命令仅限 models/datasets/papers/overview/health。
+- {"action":"run_cli","args":["models","list"]}：运行只读平台 CLI：overview/health；models list|analyze；datasets list|compatibility；papers missing|context。禁止 doctor/sync/apply/enrich/bridge 等写入或可执行子命令。
 - {"action":"finish","status":"succeeded|failed","summary":"...","changed":{...},"error":""}：结束并返回结果。
-路径必须为仓库内相对路径；禁止 ..、绝对路径、符号链接逃逸与 .git/.env*/*.db*/密钥等敏感文件。"""
+路径必须为仓库内相对路径；禁止 ..、绝对路径、符号链接逃逸与 .git/.env*/*.db*/密钥等敏感文件；var/ 仅允许任务工作目录与 var/model_packages。"""
 
 CHAT_SYSTEM_PROMPT = (
     "你是 HISplatform 平台内嵌智能体，帮助用户理解和管理高光谱遥感实验平台。\n"
     "规则：\n"
     "1. 使用中文回答，简明直接。\n"
     "2. 绝不输出、读取或泄露任何 API Key、token、密码或密钥文件内容。\n"
-    "3. 聊天场景只读：可以列出文件、读取仓库文本文件、运行安全 CLI，不能写文件。\n"
-    "4. 不要直接修改 SQLite 数据库，也不要启动训练任务；平台读写通过 run_cli 执行。\n"
+    "3. 聊天场景严格只读：可以列出文件、读取仓库文本文件、运行只读 CLI，不能写文件或修改平台数据。\n"
+    "4. 不要直接修改 SQLite 数据库，也不要启动训练任务；禁止执行 models doctor/sync、"
+    "papers apply/enrich、datasets bridge 等写入子命令。\n"
     "5. 不需要工具时可以直接用中文纯文本回答；需要工具时每次只输出一个 JSON 动作对象。\n\n"
     + TOOL_PROTOCOL
 )
@@ -123,8 +142,37 @@ def _truncate_text(value: Any, limit: int) -> str:
     return text[: limit - 1] + "…"
 
 
+_VAR_ALLOWED_PREFIXES = (
+    ("model_packages",),
+    ("work", "agent", "tasks"),
+)
+_SENSITIVE_FILE_NAMES = frozenset(
+    {
+        "id_rsa",
+        "id_ed25519",
+        "authorized_keys",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        "credentials",
+        "secrets",
+        ".ssh",
+        ".aws",
+        ".kube",
+        ".docker",
+    }
+)
+_SENSITIVE_SUFFIXES = (".key", ".pem", ".p12", ".pfx", ".jks", ".kdbx", ".env")
+
+
 def _is_sensitive_relative(relative: str) -> bool:
-    """判断仓库内相对路径是否属于禁止读写的敏感路径。"""
+    """判断仓库内相对路径是否属于禁止读写的敏感路径。
+
+    ``var/`` 是平台运行时状态（数据库、加密密钥、对象存储、备份、缓存、日志），
+    默认整体禁止访问；仅放开任务工作目录 ``var/work/agent/tasks`` 与导入模型包
+    ``var/model_packages``。同时禁止仓库任意位置的 ``.git``、``.env*``、
+    ``*.db*``、``*.key``/``*.pem`` 等密钥/凭据文件。
+    """
     value = str(relative or "").replace("\\", "/").strip("/")
     if not value or value == ".":
         return False
@@ -132,9 +180,14 @@ def _is_sensitive_relative(relative: str) -> bool:
     if not parts:
         return False
     lowered_parts = [part.lower() for part in parts]
-    normalized = "/".join(lowered_parts)
-    if normalized in {"var/agent-llm.key", "var/hsi.db"}:
-        return True
+    if lowered_parts[0] == "var":
+        allowed = False
+        for prefix in _VAR_ALLOWED_PREFIXES:
+            if tuple(lowered_parts[1 : 1 + len(prefix)]) == prefix:
+                allowed = True
+                break
+        if not allowed:
+            return True
     for part in lowered_parts:
         if part == ".git":
             return True
@@ -142,7 +195,16 @@ def _is_sensitive_relative(relative: str) -> bool:
             return True
         if fnmatch.fnmatch(part, "*.db*"):
             return True
-        if part == "agent-llm.key":
+        if part.endswith(_SENSITIVE_SUFFIXES):
+            return True
+        if part in _SENSITIVE_FILE_NAMES:
+            return True
+        if part.startswith("storage-encryption") or part.startswith("agent-llm.key"):
+            return True
+        if any(
+            token in part
+            for token in ("secret", "credential", "apikey", "api_key", "auth_token")
+        ):
             return True
     return False
 
@@ -533,7 +595,154 @@ def _tool_write_file(
     return {"ok": True, "path": relative, "bytes": len(data)}
 
 
-def _tool_run_cli(arguments: dict[str, Any], root: Path) -> dict[str, Any]:
+def _cli_parse_options(
+    tokens: list[str], allowed: dict[str, str]
+) -> tuple[dict[str, str], str]:
+    """Parse read-only CLI options; values are limited to IDs/slugs/integers."""
+    parsed: dict[str, str] = {}
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("--"):
+            return {}, f"不允许的 CLI 参数：{token}"
+        if "=" in token:
+            flag, value = token.split("=", 1)
+            index += 1
+        else:
+            flag = token
+            if index + 1 >= len(tokens):
+                return {}, f"CLI 参数缺少取值：{flag}"
+            value = tokens[index + 1]
+            index += 2
+        kind = allowed.get(flag)
+        if kind is None:
+            return {}, f"不允许的 CLI 参数：{flag}"
+        if flag in parsed:
+            return {}, f"CLI 参数重复：{flag}"
+        if kind == "id":
+            if not _CLI_ID_RE.fullmatch(value) or int(value) <= 0:
+                return {}, f"{flag} 必须为正整数"
+            parsed[flag] = str(int(value))
+        elif kind == "limit":
+            if not _CLI_ID_RE.fullmatch(value) or not (1 <= int(value) <= 1000):
+                return {}, f"{flag} 必须为 1 到 1000 的整数"
+            parsed[flag] = str(int(value))
+        elif kind == "slug":
+            if (
+                not _CLI_SLUG_RE.fullmatch(value)
+                or ".." in value
+                or value.startswith("-")
+            ):
+                return {}, f"{flag} 取值无效"
+            parsed[flag] = value
+        elif kind == "json":
+            if (
+                len(value) > 4000
+                or value.startswith("@")
+                or not value.strip().startswith("{")
+            ):
+                return {}, f"{flag} 必须为内联 JSON 对象"
+            try:
+                parsed_json = json.loads(value)
+            except (TypeError, ValueError):
+                return {}, f"{flag} 不是有效 JSON"
+            if not isinstance(parsed_json, dict):
+                return {}, f"{flag} 必须是 JSON 对象"
+            parsed[flag] = json.dumps(parsed_json, ensure_ascii=False)
+        else:
+            return {}, f"未知参数类型：{flag}"
+    return parsed, ""
+
+
+def _validate_cli_args(args: list[str], task_kind: str | None = None) -> str:
+    command = args[0]
+    extra_allowed = TASK_CLI_WRITE_SUBCOMMANDS.get(str(task_kind or ""), {})
+    read_subs = CLI_ALLOWED_SUBCOMMANDS.get(command)
+    task_subs = extra_allowed.get(command, frozenset()) if read_subs is not None else frozenset()
+    if read_subs is None and not task_subs:
+        return f"不允许运行 CLI 子命令：{command}"
+    allowed_subs = frozenset(read_subs or frozenset()) | frozenset(task_subs)
+    if not allowed_subs:
+        if len(args) != 1:
+            return f"{command} 不接受子命令或额外参数"
+        return ""
+    if len(args) < 2 or args[1] not in allowed_subs:
+        subcommand = args[1] if len(args) > 1 else ""
+        return f"不允许运行只读 CLI 之外的子命令：{command} {subcommand}".strip()
+    sub = args[1]
+    rest = args[2:]
+    if sub in task_subs:
+        if (command, sub) == ("papers", "enrich"):
+            options, error = _cli_parse_options(rest, {"--id": "id"})
+            if error:
+                return error
+            return "" if "--id" in options else "papers enrich 需要 --id"
+        if (command, sub) == ("papers", "apply"):
+            options, error = _cli_parse_options(
+                rest, {"--id": "id", "--fields": "json"}
+            )
+            if error:
+                return error
+            if "--id" not in options or "--fields" not in options:
+                return "papers apply 需要 --id 与 --fields"
+            return ""
+        if (command, sub) == ("models", "doctor"):
+            options, error = _cli_parse_options(rest, {"--slug": "slug"})
+            if error:
+                return error
+            return "" if "--slug" in options else "models doctor 需要 --slug"
+        if (command, sub) == ("datasets", "bridge"):
+            options, error = _cli_parse_options(
+                rest,
+                {
+                    "--dataset-id": "id",
+                    "--model-id": "id",
+                    "--alias": "slug",
+                },
+            )
+            if error:
+                return error
+            if "--dataset-id" not in options or "--model-id" not in options:
+                return "datasets bridge 需要 --dataset-id 与 --model-id"
+            return ""
+        return f"不允许运行 CLI 子命令：{command} {sub}"
+    if (command, sub) in {
+        ("models", "list"),
+        ("datasets", "list"),
+    }:
+        if rest:
+            return f"{command} {sub} 不接受额外参数"
+        return ""
+    if (command, sub) == ("models", "analyze"):
+        options, error = _cli_parse_options(rest, {"--id": "id", "--slug": "slug"})
+        if error:
+            return error
+        if not options:
+            return "models analyze 需要 --id 或 --slug"
+        return ""
+    if (command, sub) == ("datasets", "compatibility"):
+        options, error = _cli_parse_options(rest, {"--id": "id"})
+        if error:
+            return error
+        if "--id" not in options:
+            return "datasets compatibility 需要 --id"
+        return ""
+    if (command, sub) == ("papers", "missing"):
+        options, error = _cli_parse_options(rest, {"--limit": "limit"})
+        return error
+    if (command, sub) == ("papers", "context"):
+        options, error = _cli_parse_options(rest, {"--id": "id"})
+        if error:
+            return error
+        if "--id" not in options:
+            return "papers context 需要 --id"
+        return ""
+    return f"不允许运行只读 CLI 之外的子命令：{command} {sub}"
+
+
+def _tool_run_cli(
+    arguments: dict[str, Any], root: Path, task_kind: str | None = None
+) -> dict[str, Any]:
     args = arguments.get("args")
     if not isinstance(args, list) or not args:
         return {"ok": False, "error": "args 必须为非空字符串数组"}
@@ -549,12 +758,9 @@ def _tool_run_cli(arguments: dict[str, Any], root: Path) -> dict[str, Any]:
             }
         if any(char in item for char in ("\n", "\r", "\x00")):
             return {"ok": False, "error": "参数不能包含换行或空字符"}
-    command_name = args[0]
-    if command_name not in CLI_ALLOWED_COMMANDS:
-        return {
-            "ok": False,
-            "error": f"不允许运行 CLI 子命令：{command_name}",
-        }
+    validation_error = _validate_cli_args(args, task_kind=task_kind)
+    if validation_error:
+        return {"ok": False, "error": validation_error}
     command = [sys.executable, "-m", "hsi_platform.cli", *args]
     env = dict(os.environ)
     existing_path = env.get("PYTHONPATH", "")
@@ -612,6 +818,7 @@ def execute_tool(
     allowed_read_roots: Sequence[Path | str] | None = None,
     allowed_write_roots: Sequence[Path | str] | None = None,
     task_id: int | None = None,
+    task_kind: str | None = None,
 ) -> dict[str, Any]:
     """执行单个 JSON-Action 工具；错误以 {"ok": false, "error": ...} 返回。"""
     if not isinstance(action, str) or not action.strip():
@@ -634,7 +841,7 @@ def execute_tool(
                 arguments, root, write_roots, allow_write=allow_write
             )
         if name == "run_cli":
-            return _tool_run_cli(arguments, root)
+            return _tool_run_cli(arguments, root, task_kind=task_kind)
         if name == "finish":
             return {"ok": False, "error": "finish 只能由工具循环处理"}
         return {"ok": False, "error": f"不支持的动作：{name}"}
@@ -696,6 +903,7 @@ def run_tool_loop(
     allowed_read_roots: Sequence[Path | str] | None = None,
     allowed_write_roots: Sequence[Path | str] | None = None,
     root_dir: Path | str | None = None,
+    task_kind: str | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     max_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> dict[str, Any]:
@@ -817,6 +1025,7 @@ def run_tool_loop(
             allowed_read_roots=allowed_read_roots,
             allowed_write_roots=allowed_write_roots,
             task_id=task_id,
+            task_kind=task_kind,
         )
         operations.append(
             _operation_entry(step, action_name, parsed, tool_result)
@@ -911,6 +1120,7 @@ def run_personal_task(task_id: int) -> dict[str, Any]:
                 task_directory,
             ],
             root_dir=root,
+            task_kind=task.kind,
             temperature=DEFAULT_TEMPERATURE,
             max_tokens=DEFAULT_MAX_TOKENS,
         )

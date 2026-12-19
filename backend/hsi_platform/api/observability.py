@@ -138,6 +138,7 @@ def health_detailed():
     """详细健康检查：始终返回 200 JSON，由 ok 字段表示整体状态。"""
     settings = get_settings()
     payload = collect_detailed_health(settings)
+    payload["status"] = "ok" if payload.get("ok") else "degraded"
     payload["request_id"] = get_request_id()
     return payload
 

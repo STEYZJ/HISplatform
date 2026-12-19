@@ -26,3 +26,22 @@ def test_audit_logs_record_reads_and_writes(isolated_platform):
 
         failed = client.get("/api/audit-logs", params={"result": "failed"}).json()
         assert failed["total"] == 0
+
+
+def test_audit_query_redacts_sensitive_parameters(isolated_platform):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.get("/api/models", params={"token": "top-secret", "api_key": "sk-123", "q": "mlp"})
+        assert response.status_code == 200
+        payload = client.get("/api/audit-logs", params={"q": "/api/models", "method": "GET"}).json()
+        items = [item for item in payload["items"] if item["path"] == "/api/models"]
+        assert items
+        detail = items[0]["detail"]
+        assert "top-secret" not in detail
+        assert "sk-123" not in detail
+        assert "token=%2A%2A%2A" in detail or "token=***" in detail
+        assert "q=mlp" in detail

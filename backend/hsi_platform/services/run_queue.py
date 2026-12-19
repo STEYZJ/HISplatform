@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from ..config import get_settings
 from ..db import get_session_factory, init_db
@@ -19,6 +19,18 @@ from ..models import Run, RunResource, utcnow
 from .records import set_run_params
 
 logger = logging.getLogger(__name__)
+
+ACTIVE_STATUSES = ("starting", "running", "cancelling")
+
+
+def _conditional_update(session, run_id: int, from_statuses, values: dict) -> int:
+    result = session.execute(
+        update(Run)
+        .where(Run.id == run_id, Run.status.in_(tuple(from_statuses)))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    return int(result.rowcount or 0)
 
 
 def _gpu_rows() -> list[tuple[int, int, int]]:
@@ -139,21 +151,38 @@ class RunScheduler:
         session = self._session()
         try:
             runs = session.scalars(
-                select(Run).where(Run.status.in_(["starting", "running", "cancelling"]))
+                select(Run).where(Run.status.in_(ACTIVE_STATUSES))
             ).all()
             for run in runs:
                 if run.pid is None and not run.tmux_session:
-                    run.status = "cancelled" if run.cancel_requested else "failed"
-                    run.error = run.error or "Run process was not started"
-                    run.finished_at = utcnow()
+                    status = "cancelled" if run.cancel_requested else "failed"
+                    _conditional_update(
+                        session,
+                        run.id,
+                        ACTIVE_STATUSES,
+                        {
+                            "status": status,
+                            "error": run.error or "Run process was not started",
+                            "finished_at": utcnow(),
+                            "updated_at": utcnow(),
+                        },
+                    )
                     continue
-                alive = _run_alive(run)
-                if not alive:
-                    run.status = "cancelled" if run.cancel_requested else "failed"
-                    run.error = run.error or "Run process exited before updating status"
-                    run.finished_at = utcnow()
-                    run.pid = None
-                    run.tmux_session = None
+                if not _run_alive(run):
+                    status = "cancelled" if run.cancel_requested else "failed"
+                    _conditional_update(
+                        session,
+                        run.id,
+                        ACTIVE_STATUSES,
+                        {
+                            "status": status,
+                            "error": run.error or "Run process exited before updating status",
+                            "finished_at": utcnow(),
+                            "pid": None,
+                            "tmux_session": None,
+                            "updated_at": utcnow(),
+                        },
+                    )
             session.commit()
         finally:
             session.close()
@@ -173,6 +202,7 @@ class RunScheduler:
         session = self._session()
         try:
             self._handle_cancellations(session)
+            session.commit()
             max_runs = max(1, int(settings.max_concurrent_runs))
             if self._running_count(session) >= max_runs:
                 self._reconcile_dead(session)
@@ -180,7 +210,7 @@ class RunScheduler:
                 return
             run = session.scalar(
                 select(Run)
-                .where(Run.status == "queued")
+                .where(Run.status == "queued", Run.cancel_requested.is_(False))
                 .order_by(Run.id.asc())
                 .limit(1)
             )
@@ -197,16 +227,32 @@ class RunScheduler:
         runs = session.scalars(
             select(Run).where(
                 Run.cancel_requested.is_(True),
-                Run.status.in_(["starting", "running", "cancelling"]),
+                Run.status.in_(ACTIVE_STATUSES),
             )
         ).all()
         now = time.time()
         for run in runs:
             if not run.pid and not run.tmux_session:
-                run.status = "cancelled"
-                run.finished_at = utcnow()
+                if _conditional_update(
+                    session,
+                    run.id,
+                    ACTIVE_STATUSES,
+                    {
+                        "status": "cancelled",
+                        "finished_at": utcnow(),
+                        "updated_at": utcnow(),
+                    },
+                ):
+                    self._kill_deadline.pop(run.id, None)
                 continue
             if run.id not in self._kill_deadline:
+                if not _conditional_update(
+                    session,
+                    run.id,
+                    ACTIVE_STATUSES,
+                    {"status": "cancelling", "updated_at": utcnow()},
+                ):
+                    continue
                 if run.tmux_session:
                     _tmux_kill(run.tmux_session)
                 else:
@@ -215,25 +261,32 @@ class RunScheduler:
                     except ProcessLookupError:
                         pass
                 self._kill_deadline[run.id] = now + 8.0
-                run.status = "cancelling"
-                run.updated_at = utcnow()
             elif now >= self._kill_deadline[run.id]:
-                if run.tmux_session:
-                    _tmux_kill(run.tmux_session)
-                else:
-                    try:
-                        os.killpg(os.getpgid(run.pid), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                run.status = "cancelled"
-                run.finished_at = utcnow()
-                run.pid = None
-                run.tmux_session = None
+                updated = _conditional_update(
+                    session,
+                    run.id,
+                    ACTIVE_STATUSES,
+                    {
+                        "status": "cancelled",
+                        "finished_at": utcnow(),
+                        "pid": None,
+                        "tmux_session": None,
+                        "updated_at": utcnow(),
+                    },
+                )
+                if updated:
+                    if run.tmux_session:
+                        _tmux_kill(run.tmux_session)
+                    else:
+                        try:
+                            os.killpg(os.getpgid(run.pid), signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
                 self._kill_deadline.pop(run.id, None)
 
     def _reconcile_dead(self, session) -> None:
         runs = session.scalars(
-            select(Run).where(Run.status.in_(["starting", "running", "cancelling"]))
+            select(Run).where(Run.status.in_(ACTIVE_STATUSES))
         ).all()
         now = time.time()
         for run in runs:
@@ -245,29 +298,104 @@ class RunScheduler:
             first = self._dead_since.setdefault(run.id, now)
             if now - first < 4.0:
                 continue
-            run.status = "cancelled" if run.cancel_requested else "failed"
-            run.error = run.error or "Run process exited unexpectedly"
-            run.finished_at = utcnow()
-            run.pid = None
-            run.tmux_session = None
-            self._dead_since.pop(run.id, None)
+            status = "cancelled" if run.cancel_requested else "failed"
+            if _conditional_update(
+                session,
+                run.id,
+                ACTIVE_STATUSES,
+                {
+                    "status": status,
+                    "error": run.error or "Run process exited unexpectedly",
+                    "finished_at": utcnow(),
+                    "pid": None,
+                    "tmux_session": None,
+                    "updated_at": utcnow(),
+                },
+            ):
+                self._dead_since.pop(run.id, None)
+
+    def _mark_started(
+        self,
+        session,
+        run_id: int,
+        pid: int | None,
+        tmux_session: str | None,
+    ) -> bool:
+        """Record spawn result without overwriting a fast runner's terminal state."""
+        result = session.execute(
+            update(Run)
+            .where(Run.id == run_id, Run.status.in_(("starting", "running")))
+            .values(
+                status="running",
+                pid=pid,
+                tmux_session=tmux_session,
+                started_at=func.coalesce(Run.started_at, utcnow()),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        session.commit()
+        updated = int(result.rowcount or 0) > 0
+        if not updated:
+            logger.info(
+                "Run %s finished or changed state before spawn metadata commit", run_id
+            )
+        return updated
 
     def _launch(self, session, run: Run, settings) -> bool:
+        run_id = run.id
         required_mb = _estimate_gpu_mb(session, run)
         device, visible = choose_device(run.device, required_mb)
         if device == "wait":
             logger.info(
                 "Run %s stays queued: no GPU with %s MB free",
-                run.id, required_mb,
+                run_id, required_mb,
             )
             return False
-        run.device = device
-        set_run_params(session, run, "runtime", {"physical_gpu": visible or "cpu"})
-        run.status = "starting"
-        run.updated_at = utcnow()
-        session.flush()
+        # Atomically claim queued -> starting; commit before spawning so the
+        # runner process can observe the claimed state in its own session.
+        result = session.execute(
+            update(Run)
+            .where(
+                Run.id == run_id,
+                Run.status == "queued",
+                Run.cancel_requested.is_(False),
+            )
+            .values(status="starting", device=device, updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if int(result.rowcount or 0) != 1:
+            session.rollback()
+            logger.info("Run %s claim lost (status changed or cancelled)", run_id)
+            return False
+        try:
+            set_run_params(session, run, "runtime", {"physical_gpu": visible or "cpu"})
+            session.commit()
+        except Exception:
+            session.rollback()
+            logger.exception("Failed to commit claim for run %s", run_id)
+            return False
 
-        log_path = settings.log_dir / f"run_{run.id}.scheduler.log"
+        session.expire_all()
+        claimed = session.get(Run, run_id)
+        if claimed is None or claimed.status != "starting":
+            return False
+        if claimed.cancel_requested:
+            _conditional_update(
+                session,
+                run_id,
+                ("starting",),
+                {
+                    "status": "cancelled",
+                    "finished_at": utcnow(),
+                    "updated_at": utcnow(),
+                    "error": "cancelled before start",
+                },
+            )
+            session.commit()
+            return False
+
+        log_path = settings.log_dir / f"run_{run_id}.scheduler.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)
         env["PYTHONPATH"] = os.pathsep.join(
@@ -276,19 +404,19 @@ class RunScheduler:
         env["PYTHONNOUSERSITE"] = "1"
         env["CUDA_VISIBLE_DEVICES"] = visible
         env["MPLBACKEND"] = "Agg"
-        command = [sys.executable, "-m", "hsi_platform.runner", "--run-id", str(run.id)]
+        command = [sys.executable, "-m", "hsi_platform.runner", "--run-id", str(run_id)]
 
         if settings.runner_mode == "tmux" and shutil.which("tmux"):
-            session_name = f"{settings.tmux_session_prefix}-{run.id}"
+            session_name = f"{settings.tmux_session_prefix}-{run_id}"
             _tmux_kill(session_name)
-            script = settings.work_dir / "launch" / f"run_{run.id}.sh"
+            script = settings.work_dir / "launch" / f"run_{run_id}.sh"
             script.parent.mkdir(parents=True, exist_ok=True)
             exports = ("PYTHONPATH", "PYTHONNOUSERSITE", "CUDA_VISIBLE_DEVICES", "MPLBACKEND")
             lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
             lines.extend(f"export {key}={shlex.quote(env.get(key, ''))}" for key in exports)
             lines.append(f"cd {shlex.quote(str(settings.root_dir))}")
             lines.append(
-                f"exec {shlex.quote(sys.executable)} -m hsi_platform.runner --run-id {run.id} "
+                f"exec {shlex.quote(sys.executable)} -m hsi_platform.runner --run-id {run_id} "
                 f">> {shlex.quote(str(log_path))} 2>&1"
             )
             script.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -305,18 +433,14 @@ class RunScheduler:
                     stderr=subprocess.PIPE,
                 )
                 pane_pid = _tmux_pane_pid(session_name)
-                run.pid = pane_pid
-                run.tmux_session = session_name
-                run.status = "running"
-                run.started_at = utcnow()
+                self._mark_started(session, run_id, pane_pid, session_name)
                 logger.info(
                     "Launched run %s tmux=%s pid=%s device=%s",
-                    run.id, session_name, pane_pid, device,
+                    run_id, session_name, pane_pid, device,
                 )
-                return
+                return True
             except Exception:
-                logger.exception("tmux launch failed for run %s; falling back to process", run.id)
-                run.tmux_session = None
+                logger.exception("tmux launch failed for run %s; falling back to process", run_id)
 
         log_handle = open(log_path, "a", encoding="utf-8", buffering=1)
         try:
@@ -329,14 +453,27 @@ class RunScheduler:
                 start_new_session=True,
                 close_fds=True,
             )
-            run.pid = process.pid
-            run.tmux_session = None
-            run.status = "running"
-            run.started_at = utcnow()
-            logger.info("Launched run %s pid=%s device=%s", run.id, process.pid, device)
+            self._mark_started(session, run_id, process.pid, None)
+            logger.info("Launched run %s pid=%s device=%s", run_id, process.pid, device)
+            return True
+        except Exception as exc:
+            logger.exception("Failed to spawn run %s", run_id)
+            session.rollback()
+            _conditional_update(
+                session,
+                run_id,
+                ("starting",),
+                {
+                    "status": "failed",
+                    "error": f"Failed to launch runner process: {exc}",
+                    "finished_at": utcnow(),
+                    "updated_at": utcnow(),
+                },
+            )
+            session.commit()
+            return False
         finally:
             log_handle.close()
-        return True
 
 
 def _pid_alive(pid: int | None) -> bool:

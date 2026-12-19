@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import {
   RiExternalLinkLine,
   RiKey2Line,
@@ -14,16 +15,29 @@ import { useAuth } from "@/src/auth/AuthContext";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
-import { EmptyState, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, Surface } from "@/src/components/ui";
 import { AgentApiWorkspace } from "@/src/components/agent/AgentApiWorkspace";
 import { ExternalAgentPanel } from "@/src/components/agent/ExternalAgentPanel";
 import { PlatformChatPanel } from "@/src/components/agent/PlatformChatPanel";
 
 const FRAME_HEIGHT = "h-[calc(100dvh-215px)] min-h-[640px]";
+const AGENT_SECTIONS = ["agent", "external", "orca", "api"] as const;
+type AgentSection = (typeof AGENT_SECTIONS)[number];
+
+function parseAgentSection(value: string | null): AgentSection {
+  const tab = (value || "").toLowerCase();
+  return (AGENT_SECTIONS as readonly string[]).includes(tab) ? (tab as AgentSection) : "agent";
+}
 
 export default function AgentPage() {
-  const { canEdit, user } = useAuth();
-  const [section, setSection] = useState<"agent" | "external" | "orca" | "api">("agent");
+  const { canEdit, isAdmin, user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const section = parseAgentSection(searchParams.get("tab"));
+  const setSection = (next: AgentSection) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("tab", next);
+    setSearchParams(nextParams, { replace: true });
+  };
   const [busy, setBusy] = useState(false);
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -53,6 +67,8 @@ export default function AgentPage() {
   const statusQuery = useQuery({
     queryKey: ["orca-status"],
     queryFn: api.orcaStatus,
+    enabled: isAdmin,
+    retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     // Only poll while the platform-owned runtime is starting; never refresh
@@ -67,7 +83,7 @@ export default function AgentPage() {
   const webQuery = useQuery({
     queryKey: ["orca-web", status?.ready, status?.worktree_id],
     queryFn: () => api.orcaWeb(),
-    enabled: Boolean(status?.ready),
+    enabled: isAdmin && Boolean(status?.ready),
     // The pairing token is single-use, and on a non-secure origin Orca cannot
     // upgrade it to a persistent device key. Never keep it in the query cache:
     // every mount of this page must mint a fresh token.
@@ -201,13 +217,13 @@ export default function AgentPage() {
               ? "个人 API 与走账"
               : "Orca"
       }
-      actions={section === "orca" ? (
+      actions={section === "orca" && isAdmin && !statusQuery.isError ? (
         <>
           <Chip
             color={status?.ready ? "lime" : status?.installed ? "yellow" : "rose"}
             variant="caption"
           >
-            {status?.ready ? "Orca 已连接" : status?.installed ? "Orca 未就绪" : "未安装 Orca"}
+            {statusQuery.isLoading ? "检测 Orca…" : status?.ready ? "Orca 已连接" : status?.installed ? "Orca 未就绪" : "未安装 Orca"}
           </Chip>
           {status?.installed && (
             <Button
@@ -239,14 +255,14 @@ export default function AgentPage() {
           selectedKeys={new Set([section])}
           onSelectionChange={(keys) => {
             const next = [...keys][0];
-            if (next === "agent" || next === "external" || next === "orca" || next === "api") {
-              setSection(next);
-            }
+            if (typeof next !== "string" || !(AGENT_SECTIONS as readonly string[]).includes(next)) return;
+            if (next === "orca" && !isAdmin) return;
+            setSection(next as AgentSection);
           }}
         >
           <SegmentedControlItem id="agent">平台智能体</SegmentedControlItem>
           <SegmentedControlItem id="external">外部 Agent</SegmentedControlItem>
-          <SegmentedControlItem id="orca">Orca 智能体</SegmentedControlItem>
+          {isAdmin && <SegmentedControlItem id="orca">Orca 智能体</SegmentedControlItem>}
           <SegmentedControlItem id="api">个人 API 与走账</SegmentedControlItem>
         </SegmentedControl>
         {canEdit && llmConfig && (
@@ -273,7 +289,7 @@ export default function AgentPage() {
         />
       )}
 
-      {section === "orca" && canEdit && llmConfigQuery.isSuccess && llmConfig && !llmConfig.configured && (
+      {section === "orca" && isAdmin && llmConfigQuery.isSuccess && llmConfig && !llmConfig.configured && (
         <Surface className="flex flex-wrap items-center justify-between gap-3 bg-status-yellow-background p-3">
           <div className="flex min-w-0 items-start gap-2">
             <RiKey2Line className="mt-0.5 size-4 shrink-0 text-status-yellow-text" />
@@ -288,6 +304,7 @@ export default function AgentPage() {
         </Surface>
       )}
 
+      {isAdmin && (
       <div className={section === "orca" ? "" : "hidden"} aria-hidden={section !== "orca"}>
       {statusQuery.isLoading ? (
         <Surface>
@@ -297,6 +314,14 @@ export default function AgentPage() {
               平台会读取本机 Orca 运行时状态，并加载 Orca 自带的完整 Web 客户端。
             </p>
           </div>
+        </Surface>
+      ) : statusQuery.isError ? (
+        <Surface>
+          <ErrorState
+            title="读取 Orca 状态失败"
+            error={statusQuery.error}
+            onRetry={() => void statusQuery.refetch()}
+          />
         </Surface>
       ) : !status?.installed ? (
         <EmptyState
@@ -380,13 +405,17 @@ export default function AgentPage() {
         </Surface>
       )}
       </div>
+      )}
       {section === "api" && <AgentApiWorkspace />}
 
-      {!canEdit && section === "orca" && (
+      {section === "orca" && !isAdmin && (
         <Surface>
-          <p className="text-caption-1-medium text-text-tertiary">
-            当前账号是只读角色，不能使用 Orca 智能体。请联系管理员提升权限。
-          </p>
+          <EmptyState
+            icon={<RiRobot2Line className="size-6" />}
+            title="Orca 智能体仅对管理员开放"
+            description="内嵌 Orca 可以运行终端并操作服务器工作区，因此只有管理员可以使用。请联系管理员调整角色，或使用「外部 Agent」页签接入你自己的 Agent。"
+            action={<Button variant="secondary" onClick={() => setSection("agent")}>返回平台智能体</Button>}
+          />
         </Surface>
       )}
     </AppFrame>

@@ -13,18 +13,26 @@ from ..models import (
     FileRecord,
     ModelRegistry,
     Run,
+    Split,
     decode_value,
     utcnow,
 )
+from ..services.dataset_reader import map_original_to_internal, resolve_class_ids
 from ..services.datasets import load_cube_gt
 from ..services.files import put_path_as_file
 from ..services.object_store import ObjectStore
 from ..services.preview import classification_map_png
 from ..services.records import save_final_metrics, set_run_summary
+from ..services.splits import load_split_record
 from ..utils import write_json
 from .metrics import classification_metrics
 from .native_models import build_native_model
-from .pipeline import prepare_cube, predict_full_scene, spectra_features
+from .pipeline import (
+    apply_preprocessing,
+    prepare_cube,
+    predict_full_scene,
+    spectra_features,
+)
 from .trainer import resolve_device
 
 
@@ -151,43 +159,37 @@ def _resolve_pca_components(
     return 0, "default"
 
 
-def _resolve_dataset_num_classes(version: DatasetVersion, gt: np.ndarray | None) -> int:
-    num_classes = 0
-    try:
-        num_classes = int(version.classes) if version.classes is not None else 0
-    except (TypeError, ValueError):
-        num_classes = 0
-    if gt is not None:
-        gt_array = np.asarray(gt)
-        if gt_array.size:
-            if gt_array.dtype.kind == "f":
-                if not np.all(np.isfinite(gt_array)) or not np.all(gt_array == np.floor(gt_array)):
-                    raise ValueError("数据集 GT 必须为整数类别标签")
-            if num_classes <= 0:
-                num_classes = int(np.max(gt_array))
-    if num_classes <= 0:
+def _class_context(version: DatasetVersion, gt: np.ndarray | None) -> tuple[list[int], int]:
+    class_ids = resolve_class_ids(version, gt)
+    if not class_ids:
         raise ValueError(
-            f"无法确定数据集版本 #{version.id} 的类别数（version.classes 为 0/空且 GT 无有效类别），"
+            f"无法确定数据集版本 #{version.id} 的类别集合（version.class_counts 为空且 GT 无有效类别），"
             "无法校验 checkpoint 类别数"
         )
-    return num_classes
+    return class_ids, len(class_ids)
 
 
-def _validate_gt_classes(gt: np.ndarray | None, num_classes: int) -> None:
+def _validate_gt_classes(gt: np.ndarray | None, class_ids: list[int]) -> None:
     if gt is None:
         return
     array = np.asarray(gt)
     if not array.size:
         return
+    mapped = map_original_to_internal(array, class_ids)
     if array.dtype.kind == "f":
-        if not np.all(np.isfinite(array)) or not np.all(array == np.floor(array)):
-            raise ValueError("数据集 GT 必须为整数类别标签")
-    minimum = int(array.min())
-    maximum = int(array.max())
-    if minimum < 0 or maximum > num_classes:
+        unknown = np.isfinite(array) & (array != 0) & (mapped < 0)
+    else:
+        unknown = (array != 0) & (mapped < 0)
+    if bool(np.any(unknown)):
+        values = sorted(int(v) for v in np.unique(array[unknown]))[:10]
         raise ValueError(
-            f"数据集 GT 类别值超出当前类别数范围 [0, {num_classes}]：实际 [{minimum}, {maximum}]"
+            f"数据集 GT 类别值 {values} 未出现在当前数据集版本类别 ID {class_ids} 中"
         )
+
+
+def _resolve_dataset_num_classes(version: DatasetVersion, gt: np.ndarray | None) -> int:
+    _class_ids, num_classes = _class_context(version, gt)
+    return num_classes
 
 
 def _resolve_sklearn_num_classes(
@@ -196,8 +198,8 @@ def _resolve_sklearn_num_classes(
     version: DatasetVersion,
     gt: np.ndarray | None,
 ) -> int:
-    expected = _resolve_dataset_num_classes(version, gt)
-    _validate_gt_classes(gt, expected)
+    class_ids, expected = _class_context(version, gt)
+    _validate_gt_classes(gt, class_ids)
     raw = metadata.get("num_classes")
     if raw is None and hasattr(model, "classes_"):
         classes = np.asarray(model.classes_)
@@ -234,8 +236,8 @@ def _resolve_torch_num_classes(
     version: DatasetVersion,
     gt: np.ndarray | None,
 ) -> int:
-    expected = _resolve_dataset_num_classes(version, gt)
-    _validate_gt_classes(gt, expected)
+    class_ids, expected = _class_context(version, gt)
+    _validate_gt_classes(gt, class_ids)
     raw = payload.get("num_classes")
     if raw is None:
         raise ValueError("Checkpoint 缺少 num_classes 元数据，无法校验类别数")
@@ -249,6 +251,166 @@ def _resolve_torch_num_classes(
             "拒绝推理以避免指标静默丢弃越界类别"
         )
     return expected
+
+
+def _run_is_imported(run: Run | None) -> bool:
+    if run is None:
+        return False
+    tags = {str(tag).strip().lower() for tag in (run.tags or [])}
+    if tags & {"imported-bundle", "imported_bundle"}:
+        return True
+    summary = run.summary or {}
+    if "imported" in str(summary.get("metrics_source") or "").lower():
+        return True
+    if str(summary.get("selection_mode") or "").lower() == "imported":
+        return True
+    runtime = _run_runtime_config(run)
+    return bool(runtime.get("source_bundle"))
+
+
+def _assert_trusted_sklearn_checkpoint(
+    session: Session,
+    run: Run,
+    checkpoint: Checkpoint,
+    training_run: Run | None,
+) -> None:
+    """Reject joblib checkpoints from imported/untrusted runs before unpickling.
+
+    joblib uses pickle and can execute arbitrary code during load. Only
+    platform-produced native training runs are considered trusted; imported
+    bundles (tag ``imported-bundle`` / runtime source_bundle / imported
+    metrics source) are rejected before ``joblib.load`` is called.
+    """
+    sources: list[Run | None] = []
+    if checkpoint is not None and checkpoint.run_id:
+        sources.append(session.get(Run, checkpoint.run_id))
+    sources.append(training_run)
+    sources.append(run)
+    seen: set[int] = set()
+    for source in sources:
+        if source is None or source.id in seen:
+            continue
+        seen.add(source.id)
+        if _run_is_imported(source):
+            raise ValueError(
+                "拒绝加载来自导入实验包/不可信 run 的 joblib checkpoint："
+                f"run_id={source.id}（存在 imported-bundle 标记或导入来源），"
+                "joblib/pickle 反序列化可能执行任意代码"
+            )
+        model = session.get(ModelRegistry, source.model_id) if source.model_id else None
+        if model is not None and model.source_type != "native":
+            raise ValueError(
+                f"拒绝加载非原生模型来源的 joblib checkpoint（model={model.slug}）"
+            )
+
+
+def _load_torch_checkpoint(local_ckpt: Path) -> dict:
+    """Load torch checkpoints without allowing arbitrary pickle execution."""
+    try:
+        payload = torch.load(local_ckpt, map_location="cpu", weights_only=True)
+    except Exception as exc:
+        raise ValueError(
+            "PyTorch checkpoint 无法以 weights_only=True 安全加载（可能包含不受支持的"
+            f"自定义对象/旧格式元数据）：{type(exc).__name__}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise ValueError("PyTorch checkpoint 格式无效，应为包含元数据的字典")
+    return payload
+
+
+def _resolve_evaluation_split(
+    session: Session,
+    run: Run,
+    version: DatasetVersion,
+    store: ObjectStore,
+):
+    inference_config = _inference_runtime(run)
+    raw = inference_config.get("split_id", inference_config.get("evaluation_split_id"))
+    if raw is None or raw == "":
+        return None, None
+    try:
+        split_id = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"推理 run 的 split_id 无效：{raw!r}") from exc
+    split = session.get(Split, split_id)
+    if split is None:
+        raise ValueError(f"推理评估 split #{split_id} 不存在")
+    if split.dataset_version_id != version.id:
+        raise ValueError(
+            f"推理评估 split #{split_id} 不属于数据集版本 #{version.id}"
+        )
+    split_data = load_split_record(session, split, store)
+    return split, split_data
+
+
+def _evaluate_inference_outputs(
+    session: Session,
+    run: Run,
+    store: ObjectStore,
+    work_dir: Path,
+    version: DatasetVersion,
+    gt: np.ndarray | None,
+    class_ids: list[int],
+    num_classes: int,
+    labels: np.ndarray,
+    positions: np.ndarray,
+) -> tuple[dict, dict, dict]:
+    """Compute inference metrics with explicit scope semantics.
+
+    - With ``split_id``: comparable metrics on the split test indices only and
+      persisted as the standard test metric row/artifact.
+    - Without ``split_id``: full-scene reference metrics are returned in a
+      separate ``full_scene_metrics`` field; standard test metrics are omitted.
+    """
+    split, split_data = _resolve_evaluation_split(session, run, version, store)
+    if split is not None and split_data is not None:
+        coords = np.asarray(split_data.test_coords, dtype=np.int64)
+        truth = np.asarray(split_data.test_labels, dtype=np.int64)
+        if truth.size == 0:
+            raise ValueError(f"推理评估 split #{split.id} 的 test 集为空，无法计算指标")
+        h, w = labels.shape[:2]
+        if (
+            coords[:, 0].min() < 0
+            or coords[:, 0].max() >= h
+            or coords[:, 1].min() < 0
+            or coords[:, 1].max() >= w
+        ):
+            raise ValueError(f"split #{split.id} 的 test 像元坐标超出数据集空间范围")
+        pred = labels[coords[:, 0], coords[:, 1]].astype(np.int64) - 1
+        if int(pred.min()) < 0:
+            raise ValueError(
+                f"split #{split.id} 的部分 test 像元未被当前推理标签图覆盖"
+            )
+        if int(truth.min()) < 0 or int(truth.max()) >= num_classes:
+            raise ValueError(f"split #{split.id} 的 test 标签超出类别数范围")
+        metrics = classification_metrics(truth, pred, list(range(num_classes)))
+        save_final_metrics(session, run, 1, "test", metrics)
+        write_json(work_dir / "summary_metrics.json", metrics)
+        info = {
+            "evaluation_scope": "test_split",
+            "split_id": split.id,
+            "split_fingerprint": split.fingerprint,
+            "test_samples": int(truth.size),
+        }
+        return metrics, {}, info
+    full_metrics: dict = {}
+    if gt is not None and labels.size:
+        truth_all = map_original_to_internal(gt, class_ids)
+        pred_all = labels.astype(np.int64) - 1
+        valid = (truth_all >= 0) & (pred_all >= 0)
+        if bool(valid.any()):
+            full_metrics = classification_metrics(
+                truth_all[valid], pred_all[valid], list(range(num_classes))
+            )
+    info = {
+        "evaluation_scope": "full_scene",
+        "test_samples": 0,
+        "metrics_note": (
+            "未指定 split_id：全图指标仅作为 full_scene_metrics 参考保存，"
+            "不写入标准 test 指标、对比或排行榜"
+        ),
+    }
+    return {}, full_metrics, info
 
 
 def _resolve_seed(metadata: dict, run: Run, training_run: Run | None) -> int:
@@ -271,6 +433,8 @@ def _run_sklearn_inference(
 ) -> dict:
     import joblib
 
+    training_run = _resolve_training_run(session, run, checkpoint)
+    _assert_trusted_sklearn_checkpoint(session, run, checkpoint, training_run)
     payload = joblib.load(local_ckpt)
     metadata: dict = {}
     if isinstance(payload, dict) and "model" in payload:
@@ -283,32 +447,68 @@ def _run_sklearn_inference(
         checkpoint_format = "legacy_svc"
     if not hasattr(model, "predict"):
         raise ValueError("sklearn checkpoint 中没有可用的 predict 模型")
+    source_marker = str(metadata.get("source") or "").strip().lower()
+    if source_marker and source_marker != "platform-native":
+        raise ValueError(f"拒绝加载来源标记不可信的 sklearn checkpoint: source={source_marker!r}")
 
     cube, gt, _ = load_cube_gt(session, version, store)
-    pca_components, pca_source = _resolve_pca_components(
-        session, run, checkpoint, metadata, strict_missing=True
-    )
-    training_run = _resolve_training_run(session, run, checkpoint)
-    seed = _resolve_seed(metadata, run, training_run)
-    if pca_source != "payload":
-        print(
-            f"legacy sklearn checkpoint has no pca_components metadata; "
-            f"using pca_components={pca_components} ({pca_source})",
-            flush=True,
+    transform = metadata.get("preprocessing") if isinstance(metadata.get("preprocessing"), dict) else None
+    legacy_warning = None
+    if transform:
+        prepared = apply_preprocessing(cube, transform)
+        pca_block = transform.get("pca") if isinstance(transform.get("pca"), dict) else None
+        pca_components = int(pca_block.get("n_components", 0) or 0) if pca_block else 0
+        pca_source = "payload" if metadata.get("pca_components") is not None else "checkpoint_transform"
+        if metadata.get("pca_components") is not None and int(metadata["pca_components"]) != pca_components:
+            raise ValueError(
+                f"Checkpoint pca_components={metadata['pca_components']} 与内嵌预处理 PCA 维度 "
+                f"{pca_components} 不一致"
+            )
+        preprocessing_info = {
+            "source": "checkpoint",
+            "fit_on": str(transform.get("fit_on", "")),
+            "legacy_warning": None,
+        }
+    else:
+        pca_components, pca_source = _resolve_pca_components(
+            session, run, checkpoint, metadata, strict_missing=True
         )
-    prepared = prepare_cube(cube, pca_components, seed=seed)
+        seed = _resolve_seed(metadata, run, training_run)
+        if pca_source != "payload":
+            print(
+                f"legacy sklearn checkpoint has no pca_components metadata; "
+                f"using pca_components={pca_components} ({pca_source})",
+                flush=True,
+            )
+        legacy_warning = (
+            "legacy checkpoint 缺少训练集拟合的预处理参数，已按旧行为在整幅 cube 上重新拟合 "
+            "min-max/PCA；推理结果无法与训练指标严格比较"
+        )
+        print(legacy_warning, flush=True)
+        prepared = prepare_cube(cube, pca_components, seed=seed)
+        preprocessing_info = {
+            "source": "legacy_refit",
+            "fit_on": "full_cube_refit",
+            "legacy_warning": legacy_warning,
+        }
+    seed = _resolve_seed(metadata, run, training_run)
     if metadata.get("bands") is not None:
         expected_bands = int(metadata["bands"])
         if expected_bands != int(prepared.shape[2]):
             raise ValueError(
                 f"Checkpoint expects {expected_bands} bands but prepared cube has {prepared.shape[2]}"
             )
+    if metadata.get("bands_in") is not None and int(metadata["bands_in"]) != int(cube.shape[2]):
+        raise ValueError(
+            f"Checkpoint expects {int(metadata['bands_in'])} input bands but cube has {int(cube.shape[2])}"
+        )
     n_features = getattr(model, "n_features_in_", None)
     if n_features is not None and int(n_features) != int(prepared.shape[2]):
         raise ValueError(
             f"Checkpoint 模型期望 {int(n_features)} 个波段/特征，但预处理后数据为 {prepared.shape[2]}"
         )
     num_classes = _resolve_sklearn_num_classes(metadata, model, version, gt)
+    class_ids, _ = _class_context(version, gt)
 
     inference_config = _inference_runtime(run)
     labeled_only = _as_bool(inference_config.get("labeled_only"), default=True)
@@ -353,16 +553,18 @@ def _run_sklearn_inference(
     np.save(work_dir / "classification_labels.npy", labels)
     (work_dir / "classification_map.png").write_bytes(classification_map_png(labels))
 
-    metrics: dict = {}
-    if gt is not None and len(positions):
-        truth = np.asarray(gt, dtype=np.int64)[positions[:, 0], positions[:, 1]] - 1
-        pred = labels[positions[:, 0], positions[:, 1]].astype(np.int64) - 1
-        valid = truth >= 0
-        if valid.any():
-            class_ids = list(range(num_classes)) if num_classes > 0 else None
-            metrics = classification_metrics(truth[valid], pred[valid], class_ids)
-            save_final_metrics(session, run, 1, "test", metrics)
-            write_json(work_dir / "summary_metrics.json", metrics)
+    metrics, full_scene_metrics, eval_info = _evaluate_inference_outputs(
+        session,
+        run,
+        store,
+        work_dir,
+        version,
+        gt,
+        class_ids,
+        num_classes,
+        labels,
+        positions,
+    )
 
     summary = {
         "metrics": metrics,
@@ -377,9 +579,16 @@ def _run_sklearn_inference(
         "model_slug": metadata.get("model_slug") or model_record.slug,
         "bands": int(prepared.shape[2]),
         "num_classes": num_classes,
+        "class_ids": class_ids,
         "labeled_only": labeled_only,
         "seed": seed,
+        "preprocessing": preprocessing_info,
+        **eval_info,
     }
+    if full_scene_metrics:
+        summary["full_scene_metrics"] = full_scene_metrics
+    if legacy_warning:
+        summary["legacy_warning"] = legacy_warning
     write_json(work_dir / "summary.json", summary)
     _upload(session, run, store, work_dir / "classification_map.png", "classification_map")
     _upload(session, run, store, work_dir / "classification_labels.npy", "classification_labels")
@@ -430,25 +639,55 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
 
     local_ckpt = work_dir / "checkpoint.pt"
     store.download_to(record.object_key, local_ckpt)
-    # Checkpoints are pickle-based torch files that can execute arbitrary code
-    # when loaded. Only run inference from trusted, platform-produced
-    # checkpoints; full sandboxing is handled by run isolation, not here.
-    payload = torch.load(local_ckpt, map_location="cpu")
-    if not isinstance(payload, dict):
-        raise ValueError("PyTorch checkpoint 格式无效，应为包含元数据的字典")
+    # Load with weights_only=True so pickle payloads cannot execute code.
+    payload = _load_torch_checkpoint(local_ckpt)
     cube, gt, _ = load_cube_gt(session, version, store)
     training_run = _resolve_training_run(session, run, checkpoint)
-    pca_components, pca_source = _resolve_pca_components(
-        session, run, checkpoint, payload, strict_missing=False
-    )
+    transform = payload.get("preprocessing") if isinstance(payload.get("preprocessing"), dict) else None
+    legacy_warning = None
+    if transform:
+        prepared = apply_preprocessing(cube, transform)
+        pca_block = transform.get("pca") if isinstance(transform.get("pca"), dict) else None
+        pca_components = int(pca_block.get("n_components", 0) or 0) if pca_block else 0
+        pca_source = "payload" if payload.get("pca_components") is not None else "checkpoint_transform"
+        if payload.get("pca_components") is not None and int(payload["pca_components"]) != pca_components:
+            raise ValueError(
+                f"Checkpoint pca_components={payload['pca_components']} 与内嵌预处理 PCA 维度 "
+                f"{pca_components} 不一致"
+            )
+        preprocessing_info = {
+            "source": "checkpoint",
+            "fit_on": str(transform.get("fit_on", "")),
+            "legacy_warning": None,
+        }
+    else:
+        pca_components, pca_source = _resolve_pca_components(
+            session, run, checkpoint, payload, strict_missing=False
+        )
+        seed = _resolve_seed(payload, run, training_run)
+        legacy_warning = (
+            "legacy checkpoint 缺少训练集拟合的预处理参数，已按旧行为在整幅 cube 上重新拟合 "
+            "min-max/PCA；推理结果无法与训练指标严格比较"
+        )
+        print(legacy_warning, flush=True)
+        prepared = prepare_cube(cube, pca_components, seed=seed)
+        preprocessing_info = {
+            "source": "legacy_refit",
+            "fit_on": "full_cube_refit",
+            "legacy_warning": legacy_warning,
+        }
     seed = _resolve_seed(payload, run, training_run)
-    prepared = prepare_cube(cube, pca_components, seed=seed)
     if payload.get("bands") is None:
         raise ValueError("Checkpoint 缺少 bands 元数据，无法校验波段数")
     bands = int(payload["bands"])
     if bands != int(prepared.shape[2]):
         raise ValueError(f"Checkpoint expects {bands} bands but prepared cube has {prepared.shape[2]}")
+    if payload.get("bands_in") is not None and int(payload["bands_in"]) != int(cube.shape[2]):
+        raise ValueError(
+            f"Checkpoint expects {int(payload['bands_in'])} input bands but cube has {int(cube.shape[2])}"
+        )
     num_classes = _resolve_torch_num_classes(payload, version, gt)
+    class_ids, _ = _class_context(version, gt)
     params = payload.get("params") or {}
     patch_size = int(payload.get("patch_size", 13))
     model = build_native_model(str(payload.get("model_slug", model_record.slug)), bands, num_classes, params)
@@ -478,8 +717,20 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
     )
     np.save(work_dir / "classification_labels.npy", labels)
     (work_dir / "classification_map.png").write_bytes(classification_map_png(labels))
+    metrics, full_scene_metrics, eval_info = _evaluate_inference_outputs(
+        session,
+        run,
+        store,
+        work_dir,
+        version,
+        gt,
+        class_ids,
+        num_classes,
+        labels,
+        positions,
+    )
     summary = {
-        "metrics": {},
+        "metrics": metrics,
         "inference": True,
         "checkpoint_id": checkpoint.id,
         "dataset_version_id": version.id,
@@ -489,18 +740,16 @@ def run_inference(session: Session, run: Run, store: ObjectStore, work_dir: Path
         "pca_components_source": pca_source,
         "labeled_only": labeled_only,
         "num_classes": num_classes,
+        "class_ids": class_ids,
         "bands": bands,
         "seed": seed,
+        "preprocessing": preprocessing_info,
+        **eval_info,
     }
-    if gt is not None and len(positions):
-        truth = gt[positions[:, 0], positions[:, 1]].astype(np.int64) - 1
-        pred = labels[positions[:, 0], positions[:, 1]].astype(np.int64) - 1
-        valid = truth >= 0
-        if valid.any():
-            metrics = classification_metrics(truth[valid], pred[valid], list(range(num_classes)))
-            summary["metrics"] = metrics
-            save_final_metrics(session, run, 1, "test", metrics)
-            write_json(work_dir / "summary_metrics.json", metrics)
+    if full_scene_metrics:
+        summary["full_scene_metrics"] = full_scene_metrics
+    if legacy_warning:
+        summary["legacy_warning"] = legacy_warning
     write_json(work_dir / "summary.json", summary)
     _upload(session, run, store, work_dir / "classification_map.png", "classification_map")
     _upload(session, run, store, work_dir / "classification_labels.npy", "classification_labels")

@@ -54,9 +54,14 @@ router = APIRouter(prefix="/api", tags=["agent"])
 
 
 def _agent_user(user=Depends(require_user)):
-    """The embedded Orca client can run terminals, so viewers never get it."""
+    """Researcher/editor features (personal LLM config, workflows, chat)."""
     if getattr(user, "role", "") == "viewer":
-        raise HTTPException(403, "只读用户不能使用 Orca 智能体")
+        raise HTTPException(403, "只读用户不能使用智能体功能")
+    return user
+
+
+def _orca_user(user=Depends(require_admin)):
+    """Shared Orca client can run terminals on the server: admin only."""
     return user
 
 
@@ -113,7 +118,7 @@ def _task_payload(task: AgentTask) -> dict:
 
 
 @router.get("/agent/orca/status")
-def agent_orca_status(user=Depends(_agent_user)):
+def agent_orca_status(user=Depends(_orca_user)):
     state = orca_state()
     return {
         **state,
@@ -148,7 +153,7 @@ def _register_repo(binary: str) -> dict:
 
 
 @router.get("/agent/orca/web")
-def agent_orca_web(request: Request, user=Depends(_agent_user)):
+def agent_orca_web(request: Request, user=Depends(_orca_user)):
     try:
         return _proxied_pairing(request)
     except ValueError as exc:
@@ -165,7 +170,7 @@ def agent_orca_web(request: Request, user=Depends(_agent_user)):
 
 
 @router.post("/agent/orca/setup")
-def agent_orca_setup(user=Depends(_agent_user)):
+def agent_orca_setup(user=Depends(_orca_user)):
     binary = orca_binary()
     if not binary:
         raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
@@ -176,7 +181,7 @@ def agent_orca_setup(user=Depends(_agent_user)):
 
 
 @router.post("/agent/orca/start")
-def agent_orca_start(user=Depends(_agent_user)):
+def agent_orca_start(user=Depends(_orca_user)):
     if not orca_binary():
         raise HTTPException(400, "未找到 Orca；请先从 https://orca.dev/download 安装")
     snapshot = get_orca_manager().start()
@@ -184,7 +189,7 @@ def agent_orca_start(user=Depends(_agent_user)):
 
 
 @router.post("/agent/orca/stop")
-def agent_orca_stop(user=Depends(_agent_user)):
+def agent_orca_stop(user=Depends(_orca_user)):
     manager = get_orca_manager()
     snapshot = manager.snapshot()
     if not snapshot.get("owned"):
@@ -212,6 +217,13 @@ def retry_agent_task(
     task = session.get(AgentTask, task_id)
     if task is None:
         raise HTTPException(404, "任务不存在")
+    role = getattr(user, "role", "")
+    user_id = getattr(user, "id", None)
+    if role != "admin":
+        # Only the creator (or an admin) may retry a task; retrying spends the
+        # original creator's personal LLM budget and runs with their config.
+        if user_id is None or task.created_by is None or task.created_by != user_id:
+            raise HTTPException(403, "只能重试自己创建的任务")
     if task.status in {"queued", "running"}:
         raise HTTPException(409, "任务已在队列/运行中")
     task.status = "queued"

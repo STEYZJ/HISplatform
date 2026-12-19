@@ -33,14 +33,18 @@ def list_models(session: Session = Depends(get_db)):
 @router.post("/models/sync")
 def sync_models(session: Session = Depends(get_db)):
     sync_all_models(session)
-    records = session.scalars(select(ModelRegistry).order_by(ModelRegistry.family, ModelRegistry.name)).all()
+    records = session.scalars(
+        select(ModelRegistry)
+        .where(ModelRegistry.deleted_at.is_(None))
+        .order_by(ModelRegistry.family, ModelRegistry.name)
+    ).all()
     return {"models": [model_summary(session, record) for record in records]}
 
 
 @router.get("/models/{model_id}")
 def get_model(model_id: int, session: Session = Depends(get_db)):
     record = session.get(ModelRegistry, model_id)
-    if record is None:
+    if record is None or record.deleted_at is not None:
         raise HTTPException(404, "Model not found")
     return model_summary(session, record)
 
@@ -52,7 +56,7 @@ def delete_model(
     user=Depends(require_admin),
 ):
     record = session.get(ModelRegistry, model_id)
-    if record is None:
+    if record is None or record.deleted_at is not None:
         raise HTTPException(404, "Model not found")
     record.deleted_at = utcnow()
     record.updated_at = utcnow()
@@ -61,9 +65,13 @@ def delete_model(
 
 
 @router.post("/models/{model_id}/doctor")
-def run_doctor(model_id: int, session: Session = Depends(get_db)):
+def run_doctor(
+    model_id: int,
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
     record = session.get(ModelRegistry, model_id)
-    if record is None:
+    if record is None or record.deleted_at is not None:
         raise HTTPException(404, "Model not found")
     if record.source_type == "native":
         return {"ok": True, "status": "ready", "checks": [{"name": "native", "ok": True, "detail": "built-in"}]}
@@ -97,7 +105,11 @@ def _load_siblings(directory: Path):
 
 
 @router.post("/models/import-package")
-def import_model_package(file: UploadFile = File(...), session: Session = Depends(get_db), user=Depends(require_user)):
+def import_model_package(
+    file: UploadFile = File(...),
+    session: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
     """Import a local model package into the registry.
 
     A package with adapter.yaml is imported verbatim. A package without one is
@@ -212,8 +224,17 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
             raise HTTPException(422, f"adapter entry 不存在: {entry}")
         slug = slugify(str(data["slug"]))
         target_dir = settings.var_dir / "model_packages" / slug
+        adapter_path = settings.adapters_dir / f"imported_{slug}.yaml"
         if target_dir.exists():
-            shutil.rmtree(target_dir)
+            raise HTTPException(
+                409,
+                f"模型包已存在，拒绝覆盖: var/model_packages/{slug}；请先删除旧模型包或使用新的 slug",
+            )
+        if adapter_path.exists():
+            raise HTTPException(
+                409,
+                f"已存在同名导入适配器，拒绝覆盖: adapters/{adapter_path.name}",
+            )
         shutil.copytree(package_root, target_dir)
         rel_source = target_dir.relative_to(settings.root_dir).as_posix()
         data["slug"] = slug
@@ -227,7 +248,6 @@ def import_model_package(file: UploadFile = File(...), session: Session = Depend
                 "needs_review": adaptation["needs_review"],
                 "warnings": adaptation["warnings"],
             })
-        adapter_path = settings.adapters_dir / f"imported_{slug}.yaml"
         adapter_path.parent.mkdir(parents=True, exist_ok=True)
         adapter_path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
         sync_all_models(session)

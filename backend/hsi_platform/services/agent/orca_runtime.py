@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from ...config import get_settings
 from ..app_settings import get_setting
 from .providers import orca_binary, orca_state
+from .zcode_runner import sanitized_subprocess_env
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ class OrcaRuntimeManager:
             self._phase, self._detail = "failed", "未找到 Orca 可执行文件"
             return
         profile = (settings.agent_orca_profile or "").strip()
-        env = dict(os.environ)
+        env = sanitized_subprocess_env()
         env["NO_COLOR"] = "1"
         if profile:
             env["ORCA_USER_DATA_PATH"] = profile

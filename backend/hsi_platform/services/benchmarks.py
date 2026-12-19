@@ -15,10 +15,20 @@ from collections import defaultdict
 from datetime import date, datetime, time, timezone
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..models import Dataset, DatasetVersion, ModelRegistry, Run, RunMetric
+from ..models import (
+    Dataset,
+    DatasetVersion,
+    ModelRegistry,
+    Run,
+    RunMetric,
+    RunParam,
+    RunSummary,
+    RunTag,
+    Split,
+)
 
 ALLOWED_METRICS = ("oa", "aa", "kappa")
 METRIC_LABELS = {"oa": "OA", "aa": "AA", "kappa": "Kappa"}
@@ -94,6 +104,23 @@ def _select_run_metrics(
     return chosen
 
 
+def _run_protocol(split: Split | None, summary: RunSummary | None) -> dict[str, Any]:
+    split_method = str(split.method) if split is not None else ""
+    if summary is not None:
+        val_is_train = bool(summary.val_is_train)
+    elif split is not None:
+        val_source = str((split.config or {}).get("val_source") or "").strip().lower()
+        val_is_train = val_source == "train"
+    else:
+        val_is_train = False
+    protocol = f"{split_method or 'unknown'}|val_is_train={'1' if val_is_train else '0'}"
+    return {
+        "split_method": split_method,
+        "val_is_train": val_is_train,
+        "protocol": protocol,
+    }
+
+
 def build_benchmark(
     session: Session,
     *,
@@ -106,6 +133,11 @@ def build_benchmark(
     min_runs: int = 1,
     metric: str = "oa",
     q: str | None = None,
+    dataset_version_id: int | None = None,
+    split_fingerprint: str | None = None,
+    split_method: str | None = None,
+    protocol: str | None = None,
+    val_is_train: bool | None = None,
 ) -> dict[str, Any]:
     """Build the benchmark matrix, ranking and summary for the given filters."""
     metric_key = str(metric or "oa").strip().lower()
@@ -125,6 +157,15 @@ def build_benchmark(
     dataset_slug_filter = (dataset_slug or "").strip() or None
     stage_filter = (stage or "").strip() or None
     q_filter = (q or "").strip() or None
+    version_id_filter = None
+    if dataset_version_id is not None:
+        try:
+            version_id_filter = int(dataset_version_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("dataset_version_id 必须是整数") from exc
+    split_fp_filter = (split_fingerprint or "").strip() or None
+    split_method_filter = (split_method or "").strip() or None
+    protocol_filter = (protocol or "").strip() or None
 
     filters = {
         "model_family": model_family_filter,
@@ -136,14 +177,37 @@ def build_benchmark(
         "min_runs": min_runs_value,
         "metric": metric_key,
         "q": q_filter,
+        "dataset_version_id": version_id_filter,
+        "split_fingerprint": split_fp_filter,
+        "split_method": split_method_filter,
+        "protocol": protocol_filter,
+        "val_is_train": val_is_train,
     }
 
+    imported_tag_runs = select(RunTag.run_id).where(
+        func.lower(RunTag.tag) == "imported-bundle"
+    )
+    source_bundle_run = select(RunParam.id).where(
+        RunParam.run_id == Run.id,
+        RunParam.section == "runtime",
+        RunParam.key == "source_bundle",
+    )
     stmt = (
-        select(Run, ModelRegistry, DatasetVersion, Dataset)
+        select(Run, ModelRegistry, DatasetVersion, Dataset, Split, RunSummary)
         .join(ModelRegistry, Run.model_id == ModelRegistry.id)
         .join(DatasetVersion, Run.dataset_version_id == DatasetVersion.id)
         .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
+        .outerjoin(Split, Run.split_id == Split.id)
+        .outerjoin(RunSummary, RunSummary.run_id == Run.id)
         .where(Run.status == "completed", Run.kind == "train")
+        .where(Run.id.notin_(imported_tag_runs))
+        .where(
+            or_(
+                RunSummary.metrics_source.is_(None),
+                func.lower(func.coalesce(RunSummary.metrics_source, "")).notlike("%imported%"),
+            )
+        )
+        .where(~source_bundle_run.exists())
     )
     if model_family_filter:
         stmt = stmt.where(ModelRegistry.family == model_family_filter)
@@ -153,6 +217,12 @@ def build_benchmark(
         stmt = stmt.where(Dataset.slug == dataset_slug_filter)
     if stage_filter:
         stmt = stmt.where(Run.stage == stage_filter)
+    if version_id_filter is not None:
+        stmt = stmt.where(Run.dataset_version_id == version_id_filter)
+    if split_fp_filter:
+        stmt = stmt.where(Split.fingerprint == split_fp_filter)
+    if split_method_filter:
+        stmt = stmt.where(Split.method == split_method_filter)
     if q_filter:
         pattern = f"%{q_filter}%"
         stmt = stmt.where(
@@ -172,7 +242,7 @@ def build_benchmark(
 
     rows = session.execute(stmt).all()
 
-    run_ids = [run.id for run, _model, _version, _dataset in rows]
+    run_ids = [run.id for run, _model, _version, _dataset, _split, _summary in rows]
     metric_buckets: dict[
         int, dict[str, list[tuple[int, float | None, float | None, float | None]]]
     ] = defaultdict(lambda: {"test": [], "val": []})
@@ -199,8 +269,8 @@ def build_benchmark(
             if phase in bucket:
                 bucket[phase].append((int(epoch), oa, aa, kappa))
 
-    groups: dict[tuple[int, int], dict[str, Any]] = {}
-    for run, model, _version, dataset in rows:
+    groups: dict[tuple, dict[str, Any]] = {}
+    for run, model, version, dataset, split, summary_record in rows:
         buckets = metric_buckets.get(run.id)
         if not buckets:
             continue
@@ -210,12 +280,28 @@ def build_benchmark(
         metric_value = _as_float(chosen[_METRIC_INDEX[metric_key]])
         if metric_value is None:
             continue
-        key = (model.id, dataset.id)
+        protocol_meta = _run_protocol(split, summary_record)
+        if val_is_train is not None and protocol_meta["val_is_train"] != bool(val_is_train):
+            continue
+        if protocol_filter and protocol_meta["protocol"] != protocol_filter:
+            continue
+        fingerprint = split.fingerprint if split is not None else ""
+        key = (
+            model.id,
+            dataset.id,
+            version.id,
+            fingerprint,
+            protocol_meta["split_method"],
+            protocol_meta["val_is_train"],
+        )
         entry = groups.get(key)
         if entry is None:
             entry = groups[key] = {
                 "model": model,
                 "dataset": dataset,
+                "version": version,
+                "split_fingerprint": fingerprint,
+                **protocol_meta,
                 "values": [],
                 "aa_values": [],
                 "kappa_values": [],
@@ -249,13 +335,16 @@ def build_benchmark(
     model_meta: dict[int, dict[str, Any]] = {}
     dataset_meta: dict[int, dict[str, Any]] = {}
     cells: list[dict[str, Any]] = []
-    for (model_id, dataset_id), entry in groups.items():
+    for _key, entry in groups.items():
         values: list[float] = entry["values"]
         count = len(values)
         if count < min_runs_value:
             continue
+        model_id = entry["model"].id
+        dataset_id = entry["dataset"].id
         model = entry["model"]
         dataset = entry["dataset"]
+        version = entry["version"]
         mean = sum(values) / count
         std = statistics.stdev(values) if count > 1 else 0.0
         durations: list[float] = entry["durations"]
@@ -283,6 +372,12 @@ def build_benchmark(
                 "model_id": model_id,
                 "dataset_id": dataset_id,
                 "dataset_slug": dataset.slug,
+                "dataset_version_id": version.id,
+                "dataset_version": version.version,
+                "split_fingerprint": entry["split_fingerprint"],
+                "split_method": entry["split_method"],
+                "val_is_train": bool(entry["val_is_train"]),
+                "protocol": entry["protocol"],
                 "runs_count": count,
                 "mean": mean,
                 "std": std,
@@ -309,6 +404,9 @@ def build_benchmark(
         key=lambda cell: (
             str(cell["dataset_slug"]).lower(),
             cell["dataset_id"],
+            cell["dataset_version_id"],
+            cell["split_fingerprint"],
+            cell["protocol"],
             str(model_meta[cell["model_id"]]["name"]).lower(),
             cell["model_id"],
         )
@@ -340,28 +438,43 @@ def build_benchmark(
         cells_by_model[cell["model_id"]].append(cell)
         cells_by_dataset[cell["dataset_id"]].append(cell)
 
-    dataset_ranks: dict[int, dict[int, int]] = {}
-    for dataset_id, dataset_cells in cells_by_dataset.items():
+    dataset_ranks: dict[tuple, dict[int, int]] = {}
+    contexts: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for cell in cells:
+        context = (
+            cell["dataset_id"],
+            cell["dataset_version_id"],
+            cell["split_fingerprint"],
+            cell["protocol"],
+        )
+        contexts[context].append(cell)
+    for context, context_cells in contexts.items():
         ordered = sorted(
-            dataset_cells,
+            context_cells,
             key=lambda cell: (
                 -cell["mean"],
                 str(model_meta[cell["model_id"]]["name"]).lower(),
                 cell["model_id"],
             ),
         )
-        dataset_ranks[dataset_id] = {
+        dataset_ranks[context] = {
             cell["model_id"]: index for index, cell in enumerate(ordered, start=1)
         }
 
     ranking_rows: list[dict[str, Any]] = []
     for model_id, model_cells in cells_by_model.items():
         meta = model_meta[model_id]
-        ranks = [
-            dataset_ranks[cell["dataset_id"]][model_id]
-            for cell in model_cells
-            if model_id in dataset_ranks.get(cell["dataset_id"], {})
-        ]
+        ranks = []
+        for cell in model_cells:
+            context = (
+                cell["dataset_id"],
+                cell["dataset_version_id"],
+                cell["split_fingerprint"],
+                cell["protocol"],
+            )
+            if model_id in dataset_ranks.get(context, {}):
+                ranks.append(dataset_ranks[context][model_id])
+        protocols = sorted({cell["protocol"] for cell in model_cells})
         ranking_rows.append(
             {
                 "model_id": model_id,
@@ -369,11 +482,13 @@ def build_benchmark(
                 "name": meta["name"],
                 "family": meta["family"],
                 "source_type": meta["source_type"],
-                "datasets_count": len(model_cells),
+                "datasets_count": len({cell["dataset_id"] for cell in model_cells}),
                 "runs_count": sum(cell["runs_count"] for cell in model_cells),
                 "mean_metric": sum(cell["mean"] for cell in model_cells) / len(model_cells),
                 "mean_rank": (sum(ranks) / len(ranks)) if ranks else None,
                 "best_metric": max(cell["best"] for cell in model_cells),
+                "protocols": protocols,
+                "mixed_protocols": len(protocols) > 1,
             }
         )
     ranking_rows.sort(
@@ -414,6 +529,9 @@ def _export_rows(result: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str,
         key=lambda row: (
             str(row[2].get("slug") or row[0].get("dataset_slug") or "").lower(),
             row[0]["dataset_id"],
+            row[0].get("dataset_version_id", 0),
+            row[0].get("split_fingerprint", ""),
+            row[0].get("protocol", ""),
             str(row[1].get("name") or "").lower(),
             row[0]["model_id"],
         )

@@ -189,7 +189,24 @@ def suggested_price_for(
 
 
 def _key_from_env() -> bytes | None:
+    # Direct process env wins (keeps monkeypatch tests and systemd
+    # EnvironmentFile working); otherwise use Settings so values from .env are
+    # loaded uniformly by pydantic-settings.
     raw = os.environ.get(_ENV_SECRET_KEY, "").strip()
+    if not raw:
+        try:
+            raw = str(get_settings().agent_secret_key or "").strip()
+        except Exception:
+            raw = ""
+    if not raw:
+        # Settings cache may predate a newly written .env file; re-read the
+        # pydantic Settings model (env + .env) once before falling back to file.
+        try:
+            from ...config import Settings
+
+            raw = str(Settings().agent_secret_key or "").strip()
+        except Exception:
+            raw = ""
     if not raw:
         return None
     digest = hashlib.sha256(raw.encode("utf-8")).digest()

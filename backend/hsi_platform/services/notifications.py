@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import math
+import os
 import smtplib
+import socket
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy.orm import Session
@@ -31,6 +35,137 @@ STATUS_LABELS = {
     "failed": "实验失败",
     "cancelled": "实验已取消",
 }
+
+_WEBHOOK_ALLOWLIST_ENV_NAMES = (
+    "HISPLATFORM_NOTIFICATION_ALLOW_PRIVATE_HOSTS",
+    "HISPLATFORM_NOTIFICATION_ALLOW_PRIVATE_WEBHOOK_HOSTS",
+    "HISPLATFORM_WEBHOOK_ALLOW_PRIVATE_HOSTS",
+    "HISPLATFORM_ALLOW_PRIVATE_WEBHOOK_HOSTS",
+    "HISPLATFORM_AGENT_ALLOW_PRIVATE_API_HOSTS",
+)
+
+
+def _webhook_private_allowlist() -> list[str]:
+    entries: list[str] = []
+    for name in _WEBHOOK_ALLOWLIST_ENV_NAMES:
+        raw = os.environ.get(name, "")
+        for item in raw.split(","):
+            value = item.strip().lower().rstrip(".")
+            if value and value not in entries:
+                entries.append(value)
+    return entries
+
+
+def _webhook_host_allowlisted(host: str, entries: list[str]) -> bool:
+    host = (host or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    for entry in entries:
+        if entry == host:
+            return True
+        if entry.startswith(".") and (host == entry[1:] or host.endswith(entry)):
+            return True
+    return False
+
+
+def _webhook_ip_allowlisted(address: ipaddress._BaseAddress, entries: list[str]) -> bool:
+    for entry in entries:
+        try:
+            network = ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            continue
+        if address.version == network.version and address in network:
+            return True
+    return False
+
+
+def _webhook_address_forbidden(address: ipaddress._BaseAddress) -> bool:
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return bool(
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+        or address.is_unspecified
+        or not address.is_global
+    )
+
+
+def validate_webhook_url(value: str | None) -> str:
+    """Validate a notification webhook URL and block SSRF targets.
+
+    Rejects credentials, non-http(s) schemes, control characters, and hosts
+    resolving to loopback/private/link-local/reserved/multicast/unspecified
+    addresses. Explicit allowlist env vars can permit internal hosts/IPs/CIDRs.
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    if len(text) > 512:
+        raise ValueError("Webhook URL 长度不能超过 512 个字符")
+    if any(ord(ch) < 32 or ch.isspace() for ch in text):
+        raise ValueError("Webhook URL 不能包含空白或换行字符")
+    try:
+        parts = urlsplit(text)
+    except ValueError as exc:
+        raise ValueError("Webhook URL 格式无效") from exc
+    if parts.scheme.lower() not in {"http", "https"}:
+        raise ValueError("Webhook URL 必须以 http:// 或 https:// 开头")
+    if not parts.hostname:
+        raise ValueError("Webhook URL 缺少主机名")
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        raise ValueError("Webhook URL 不能包含凭据信息")
+    host = parts.hostname.strip().lower().rstrip(".")
+    if not host:
+        raise ValueError("Webhook URL 缺少主机名")
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("Webhook URL 端口无效") from exc
+    if port is None:
+        port = 443 if parts.scheme.lower() == "https" else 80
+
+    entries = _webhook_private_allowlist()
+    if _webhook_host_allowlisted(host, entries):
+        return text
+
+    literal: ipaddress._BaseAddress | None
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        addresses: list[ipaddress._BaseAddress] = [literal]
+    else:
+        if host == "localhost" or host.endswith(".localhost"):
+            raise ValueError("Webhook URL 不允许指向本机、内网、链路本地或保留地址")
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ValueError(f"Webhook URL 主机名无法解析：{host}") from exc
+        addresses = []
+        for info in infos:
+            try:
+                addresses.append(ipaddress.ip_address(info[4][0]))
+            except (IndexError, ValueError):
+                continue
+        if not addresses:
+            raise ValueError(f"Webhook URL 主机名无法解析：{host}")
+
+    for address in addresses:
+        if _webhook_ip_allowlisted(address, entries):
+            continue
+        if _webhook_address_forbidden(address):
+            raise ValueError(
+                "Webhook URL 不允许指向本机、内网、链路本地或保留地址；"
+                "如确需内部通知地址，请在环境变量 "
+                "HISPLATFORM_NOTIFICATION_ALLOW_PRIVATE_HOSTS 中显式配置允许的主机/IP/CIDR"
+            )
+    return text
 
 
 @dataclass
@@ -235,7 +370,13 @@ def deliver_run_notification(
     if webhook_url:
         timeout = _settings_value(settings, "notification_timeout_seconds", 8)
         try:
-            response = httpx.post(webhook_url, json=payload, timeout=timeout)
+            validate_webhook_url(webhook_url)
+            response = httpx.post(
+                webhook_url,
+                json=payload,
+                timeout=timeout,
+                follow_redirects=False,
+            )
             status_code = getattr(response, "status_code", 200)
             if isinstance(status_code, int) and not (200 <= status_code < 300):
                 raise RuntimeError(f"webhook returned HTTP {status_code}")

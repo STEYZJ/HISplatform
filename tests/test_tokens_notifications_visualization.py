@@ -22,6 +22,15 @@ PASSWORD = "StrongPass123!"
 VIEWER_PASSWORD = "ViewerPass123!"
 
 
+@pytest.fixture(autouse=True)
+def _allow_test_webhook_hosts(monkeypatch):
+    # Example webhook host is not DNS-resolvable in unit tests; explicitly
+    # allowlisted so SSRF validation does not depend on external DNS.
+    monkeypatch.setenv(
+        "HISPLATFORM_NOTIFICATION_ALLOW_PRIVATE_HOSTS", "hooks.example.com"
+    )
+
+
 def _setup_admin(client, password: str = PASSWORD) -> None:
     response = client.post(
         "/api/auth/setup",
@@ -382,8 +391,8 @@ def test_dispatch_run_notification_webhook_payload_and_flags(isolated_platform, 
 
     calls = []
 
-    def fake_post(url, json=None, timeout=None):
-        calls.append({"url": url, "json": json, "timeout": timeout})
+    def fake_post(url, json=None, timeout=None, **kwargs):
+        calls.append({"url": url, "json": json, "timeout": timeout, **kwargs})
         return SimpleNamespace(status_code=200)
 
     monkeypatch.setattr(notifications.httpx, "post", fake_post)
@@ -394,6 +403,7 @@ def test_dispatch_run_notification_webhook_payload_and_flags(isolated_platform, 
     assert len(calls) == 1
     assert calls[0]["url"] == "https://hooks.example.com/run"
     assert calls[0]["timeout"] == 8
+    assert calls[0]["follow_redirects"] is False
     payload = calls[0]["json"]
     assert payload["event"] == "run_completed"
     assert payload["run_id"] == run_id
@@ -487,8 +497,8 @@ def test_dispatch_run_notification_thread_delivers_async(isolated_platform, monk
     delivered = []
     done = threading.Event()
 
-    def fake_post(url, json=None, timeout=None):
-        delivered.append((url, json))
+    def fake_post(url, json=None, timeout=None, **kwargs):
+        delivered.append((url, json, kwargs))
         done.set()
         return SimpleNamespace(status_code=204)
 
@@ -499,6 +509,7 @@ def test_dispatch_run_notification_thread_delivers_async(isolated_platform, monk
     assert done.wait(5), "notification thread did not deliver"
     thread.join(timeout=5)
     assert delivered and delivered[0][1]["event"] == "run_completed"
+    assert delivered[0][2].get("follow_redirects") is False
 
 
 class _FakeSMTP:

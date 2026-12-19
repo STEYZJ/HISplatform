@@ -18,7 +18,7 @@ from hsi_platform.services.dataset_ingest import ingest_dataset_dir
 from hsi_platform.services.files import put_bytes_as_file, put_path_as_file
 from hsi_platform.services.model_registry import sync_all_models
 from hsi_platform.services.object_store import get_object_store
-from hsi_platform.services.records import set_run_params
+from hsi_platform.services.records import set_run_params, set_run_tags
 from hsi_platform.services.splits import create_split_record
 
 
@@ -55,6 +55,7 @@ def _create_completed_train_run(
     seed: int = 7,
     training_params: dict | None = None,
     model_params: dict | None = None,
+    status: str = "completed",
 ):
     run = Run(
         name="prepared train",
@@ -64,7 +65,7 @@ def _create_completed_train_run(
         model_id=model_id,
         seed=seed,
         device="cpu",
-        status="completed",
+        status=status,
     )
     session.add(run)
     session.flush()
@@ -139,6 +140,18 @@ def test_svm_inference_end_to_end(isolated_platform, synthetic_dataset):
     )
     assert checkpoint is not None
     checkpoint_id = checkpoint.id
+    from hsi_platform.models import FileRecord
+
+    file_record = session.get(FileRecord, checkpoint.file_id)
+    store = get_object_store()
+    payload = joblib.load(io.BytesIO(store.read_bytes(file_record.object_key)))
+    assert payload["source"] == "platform-native"
+    assert payload["preprocessing"]["fit_on"] == "train_split_labeled_pixels"
+    assert payload["preprocessing"]["bands_in"] == 20
+    assert payload["preprocessing"]["bands_out"] == 4
+    assert payload["preprocessing"]["pca"]["n_components"] == 4
+    assert len(payload["preprocessing"]["pca"]["components"]) == 4
+    assert payload["class_ids"] == [1, 2, 3, 4]
     session.close()
 
     from hsi_platform.main import create_app
@@ -163,6 +176,7 @@ def test_svm_inference_end_to_end(isolated_platform, synthetic_dataset):
             json={
                 "checkpoint_id": checkpoint_id,
                 "dataset_version_id": version_id,
+                "split_id": split.id,
                 "device": "cpu",
                 "labeled_only": False,
             },
@@ -174,10 +188,12 @@ def test_svm_inference_end_to_end(isolated_platform, synthetic_dataset):
     session = get_session_factory()()
     inference_run = session.get(Run, inference_id)
     assert inference_run.status == "completed", inference_run.error
-    assert inference_run.metrics.get("oa") is not None
+    # No split_id: full-scene map only; standard test metrics are omitted.
+    assert inference_run.metrics == {}
     artifacts = session.scalars(select(Artifact).where(Artifact.run_id == inference_id)).all()
     kinds = {artifact.kind for artifact in artifacts}
-    assert {"classification_map", "classification_labels", "summary", "metrics_json"} <= kinds
+    assert {"classification_map", "classification_labels", "summary"} <= kinds
+    assert "metrics_json" not in kinds
     summary = inference_run.summary
     assert summary["model_kind"] == "inference"
     assert summary["metrics_source"] == "inference"
@@ -202,13 +218,28 @@ def test_svm_inference_end_to_end(isolated_platform, synthetic_dataset):
     assert summary_json["pixels"] > 0
     assert summary_json["labeled_only"] is True
     assert summary_json["pixels"] == 128
+    assert summary_json["evaluation_scope"] == "full_scene"
+    assert summary_json["metrics"] == {}
+    assert summary_json["full_scene_metrics"]["oa"] is not None
+    assert summary_json["preprocessing"]["source"] == "checkpoint"
 
     assert execute_run(full_inference_id) == 0
     full_run = session.get(Run, full_inference_id)
     assert full_run.status == "completed", full_run.error
+    assert full_run.metrics.get("oa") is not None
     full_summary = _summary_json(session, full_inference_id)
     assert full_summary["labeled_only"] is False
     assert full_summary["pixels"] == 24 * 24
+    assert full_summary["evaluation_scope"] == "test_split"
+    assert full_summary["split_id"] == split.id
+    assert full_summary["metrics"]["oa"] is not None
+    full_kinds = {
+        artifact.kind
+        for artifact in session.scalars(
+            select(Artifact).where(Artifact.run_id == full_inference_id)
+        ).all()
+    }
+    assert "metrics_json" in full_kinds
     full_label_artifact = session.scalar(
         select(Artifact).where(
             Artifact.run_id == full_inference_id, Artifact.kind == "classification_labels"
@@ -236,6 +267,7 @@ def test_legacy_svc_checkpoint_fallback_and_retry(isolated_platform, synthetic_d
         split_id=split.id,
         training_params={"pca_components": 4, "map_after_train": True},
         model_params={"C": 10.0, "gamma": "scale", "kernel": "rbf", "class_weight": "balanced"},
+        status="queued",
     )
     train_id = run.id
     version_id = version.id
@@ -296,6 +328,9 @@ def test_legacy_svc_checkpoint_fallback_and_retry(isolated_platform, synthetic_d
     assert legacy_summary["checkpoint_format"] == "legacy_svc"
     assert legacy_summary["pca_components"] == 4
     assert legacy_summary["pca_components_source"] == "training_config"
+    assert legacy_summary["preprocessing"]["source"] == "legacy_refit"
+    assert legacy_summary["evaluation_scope"] == "full_scene"
+    assert "legacy_warning" in legacy_summary
 
     # Simulate a legacy inference run with no training config copied, then retry
     # it: the fallback must walk via checkpoint.run_id to the training run.
@@ -390,6 +425,17 @@ def test_sklearn_inference_rejects_num_classes_mismatch(isolated_platform, synth
 
     app = create_app(start_scheduler=False)
     with TestClient(app) as client:
+        wrong_split = client.post(
+            f"/api/runs/{train_id}/inference",
+            json={
+                "checkpoint_id": checkpoint_id,
+                "dataset_version_id": alt_version_id,
+                "split_id": split.id,
+                "device": "cpu",
+            },
+        )
+        assert wrong_split.status_code == 400, wrong_split.text
+        assert "Split" in wrong_split.json()["detail"]
         response = client.post(
             f"/api/runs/{train_id}/inference",
             json={
@@ -456,4 +502,69 @@ def test_torch_inference_rejects_num_classes_mismatch(isolated_platform, synthet
     assert run.status == "failed"
     assert "num_classes" in run.error
     assert "不一致" in run.error
+    session.close()
+
+
+def test_sklearn_inference_rejects_imported_bundle_checkpoint(
+    isolated_platform, synthetic_dataset
+):
+    session = get_session_factory()()
+    sync_all_models(session)
+    svm = session.scalar(select(ModelRegistry).where(ModelRegistry.slug == "svm"))
+    version = ingest_dataset_dir(session, synthetic_dataset, slug="Toy", name="Toy")
+    split = create_split_record(
+        session,
+        version,
+        {"method": "ratio", "train_ratio": 0.3, "val_ratio": 0.2, "seed": 1, "use_train_as_val": False},
+    )
+    run = Run(
+        name="imported svm train",
+        kind="train",
+        dataset_version_id=version.id,
+        split_id=split.id,
+        model_id=svm.id,
+        seed=7,
+        device="cpu",
+        status="completed",
+    )
+    session.add(run)
+    session.flush()
+    set_run_tags(session, run, ["imported-bundle"])
+    buffer = io.BytesIO()
+    joblib.dump({"model": SVC(), "num_classes": 4, "source": "external"}, buffer)
+    record = put_bytes_as_file(
+        session,
+        f"runs/{run.id}/checkpoints/imported.joblib",
+        buffer.getvalue(),
+        filename="best.joblib",
+    )
+    checkpoint = Checkpoint(run_id=run.id, file_id=record.id, epoch=1, is_best=True)
+    session.add(checkpoint)
+    session.flush()
+    train_id = run.id
+    checkpoint_id = checkpoint.id
+    version_id = version.id
+    session.commit()
+    session.close()
+
+    from hsi_platform.main import create_app
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/runs/{train_id}/inference",
+            json={
+                "checkpoint_id": checkpoint_id,
+                "dataset_version_id": version_id,
+                "device": "cpu",
+            },
+        )
+        assert response.status_code == 200, response.text
+        inference_id = response.json()["id"]
+    assert execute_run(inference_id) == 1
+    session = get_session_factory()()
+    failed = session.get(Run, inference_id)
+    assert failed.status == "failed"
+    assert "拒绝加载" in failed.error
+    assert "imported-bundle" in failed.error
     session.close()

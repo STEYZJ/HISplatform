@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -52,11 +52,11 @@ def list_audit_logs(
         conditions.append(AuditEvent.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
 
     stmt = select(AuditEvent)
-    count_stmt = select(AuditEvent.id)
+    count_stmt = select(func.count(AuditEvent.id))
     for condition in conditions:
         stmt = stmt.where(condition)
         count_stmt = count_stmt.where(condition)
-    total = len(session.scalars(count_stmt).all())
+    total = int(session.scalar(count_stmt) or 0)
     events = session.scalars(
         stmt.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
         .offset(offset)

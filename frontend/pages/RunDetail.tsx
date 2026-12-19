@@ -9,7 +9,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ConfusionMatrix, MetricChart, PerClassBars } from "@/src/components/charts";
 import { ClassificationMapViewer } from "@/src/components/ClassificationMapViewer";
-import { EmptyState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
 import { formatDateTime, formatDuration, formatMetric, shortFingerprint } from "@/lib/format";
@@ -26,7 +26,10 @@ export default function RunDetailPage() {
   const [logs, setLogs] = useState("");
   const [logsRunId, setLogsRunId] = useState<number | null>(null);
   const [exportingTiff, setExportingTiff] = useState(false);
-  const { data: run } = useQuery({
+  const [cancelling, setCancelling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [inferencing, setInferencing] = useState(false);
+  const { data: run, isError, error, refetch, isLoading } = useQuery({
     queryKey: ["run", runId],
     queryFn: () => api.run(runId),
     refetchInterval: (q) => (q.state.data && ["running", "starting", "queued"].includes(q.state.data.status) ? 4000 : false),
@@ -79,7 +82,59 @@ export default function RunDetailPage() {
   const modelCapabilities = run?.model?.capabilities || {};
   const modelSupportsInference = modelCapabilities.inference === true;
 
-  if (!run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
+  if (isError && !run) {
+    return <AppFrame title="实验详情" eyebrow="实验"><Surface><ErrorState title="加载实验失败" error={error} onRetry={() => refetch()} /></Surface></AppFrame>;
+  }
+  if (isLoading || !run) return <AppFrame title="实验详情" eyebrow="实验"><Surface><div className="py-16 text-center text-text-tertiary">加载实验…</div></Surface></AppFrame>;
+
+  const cancelRun = async () => {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      await api.cancelRun(run.id);
+      toast.success("已请求取消");
+      queryClient.invalidateQueries({ queryKey: ["run", run.id] });
+    } catch (err) {
+      toast.error(`取消失败：${(err as Error).message}`);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const retryRun = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      const next = await api.retryRun(run.id);
+      toast.success("已创建重试实验");
+      navigate(`/runs/${next.id}`);
+    } catch (err) {
+      toast.error(`重试失败：${(err as Error).message}`);
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const startInference = async () => {
+    if (inferencing) return;
+    setInferencing(true);
+    try {
+      const checkpointId = checkpoints.find((item) => item.is_best)?.id ?? checkpoints[0]?.id;
+      const payload: Record<string, unknown> = {
+        checkpoint_id: checkpointId,
+        dataset_version_id: run.dataset?.version_id,
+        device: run.device,
+      };
+      if (run.split?.id != null) payload.split_id = run.split.id;
+      const next = await api.inference(run.id, payload);
+      toast.success("已创建推理实验");
+      navigate(`/runs/${next.id}`);
+    } catch (err) {
+      toast.error(`创建推理实验失败：${(err as Error).message}`);
+    } finally {
+      setInferencing(false);
+    }
+  };
 
   const exportBundle = () => {
     const link = document.createElement("a");
@@ -131,9 +186,25 @@ export default function RunDetailPage() {
             </Button>
           )}
           {!imported && canEdit && (active ? (
-            <Button variant="danger" leadingIcon={RiStopCircleLine} onClick={async () => { await api.cancelRun(run.id); toast("已请求取消"); queryClient.invalidateQueries({ queryKey: ["run", run.id] }); }}>取消</Button>
+            <Button
+              variant="danger"
+              leadingIcon={RiStopCircleLine}
+              onClick={() => void cancelRun()}
+              disabled={cancelling}
+              aria-busy={cancelling || undefined}
+            >
+              {cancelling ? "取消中…" : "取消"}
+            </Button>
           ) : (
-            <Button variant="secondary" leadingIcon={RiRefreshLine} onClick={async () => { const next = await api.retryRun(run.id); navigate(`/runs/${next.id}`); }}>重试</Button>
+            <Button
+              variant="secondary"
+              leadingIcon={RiRefreshLine}
+              onClick={() => void retryRun()}
+              disabled={retrying}
+              aria-busy={retrying || undefined}
+            >
+              {retrying ? "重试中…" : "重试"}
+            </Button>
           ))}
           {canEdit && (
             <AiWorkflowButton
@@ -144,7 +215,14 @@ export default function RunDetailPage() {
             />
           )}
           {canEdit && run.status === "completed" && modelSupportsInference && checkpoints.length > 0 && (
-            <Button leadingIcon={RiMagicLine} onClick={async () => { const next = await api.inference(run.id, { checkpoint_id: checkpoints.find((c) => c.is_best)?.id || checkpoints[0].id, dataset_version_id: run.dataset?.version_id, device: run.device }); navigate(`/runs/${next.id}`); }}>从权重文件推理</Button>
+            <Button
+              leadingIcon={RiMagicLine}
+              onClick={() => void startInference()}
+              disabled={inferencing}
+              aria-busy={inferencing || undefined}
+            >
+              {inferencing ? "创建中…" : "从权重文件推理"}
+            </Button>
           )}
         </>
       }

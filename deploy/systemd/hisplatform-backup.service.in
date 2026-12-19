@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=oneshot
 User=@USER@
 Group=@GROUP@
+UMask=0077
 WorkingDirectory=@ROOT@
 Environment=HISPLATFORM_BACKUP_BASE=@BACKUP_BASE@
 ExecStart=@ROOT@/scripts/backup.sh --keep @BACKUP_KEEP@

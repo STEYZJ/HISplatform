@@ -494,6 +494,17 @@ export interface GroupInfo {
   runs: RunSummary[];
 }
 
+export interface ComparisonSummary {
+  id: number;
+  name: string;
+  run_ids: number[];
+  group_ids: number[];
+  options: Record<string, unknown>;
+  notes: string;
+  created_at: string | null;
+  runs?: RunDetail[];
+}
+
 export interface ComparisonPayload {
   runs: RunDetail[];
   series: Record<string, Record<string, MetricPoint[]>>;
@@ -518,12 +529,7 @@ export interface ComparisonPayload {
   warnings: string[];
   groups: GroupInfo[];
   summary_table: Record<string, any>[];
-  comparison?: {
-    id: number;
-    name: string;
-    notes: string;
-    created_at: string;
-  };
+  comparison?: ComparisonSummary;
 }
 
 export interface GpuInfo {
@@ -816,12 +822,42 @@ export interface AgentTask {
 
 export interface PlatformSettingDef {
   key: string;
-  type: "bool" | "int" | "str" | "select";
+  type: "bool" | "int" | "float" | "number" | "str" | "select" | string;
   default: unknown;
   choices: string[];
   label: string;
   description: string;
   group: string;
+}
+
+export interface SplitPreset {
+  id: number;
+  name: string;
+  scope: string;
+  method: string;
+  dataset_slug: string | null;
+  model_id: number | null;
+  builtin: boolean;
+  seed: number;
+  train_ratio: number | null;
+  val_ratio: number | null;
+  test_ratio: number | null;
+  train_count_per_class: number | null;
+  val_count_per_class: number | null;
+  test_count_per_class: number | null;
+  class_counts: { class_id: number; split: string; count: number }[];
+}
+
+export interface ModelDoctorCheck {
+  name: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface ModelDoctorResult {
+  ok: boolean;
+  status: string;
+  checks: ModelDoctorCheck[];
 }
 
 export interface PlatformSettingsResponse {

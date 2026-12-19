@@ -733,7 +733,7 @@ def test_bundle_export_import_and_benchmark_integration(
         finally:
             session.close()
 
-        # Benchmark counts the imported run alongside the original.
+        # Imported bundle runs are excluded from comparable benchmarks/leaderboards.
         benchmark = client.get(
             "/api/benchmarks", params={"dataset_slug": res["dataset_slug"], "metric": "oa"}
         )
@@ -742,14 +742,24 @@ def test_bundle_export_import_and_benchmark_integration(
         mlp_cell = next(
             cell for cell in benchmark_payload["cells"] if cell["model_id"] == res["mlp_id"]
         )
-        assert mlp_cell["runs_count"] == 2
+        assert mlp_cell["runs_count"] == 1
         assert mlp_cell["mean"] == pytest.approx(original_oa)
         assert mlp_cell["std"] == pytest.approx(0.0)
-        assert {mlp_cell["best_run_id"], run_id} == {run_id, new_run_id} or mlp_cell["best_run_id"] in {
-            run_id,
-            new_run_id,
-        }
-        assert benchmark_payload["summary"]["runs_count"] == 2
+        assert mlp_cell["best_run_id"] == run_id
+        assert mlp_cell["dataset_version_id"] == res["version_id"]
+        assert mlp_cell["split_fingerprint"] == res["split_fingerprint"]
+        assert mlp_cell["protocol"]
+        assert benchmark_payload["summary"]["runs_count"] == 1
+        assert all(
+            item["model_id"] != res["mlp_id"] or item["runs_count"] == 1
+            for item in benchmark_payload["cells"]
+            if item["dataset_slug"] == res["dataset_slug"]
+        )
+        imported_summary = client.get(
+            "/api/benchmarks/leaderboard",
+            params={"dataset_slug": res["dataset_slug"], "metric": "oa"},
+        ).json()
+        assert imported_summary["summary"]["runs_count"] == 1
 
         # Light bundle import has no checkpoints.
         light_import = client.post(
@@ -827,3 +837,150 @@ def test_bundle_export_import_and_benchmark_integration(
         )
         assert bad_path.status_code == 400
         assert "非法压缩包路径" in bad_path.json()["detail"]
+
+
+def test_benchmark_groups_by_version_split_and_protocol(
+    isolated_platform, synthetic_dataset
+):
+    from fastapi.testclient import TestClient
+
+    from hsi_platform.main import create_app
+    from hsi_platform.services.benchmarks import build_benchmark
+    from hsi_platform.services.records import set_run_summary
+
+    res = _prepare_resources(synthetic_dataset)
+    session = get_session_factory()()
+    try:
+        from hsi_platform.models import DatasetVersion, Split
+
+        split_one = session.get(Split, res["split_id"])
+        split_two = create_split_record(
+            session,
+            session.get(DatasetVersion, res["version_id"]),
+            {"method": "ratio", "train_ratio": 0.3, "val_ratio": 0.2, "seed": 9, "use_train_as_val": False},
+        )
+        session.flush()
+        same_split_runs = [
+            _create_completed_run(
+                session,
+                model_id=res["mlp_id"],
+                version_id=res["version_id"],
+                split_id=res["split_id"],
+                name=f"mlp split1 {index}",
+                oa=80.0 + index * 10,
+                aa=70.0,
+                kappa=60.0,
+                seed=index + 1,
+            )
+            for index in range(2)
+        ]
+        other_split_run = _create_completed_run(
+            session,
+            model_id=res["mlp_id"],
+            version_id=res["version_id"],
+            split_id=split_two.id,
+            name="mlp split2",
+            oa=60.0,
+            aa=55.0,
+            kappa=50.0,
+        )
+        val_train_run = _create_completed_run(
+            session,
+            model_id=res["mlp_id"],
+            version_id=res["version_id"],
+            split_id=res["split_id"],
+            name="mlp val-is-train",
+            oa=99.0,
+            aa=99.0,
+            kappa=99.0,
+        )
+        set_run_summary(
+            session,
+            val_train_run,
+            epochs_ran=1,
+            selection_mode="final",
+            val_is_train=True,
+            model_kind="torch",
+            metrics_source="native_trainer",
+        )
+        imported_tagged = _create_completed_run(
+            session,
+            model_id=res["mlp_id"],
+            version_id=res["version_id"],
+            split_id=res["split_id"],
+            name="imported tagged",
+            oa=100.0,
+            tags=["imported-bundle"],
+        )
+        imported_runtime = _create_completed_run(
+            session,
+            model_id=res["mlp_id"],
+            version_id=res["version_id"],
+            split_id=res["split_id"],
+            name="imported runtime",
+            oa=100.0,
+        )
+        set_run_params(
+            session,
+            imported_runtime,
+            "runtime",
+            {"source_bundle": {"model": {"slug": "mlp"}}},
+        )
+        session.commit()
+        assert split_one is not None
+        assert imported_tagged.id and imported_runtime.id
+    finally:
+        session.close()
+
+    app = create_app(start_scheduler=False)
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/benchmarks",
+            params={"dataset_slug": res["dataset_slug"], "metric": "oa"},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        cells = [cell for cell in data["cells"] if cell["model_id"] == res["mlp_id"]]
+        assert len(cells) == 3
+        by_key = {
+            (cell["split_fingerprint"], cell["val_is_train"]): cell
+            for cell in cells
+        }
+        base_cell = by_key[(res["split_fingerprint"], False)]
+        assert base_cell["dataset_version_id"] == res["version_id"]
+        assert base_cell["dataset_version"] == 1
+        assert base_cell["split_method"] == "ratio"
+        assert base_cell["protocol"] == "ratio|val_is_train=0"
+        assert base_cell["runs_count"] == 2
+        assert base_cell["mean"] == pytest.approx(85.0)
+        val_cell = by_key[(res["split_fingerprint"], True)]
+        assert val_cell["protocol"] == "ratio|val_is_train=1"
+        assert val_cell["runs_count"] == 1
+        assert val_cell["mean"] == pytest.approx(99.0)
+        other_cells = [
+            cell for cell in cells if cell["split_fingerprint"] not in {res["split_fingerprint"]}
+        ]
+        assert len(other_cells) == 1
+        assert other_cells[0]["runs_count"] == 1
+        assert other_cells[0]["mean"] == pytest.approx(60.0)
+        assert data["summary"]["runs_count"] == 4
+        ranking = data["ranking"]
+        mlp_ranking = next(row for row in ranking if row["model_id"] == res["mlp_id"])
+        assert mlp_ranking["datasets_count"] == 1
+        assert mlp_ranking["runs_count"] == 4
+        assert mlp_ranking["mixed_protocols"] is True
+
+    session = get_session_factory()()
+    try:
+        filtered = build_benchmark(
+            session,
+            dataset_version_id=res["version_id"],
+            split_fingerprint=res["split_fingerprint"],
+            protocol="ratio|val_is_train=0",
+        )
+        assert [cell["mean"] for cell in filtered["cells"]] == [pytest.approx(85.0)]
+        assert filtered["filters"]["protocol"] == "ratio|val_is_train=0"
+        no_protocol = build_benchmark(session, protocol="ratio|val_is_train=1")
+        assert [cell["mean"] for cell in no_protocol["cells"]] == [pytest.approx(99.0)]
+    finally:
+        session.close()

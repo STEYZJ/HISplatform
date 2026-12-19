@@ -6,12 +6,11 @@ import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -19,6 +18,7 @@ from ..db import get_db
 from ..models import ApiToken, Dataset, Run, User, UserSession, utcnow
 from ..services.agent.llm_config import decrypt_api_key, encrypt_api_key
 from ..services.audit import record_auth_event
+from ..services.notifications import validate_webhook_url
 from ..services.auth import (
     ROLES,
     check_login_allowed,
@@ -163,26 +163,10 @@ def _clean_token_name(name: str) -> str:
 
 
 def _validate_webhook_url(value: str | None) -> str:
-    if value is None:
-        return ""
-    text = value.strip()
-    if not text:
-        return ""
-    if len(text) > 512:
-        raise HTTPException(400, "Webhook URL 长度不能超过 512 个字符")
-    if any(ch.isspace() for ch in text):
-        raise HTTPException(400, "Webhook URL 不能包含空白或换行字符")
     try:
-        parts = urlsplit(text)
+        return validate_webhook_url(value)
     except ValueError as exc:
-        raise HTTPException(400, "Webhook URL 格式无效") from exc
-    if parts.scheme.lower() not in {"http", "https"}:
-        raise HTTPException(400, "Webhook URL 必须以 http:// 或 https:// 开头")
-    if not parts.hostname:
-        raise HTTPException(400, "Webhook URL 缺少主机名")
-    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
-        raise HTTPException(400, "Webhook URL 不能包含凭据信息")
-    return text
+        raise HTTPException(400, str(exc)) from exc
 
 
 def _validate_notification_email(value: str | None) -> str:
@@ -226,6 +210,32 @@ def _clear_cookie(response: Response) -> None:
 
 def _client_user(request: Request, session: Session) -> User | None:
     return current_user(request, session)
+
+
+def _request_session_hash(request: Request | None) -> str:
+    if request is None:
+        return ""
+    settings = get_settings()
+    token = request.cookies.get(settings.auth_cookie_name)
+    if not token:
+        authorization = request.headers.get("authorization") or ""
+        if authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
+    if not token:
+        return ""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _revoke_user_sessions(
+    session: Session,
+    user_id: int,
+    *,
+    keep_hash: str = "",
+) -> None:
+    statement = delete(UserSession).where(UserSession.user_id == user_id)
+    if keep_hash:
+        statement = statement.where(UserSession.token_hash != keep_hash)
+    session.execute(statement)
 
 
 def _oidc_status_payload() -> dict:
@@ -431,6 +441,7 @@ def mfa_setup(user=Depends(require_user), session: Session = Depends(get_db)):
 @router.post("/auth/mfa/enable")
 def mfa_enable(
     payload: MfaEnablePayload,
+    request: Request,
     user=Depends(require_user),
     session: Session = Depends(get_db),
 ):
@@ -452,6 +463,7 @@ def mfa_enable(
     record.mfa_recovery_codes = json.dumps(
         [hash_recovery_code(code) for code in recovery_codes], ensure_ascii=False
     )
+    _revoke_user_sessions(session, record.id, keep_hash=_request_session_hash(request))
     session.commit()
     return {
         "ok": True,
@@ -463,6 +475,7 @@ def mfa_enable(
 @router.post("/auth/mfa/disable")
 def mfa_disable(
     payload: MfaDisablePayload,
+    request: Request,
     user=Depends(require_user),
     session: Session = Depends(get_db),
 ):
@@ -503,6 +516,7 @@ def mfa_disable(
     record.mfa_enabled = False
     record.mfa_secret_encrypted = ""
     record.mfa_recovery_codes = "[]"
+    _revoke_user_sessions(session, record.id, keep_hash=_request_session_hash(request))
     session.commit()
     return {"ok": True, "mfa_enabled": False}
 
@@ -636,7 +650,12 @@ def my_quota(
 
 
 @router.patch("/auth/me")
-def patch_me(payload: MePatchPayload, user=Depends(require_user), session: Session = Depends(get_db)):
+def patch_me(
+    payload: MePatchPayload,
+    request: Request,
+    user=Depends(require_user),
+    session: Session = Depends(get_db),
+):
     if getattr(user, "id", None) is None:
         raise HTTPException(400, "认证已禁用")
     record = session.get(User, user.id)
@@ -648,6 +667,9 @@ def patch_me(payload: MePatchPayload, user=Depends(require_user), session: Sessi
         if not payload.current_password or not verify_password(payload.current_password, record.password_hash):
             raise HTTPException(400, "当前密码不正确")
         record.password_hash = hash_password(payload.new_password)
+        _revoke_user_sessions(
+            session, record.id, keep_hash=_request_session_hash(request)
+        )
     session.commit()
     return {"user": user_payload(record)}
 
@@ -689,7 +711,13 @@ def create_user(payload: UserCreatePayload, user=Depends(require_admin), session
 
 
 @router.patch("/users/{user_id}")
-def patch_user(user_id: int, payload: UserPatchPayload, user=Depends(require_admin), session: Session = Depends(get_db)):
+def patch_user(
+    user_id: int,
+    payload: UserPatchPayload,
+    request: Request,
+    user=Depends(require_admin),
+    session: Session = Depends(get_db),
+):
     record = session.get(User, user_id)
     if record is None:
         raise HTTPException(404, "用户不存在")
@@ -715,6 +743,12 @@ def patch_user(user_id: int, payload: UserPatchPayload, user=Depends(require_adm
         record.display_name = payload.display_name.strip() or record.username
     if payload.password:
         record.password_hash = hash_password(payload.password)
+        keep_hash = (
+            _request_session_hash(request)
+            if getattr(user, "id", None) == record.id
+            else ""
+        )
+        _revoke_user_sessions(session, record.id, keep_hash=keep_hash)
     session.commit()
     return {"user": user_payload(record)}
 

@@ -25,6 +25,7 @@ import {
 } from "@/lib/benchmark";
 import type { ParamSpec } from "@/types";
 import { tagLabel } from "@/lib/tags";
+import { validateRatioInputs, validateSeedRepeats } from "@/lib/params";
 
 const EXPERIMENT_PARAM_KEYS = new Set([
   "epochs", "epochs_requested", "epochs_ran",
@@ -180,6 +181,12 @@ export default function NewRunPage() {
   const modelSchema = schema.filter((item) => !EXPERIMENT_PARAM_KEYS.has(item.key));
   const experimentParams = schema.filter((item) => EXPERIMENT_PARAM_KEYS.has(item.key));
   const sweepSpecs = sweepSelectableSpecs(schema);
+  const seedRepeatsValidation = validateSeedRepeats(seed, repeats);
+  const seedError = seedRepeatsValidation.errors.find((item) => item.startsWith("基础种子"));
+  const repeatsError = seedRepeatsValidation.errors.find((item) => item.startsWith("重复次数"));
+  const ratioValidation = splitSelection.mode === "ratio"
+    ? validateRatioInputs(splitSelection.ratios.train, splitSelection.ratios.val, splitSelection.ratios.test)
+    : null;
   const sweepSeeds = expandSeeds(seed, repeats);
   const sweepPreview = buildSweepPreview(sweepRows, sweepSpecs, sweepSeeds.length);
   const usedSweepKeys = new Set(sweepRows.map((row) => row.key));
@@ -220,6 +227,14 @@ export default function NewRunPage() {
     if (!model || !selectedDatasets.length) return;
     if (selectedDatasets.some((item) => !item.latest_version)) {
       toast("所选数据集缺少可训练版本");
+      return;
+    }
+    if (!seedRepeatsValidation.valid) {
+      toast(seedRepeatsValidation.errors.join("；"));
+      return;
+    }
+    if (ratioValidation && !ratioValidation.valid) {
+      toast(`划分比例校验失败：${ratioValidation.errors.join("；")}`);
       return;
     }
     if (sweepEnabled) {
@@ -296,7 +311,7 @@ export default function NewRunPage() {
       }
     }
 
-    const repeatCount = Math.max(1, Number(repeats));
+    const repeatCount = seedRepeatsValidation.repeats as number;
     const splitConfig = splitConfigPayload(splitSelection, availableVersion?.class_counts);
     const splitId = selectedDatasets.length === 1 && splitSelection.mode === "existing" && splitSelection.splitId
       ? Number(splitSelection.splitId)
@@ -314,7 +329,7 @@ export default function NewRunPage() {
             split_config: splitConfig,
             model_id: model.id,
             params: values,
-            seed: Number(seed),
+            seed: seedRepeatsValidation.seed as number,
             device,
             notes,
             repeats: repeatCount,
@@ -541,8 +556,28 @@ export default function NewRunPage() {
       <Surface>
         <SectionHeader title="4 · 实验设置" subtitle={sweepEnabled ? "训练、种子、Sweep 与备注" : "训练、种子与备注"} />
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <Input label="基础种子" type="number" value={seed} onChange={setSeed} />
-          <Input label="重复次数（多种子）" type="number" value={repeats} onChange={setRepeats} />
+          <Input
+            label="基础种子"
+            type="number"
+            min={0}
+            step={1}
+            value={seed}
+            onChange={setSeed}
+            isInvalid={Boolean(seedError)}
+            errorMessage={seedError}
+          />
+          <Input
+            label="重复次数（多种子）"
+            type="number"
+            min={1}
+            max={32}
+            step={1}
+            value={repeats}
+            onChange={setRepeats}
+            isInvalid={Boolean(repeatsError)}
+            errorMessage={repeatsError}
+            hint="1–32 个连续种子"
+          />
           <Select label="设备" selectedKey={device} onSelectionChange={(key) => setDevice(String(key))}>
             <SelectItem id="auto">自动选择</SelectItem>
             <SelectItem id="cpu">CPU</SelectItem>

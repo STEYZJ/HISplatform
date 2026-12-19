@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
+import { validateRatioInputs } from "@/lib/params";
 import type { DatasetVersion } from "@/types";
 
 export type SplitMode = "auto" | "existing" | "ratio" | "fixed" | "manual";
@@ -119,6 +120,10 @@ export function SplitConfigurator({
     update(patch);
   };
 
+  const ratioValidation = selection.mode === "ratio"
+    ? validateRatioInputs(selection.ratios.train, selection.ratios.val, selection.ratios.test)
+    : null;
+
   const manualSummary = classRows.reduce((summary, row) => {
     const counts = selection.manual[String(row.classId)] || { train: "0", val: "0", test: "0" };
     const train = Number(counts.train) || 0;
@@ -161,18 +166,23 @@ export function SplitConfigurator({
       </div>
 
       {selection.mode === "ratio" && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="训练集 %" type="number" value={selection.ratios.train} onChange={(value) => updateCount("ratios", "train", value)} />
-          <Input label="验证集 %" type="number" value={selection.ratios.val} onChange={(value) => updateCount("ratios", "val", value)} />
-          <Input label="测试集 %" type="number" value={selection.ratios.test} onChange={(value) => updateCount("ratios", "test", value)} />
+        <div className="flex flex-col gap-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Input label="训练集 %" type="number" min={0} max={100} step={0.01} value={selection.ratios.train} onChange={(value) => updateCount("ratios", "train", value)} />
+            <Input label="验证集 %" type="number" min={0} max={100} step={0.01} value={selection.ratios.val} onChange={(value) => updateCount("ratios", "val", value)} />
+            <Input label="测试集 %" type="number" min={0} max={100} step={0.01} value={selection.ratios.test} onChange={(value) => updateCount("ratios", "test", value)} />
+          </div>
+          {ratioValidation && ratioValidation.errors.length > 0 && (
+            <p className="text-caption-1-medium text-status-rose-text">{ratioValidation.errors.join("；")}</p>
+          )}
         </div>
       )}
 
       {selection.mode === "fixed" && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="每类训练样本" type="number" value={selection.fixed.train} onChange={(value) => updateCount("fixed", "train", value)} />
-          <Input label="每类验证样本" type="number" value={selection.fixed.val} onChange={(value) => updateCount("fixed", "val", value)} />
-          <Input label="每类测试样本" type="number" value={selection.fixed.test} onChange={(value) => updateCount("fixed", "test", value)} placeholder="留空表示剩余" />
+          <Input label="每类训练样本" type="number" min={1} step={1} value={selection.fixed.train} onChange={(value) => updateCount("fixed", "train", value)} />
+          <Input label="每类验证样本" type="number" min={0} step={1} value={selection.fixed.val} onChange={(value) => updateCount("fixed", "val", value)} />
+          <Input label="每类测试样本" type="number" min={0} step={1} value={selection.fixed.test} onChange={(value) => updateCount("fixed", "test", value)} placeholder="留空表示剩余" />
         </div>
       )}
 
@@ -215,6 +225,8 @@ export function SplitConfigurator({
                           aria-label={`${row.name} ${{ train: "训练", val: "验证", test: "测试" }[split]}`}
                           size="small"
                           type="number"
+                          min={0}
+                          step={1}
                           value={counts[split]}
                           placeholder={split === "test" ? "剩余" : undefined}
                           onChange={(value) => {

@@ -20,6 +20,56 @@ KNOWN_ZCODE = Path.home() / ".zcode" / "server" / "bin" / "zcode"
 _CURRENT_LOCK = threading.Lock()
 _CURRENT_PROCESS: subprocess.Popen | None = None
 
+_SENSITIVE_ENV_MARKERS = (
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PASSWD",
+    "ACCESS_KEY",
+    "PRIVATE_KEY",
+    "API_KEY",
+    "CREDENTIAL",
+    "ENCRYPTION_KEY",
+)
+_SENSITIVE_ENV_EXACT = frozenset(
+    {
+        "HISPLATFORM_ALERT_WEBHOOK_URL",
+        "HISPLATFORM_NOTIFICATION_ALLOW_PRIVATE_HOSTS",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "STORAGE_ENCRYPTION_KEY",
+        "SMTP_PASSWORD",
+        "MINIO_ACCESS_KEY",
+        "MINIO_SECRET_KEY",
+        "OIDC_CLIENT_SECRET",
+    }
+)
+
+
+def sanitized_subprocess_env() -> dict[str, str]:
+    """Return a copy of os.environ without platform credentials/secrets.
+
+    Used for both ZCode background tasks and the managed Orca runtime so a
+    compromised or untrusted agent/terminal cannot read API keys, object store
+    credentials, SMTP/OIDC secrets or encryption keys from the parent process.
+    """
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        upper = str(key).upper()
+        if upper in _SENSITIVE_ENV_EXACT:
+            continue
+        if any(marker in upper for marker in _SENSITIVE_ENV_MARKERS):
+            continue
+        env[key] = value
+    return env
+
 
 def zcode_binary() -> str | None:
     settings = get_settings()
@@ -133,7 +183,7 @@ def run_task(task_id: int) -> dict[str, Any]:
             "--locale",
             "zh-CN",
         ]
-        env = dict(os.environ)
+        env = sanitized_subprocess_env()
         env["PYTHONPATH"] = os.pathsep.join(
             [str(settings.root_dir / "backend"), env.get("PYTHONPATH", "")]
         ).strip(os.pathsep)

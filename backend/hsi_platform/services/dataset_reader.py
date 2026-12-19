@@ -176,8 +176,12 @@ def detect_cube_and_gt(files: list[LoadedFile]) -> DetectedDataset:
 
     matching = [item for item in gts if item[3].shape == (h, w)]
     if not matching and gts:
-        matching = gts
-        warnings.append("GT spatial shape does not exactly match the cube; please verify.")
+        details = ", ".join(
+            f"{path.name}:{key} {tuple(array.shape)}" for _, path, key, array in gts[:5]
+        )
+        raise ValueError(
+            f"GT spatial shape does not match cube spatial shape {(h, w)}; candidates: {details}"
+        )
     matching.sort(key=lambda item: item[0], reverse=True)
     gt = None
     gt_file = None
@@ -185,7 +189,9 @@ def detect_cube_and_gt(files: list[LoadedFile]) -> DetectedDataset:
     if matching:
         _, gt_file, gt_key, gt = matching[0]
         if gt.shape != (h, w):
-            warnings.append(f"GT shape {gt.shape} != cube spatial shape {(h, w)}")
+            raise ValueError(
+                f"GT spatial shape {tuple(gt.shape)} != cube spatial shape {(h, w)}"
+            )
     else:
         warnings.append("No 2-D ground-truth array detected.")
     return DetectedDataset(
@@ -199,6 +205,98 @@ def detect_cube_and_gt(files: list[LoadedFile]) -> DetectedDataset:
     )
 
 
+def class_ids_from_counts(class_counts: dict | None) -> list[int]:
+    """Sorted original (non-zero) GT class IDs stored in a dataset version."""
+    ids = []
+    for key in (class_counts or {}):
+        try:
+            value = int(key)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            ids.append(value)
+    return sorted(set(ids))
+
+
+def class_ids_from_gt(gt: np.ndarray | None) -> list[int]:
+    if gt is None:
+        return []
+    array = np.asarray(gt)
+    if not array.size:
+        return []
+    if array.dtype.kind == "f":
+        finite = array[np.isfinite(array)]
+        if finite.size == 0 or not np.all(finite == np.floor(finite)):
+            raise ValueError("数据集 GT 必须为整数类别标签")
+        array = finite.astype(np.int64)
+    else:
+        array = array.astype(np.int64, copy=False)
+    values = np.unique(array)
+    return sorted(int(v) for v in values if int(v) > 0)
+
+
+def resolve_class_ids(version=None, gt: np.ndarray | None = None) -> list[int]:
+    """Return original GT class IDs sorted; internal indices are 0..K-1."""
+    ids = class_ids_from_counts(getattr(version, "class_counts", {}) if version is not None else {})
+    if not ids and gt is not None:
+        ids = class_ids_from_gt(gt)
+    if not ids and version is not None:
+        try:
+            count = int(getattr(version, "classes", 0) or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if count > 0:
+            ids = list(range(1, count + 1))
+    return ids
+
+
+def class_index_map(class_ids: list[int]) -> dict[int, int]:
+    return {int(class_id): index for index, class_id in enumerate(sorted(int(c) for c in class_ids))}
+
+
+def map_original_to_internal(values: np.ndarray, class_ids: list[int]) -> np.ndarray:
+    """Map original GT class IDs to contiguous internal labels; unknown/0 -> -1."""
+    array = np.asarray(values)
+    if array.dtype.kind == "f":
+        finite = array[np.isfinite(array)]
+        if finite.size and not np.all(finite == np.floor(finite)):
+            raise ValueError("数据集 GT 必须为整数类别标签")
+    out = np.full(array.shape, -1, dtype=np.int64)
+    ids = sorted(int(c) for c in class_ids)
+    if not ids:
+        return out
+    ints = np.asarray(array, dtype=np.int64)
+    id_array = np.asarray(ids, dtype=np.int64)
+    pos = np.searchsorted(id_array, ints)
+    clipped = np.clip(pos, 0, len(ids) - 1)
+    matched = (pos < len(ids)) & (id_array[clipped] == ints) & (ints > 0)
+    out[matched] = pos[matched]
+    return out
+
+
+def align_class_names_to_ids(class_names: list[str], class_ids: list[int] | dict | None) -> list[str]:
+    """Build a sparse class-name list indexed by original class_id - 1.
+
+    ``records.fill_dataset_classes`` expects this layout so non-contiguous GT
+    IDs (e.g. {1, 2, 5}) get names in sorted-ID internal order instead of a
+    fallback "Class <id>" or an accidental shift.
+    """
+    ids = class_ids_from_counts(class_ids) if isinstance(class_ids, dict) else sorted(
+        int(c) for c in (class_ids or []) if int(c) > 0
+    )
+    if not ids:
+        return list(class_names or [])
+    max_id = max(ids)
+    sparse = [f"Class {index + 1}" for index in range(max_id)]
+    for position, original_id in enumerate(ids):
+        if 0 <= original_id - 1 < len(sparse):
+            if position < len(class_names):
+                sparse[original_id - 1] = class_names[position]
+            else:
+                sparse[original_id - 1] = f"Class {position + 1}"
+    return sparse
+
+
 def dataset_metadata(cube: np.ndarray, gt: np.ndarray | None) -> dict:
     h, w, b = cube.shape
     meta: dict[str, Any] = {
@@ -210,7 +308,13 @@ def dataset_metadata(cube: np.ndarray, gt: np.ndarray | None) -> dict:
         "mean": float(np.nanmean(cube)) if cube.size else None,
     }
     if gt is None:
-        meta.update({"classes": 0, "class_names": [], "class_counts": {}, "labeled_pixels": 0})
+        meta.update({
+            "classes": 0,
+            "class_ids": [],
+            "class_names": [],
+            "class_counts": {},
+            "labeled_pixels": 0,
+        })
         return meta
     labels = np.asarray(gt)
     unique, counts = np.unique(labels, return_counts=True)
@@ -222,6 +326,7 @@ def dataset_metadata(cube: np.ndarray, gt: np.ndarray | None) -> dict:
     meta.update(
         {
             "classes": len(class_counts),
+            "class_ids": class_ids_from_counts(class_counts),
             "class_counts": class_counts,
             "labeled_pixels": int(sum(class_counts.values())),
             "label_dtype": str(labels.dtype),

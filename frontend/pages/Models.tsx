@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { RiAddLine, RiBox3Line, RiRefreshLine, RiSearchLine, RiUploadCloud2Line } from "@remixicon/react";
+import { RiAddLine, RiBox3Line, RiRefreshLine, RiSearchLine, RiStethoscopeLine, RiUploadCloud2Line } from "@remixicon/react";
 import { api, MAX_UPLOAD_BYTES, toast, uploadModelPackage } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -12,10 +12,11 @@ import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
-import { EmptyState, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, StatusChip, Surface } from "@/src/components/ui";
+import { ModelDoctorDialog } from "@/src/components/models/ModelDoctorDialog";
 import { Tag } from "@/src/components/Tag";
 import { tagLabel } from "@/lib/tags";
-import type { ModelInfo } from "@/types";
+import type { ModelDoctorResult, ModelInfo } from "@/types";
 
 type ModelBaseGroup = { base: string; family: string; variants: ModelInfo[] };
 
@@ -23,7 +24,19 @@ function primaryPaper(model: ModelInfo) {
   return model.literature?.[0];
 }
 
-function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; canEdit: boolean; onTrain: (id: number) => void }) {
+function BaseModelCard({
+  group,
+  canEdit,
+  onTrain,
+  onDoctor,
+  doctorBusyId,
+}: {
+  group: ModelBaseGroup;
+  canEdit: boolean;
+  onTrain: (id: number) => void;
+  onDoctor: (model: ModelInfo) => void;
+  doctorBusyId: number | null;
+}) {
   const first = group.variants[0];
   const paper = primaryPaper(first);
   const supported = new Set<string>();
@@ -32,6 +45,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
   const runTotal = group.variants.reduce((sum, variant) => sum + (variant.run_count ?? 0), 0);
   const multiple = group.variants.length > 1;
   const [variantId, setVariantId] = useState(first.id);
+  const selectedVariant = group.variants.find((item) => item.id === variantId) ?? first;
   return (
     <Surface className="flex min-w-0 flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
@@ -58,7 +72,7 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
         {Boolean(first.capabilities?.per_epoch_metrics) && <Tag domain="capability" value="per_epoch_metrics" />}
         {Boolean(first.capabilities?.classification_map) && <Tag domain="capability" value="classification_map" />}
       </div>
-      <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+      <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
         {multiple ? (
           <>
             <Select
@@ -74,12 +88,38 @@ function BaseModelCard({ group, canEdit, onTrain }: { group: ModelBaseGroup; can
                 </SelectItem>
               ))}
             </Select>
-            {canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(variantId)}>新建实验</Button>}
+            {canEdit && (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  size="small"
+                  variant="secondary"
+                  leadingIcon={RiStethoscopeLine}
+                  onClick={() => onDoctor(selectedVariant)}
+                  disabled={doctorBusyId !== null}
+                >
+                  {doctorBusyId === selectedVariant.id ? "诊断中…" : "诊断"}
+                </Button>
+                <Button size="small" variant="secondary" onClick={() => onTrain(variantId)}>新建实验</Button>
+              </div>
+            )}
           </>
         ) : (
           <>
             <span className="text-caption-1-medium text-text-tertiary">{runTotal} 次实验 · {first.param_schema?.length ?? 0} 个参数</span>
-            {canEdit && <Button size="small" variant="secondary" onClick={() => onTrain(first.id)}>新建实验</Button>}
+            {canEdit && (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  size="small"
+                  variant="secondary"
+                  leadingIcon={RiStethoscopeLine}
+                  onClick={() => onDoctor(first)}
+                  disabled={doctorBusyId !== null}
+                >
+                  {doctorBusyId === first.id ? "诊断中…" : "诊断"}
+                </Button>
+                <Button size="small" variant="secondary" onClick={() => onTrain(first.id)}>新建实验</Button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -96,7 +136,11 @@ export default function ModelsPage() {
   const [year, setYear] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const { data, isLoading } = useQuery({ queryKey: ["models"], queryFn: api.models });
+  const [doctorTarget, setDoctorTarget] = useState<ModelInfo | null>(null);
+  const [doctorBusyId, setDoctorBusyId] = useState<number | null>(null);
+  const [doctorResult, setDoctorResult] = useState<ModelDoctorResult | null>(null);
+  const [doctorOpen, setDoctorOpen] = useState(false);
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["models"], queryFn: api.models });
   const venues = useMemo(() => {
     const values = new Set<string>();
     (data || []).forEach((item) => {
@@ -158,6 +202,25 @@ export default function ModelsPage() {
     }
   };
 
+  const runDoctor = async (model: ModelInfo) => {
+    if (doctorBusyId !== null) return;
+    setDoctorBusyId(model.id);
+    setDoctorTarget(model);
+    try {
+      const result = await api.doctorModel(model.id);
+      setDoctorResult(result);
+      setDoctorOpen(true);
+      toast(result.ok ? `模型诊断通过：${model.name}` : `模型诊断未通过：${result.status}`);
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+      queryClient.invalidateQueries({ queryKey: ["model", model.id] });
+    } catch (error) {
+      setDoctorTarget(null);
+      toast.error(`模型诊断失败：${(error as Error).message}`);
+    } finally {
+      setDoctorBusyId(null);
+    }
+  };
+
   return (
     <AppFrame
       title="模型库"
@@ -209,7 +272,11 @@ export default function ModelsPage() {
         </div>
       </Surface>
 
-      {isLoading ? <Surface><div className="py-16 text-center text-text-tertiary">加载模型库…</div></Surface> : groups.length ? groups.map(([family, items]) => (
+      {isError ? (
+        <Surface>
+          <ErrorState title="加载模型库失败" error={error} onRetry={() => refetch()} />
+        </Surface>
+      ) : isLoading ? <Surface><div className="py-16 text-center text-text-tertiary">加载模型库…</div></Surface> : groups.length ? groups.map(([family, items]) => (
         <Accordion key={family} variant="divided" defaultExpandedKeys={[family]}>
           <AccordionItem
             id={family}
@@ -228,6 +295,8 @@ export default function ModelsPage() {
                   group={group}
                   canEdit={canEdit}
                   onTrain={(id) => navigate(`/runs/new?model_id=${id}`)}
+                  onDoctor={(model) => void runDoctor(model)}
+                  doctorBusyId={doctorBusyId}
                 />
               ))}
             </div>
@@ -241,6 +310,14 @@ export default function ModelsPage() {
           action={hasFilters ? <Button variant="secondary" onClick={resetFilters}>重置筛选</Button> : canEdit ? <Button onClick={sync}>同步模型库</Button> : undefined}
         />
       )}
+
+      <ModelDoctorDialog
+        open={doctorOpen}
+        onOpenChange={setDoctorOpen}
+        targetName={doctorTarget?.name || ""}
+        targetSlug={doctorTarget?.slug}
+        result={doctorResult}
+      />
 
       <Modal isOpen={importOpen} onOpenChange={(open) => { if (!open) setImportOpen(false); }}>
         <ModalHeader title="导入模型包" description="zip 内需要 adapter.yaml 和模型代码；平台会安全解压并登记为外部适配器。" />

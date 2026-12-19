@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=@USER@
 Group=@GROUP@
+UMask=0077
 WorkingDirectory=@ROOT@
 EnvironmentFile=-@ROOT@/.env
 Environment=PYTHONPATH=@ROOT@/backend

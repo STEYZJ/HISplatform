@@ -6,13 +6,29 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Comparison
+from ..models import Comparison, Run, RunGroup
 from ..schemas import ComparisonCreate
 from ..services.comparison import build_comparison, export_comparison
 from ..services.records import set_comparison_links
 from .serializers import comparison_summary
 
 router = APIRouter(prefix="/api", tags=["comparisons"])
+
+
+def _normalize_selection(
+    session: Session, payload: ComparisonCreate
+) -> tuple[list[int], list[int]]:
+    run_ids = list(dict.fromkeys(int(rid) for rid in (payload.run_ids or [])))
+    group_ids = list(dict.fromkeys(int(gid) for gid in (payload.group_ids or [])))
+    for run_id in run_ids:
+        if session.get(Run, run_id) is None:
+            raise HTTPException(400, f"Run {run_id} not found")
+    for group_id in group_ids:
+        if session.get(RunGroup, group_id) is None:
+            raise HTTPException(400, f"Run group {group_id} not found")
+    if not run_ids and not group_ids:
+        raise HTTPException(400, "至少选择一个实验或实验组")
+    return run_ids, group_ids
 
 
 @router.get("/comparisons")
@@ -23,15 +39,17 @@ def list_comparisons(session: Session = Depends(get_db)):
 
 @router.post("/comparisons/preview")
 def preview_comparison(payload: ComparisonCreate, session: Session = Depends(get_db)):
-    return build_comparison(session, payload.run_ids, payload.group_ids, payload.options)
+    run_ids, group_ids = _normalize_selection(session, payload)
+    return build_comparison(session, run_ids, group_ids, payload.options)
 
 
 @router.post("/comparisons")
 def save_comparison(payload: ComparisonCreate, session: Session = Depends(get_db)):
+    run_ids, group_ids = _normalize_selection(session, payload)
     comparison = Comparison(name=payload.name, notes=payload.notes)
     session.add(comparison)
     session.flush()
-    set_comparison_links(session, comparison, payload.run_ids, payload.group_ids, payload.options)
+    set_comparison_links(session, comparison, run_ids, group_ids, payload.options)
     session.commit()
     return comparison_summary(session, comparison, detail=True)
 

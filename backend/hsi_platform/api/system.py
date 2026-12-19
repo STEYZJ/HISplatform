@@ -342,16 +342,32 @@ def training_schema():
     }
 
 
+def _activity_date_expressions(dialect_name: str | None):
+    """Return (day_expr, year_expr) group expressions for the active dialect."""
+    name = (dialect_name or "").lower()
+    if name in {"postgres", "postgresql"}:
+        return (
+            func.to_char(Run.created_at, "YYYY-MM-DD"),
+            func.to_char(Run.created_at, "YYYY"),
+        )
+    return (
+        func.strftime("%Y-%m-%d", Run.created_at),
+        func.strftime("%Y", Run.created_at),
+    )
+
+
 def _run_activity(session: Session, owner_id: int | None = None) -> dict:
     today = date.today()
     year = today.year
     start = datetime(year, 1, 1, tzinfo=timezone.utc)
     end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
     owner_filter = [Run.owner_id == owner_id] if owner_id is not None else []
+    dialect_name = getattr(getattr(session.get_bind(), "dialect", None), "name", "sqlite")
+    day_expr, year_expr = _activity_date_expressions(dialect_name)
     rows = session.execute(
-        select(func.date(Run.created_at), func.count(Run.id))
+        select(day_expr, func.count(Run.id))
         .where(Run.created_at >= start, Run.created_at < end, *owner_filter)
-        .group_by(func.date(Run.created_at))
+        .group_by(day_expr)
     ).all()
     daily = {str(day): int(count) for day, count in rows if day}
     monthly = [0] * 12
@@ -380,9 +396,9 @@ def _run_activity(session: Session, owner_id: int | None = None) -> dict:
         peak_day = {"date": peak_text, "count": int(peak_count)}
 
     yearly_rows = session.execute(
-        select(func.strftime("%Y", Run.created_at), func.count(Run.id))
+        select(year_expr, func.count(Run.id))
         .where(*owner_filter)
-        .group_by(func.strftime("%Y", Run.created_at))
+        .group_by(year_expr)
     ).all()
     yearly_map = {int(value): int(count) for value, count in yearly_rows if value}
     yearly = [

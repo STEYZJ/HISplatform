@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     agent_orca_start_timeout: int = 60
     agent_orca_stop_timeout: int = 25
     agent_workspace: str = ""
+    # 个人 LLM API Key / MFA 密文的 Fernet 主密钥（HISPLATFORM_AGENT_SECRET_KEY）。
+    # 为空时回退到 var/agent-llm.key。
+    agent_secret_key: str = ""
     agent_online_enrich: bool = True
     agent_http_timeout: int = 6
 

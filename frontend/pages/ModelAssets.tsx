@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { RiSparkling2Line } from "@remixicon/react";
+import { Link, useNavigate } from "react-router-dom";
+import { RiEditLine, RiSparkling2Line } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
@@ -9,14 +9,15 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Chip } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Textarea } from "@/components/base/textarea/textarea";
 import { Accordion, AccordionItem } from "@/components/base/accordion/accordion";
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { AssetTable } from "@/src/components/AssetTable";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { EMPTY_MODEL_ASSET_FILTERS, ModelAssetFilterBar, modelAssetFilterParams, type ModelAssetFilterState } from "@/src/components/ModelAssetFilterBar";
-import { EmptyState, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, KeyValueTable, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
-import { formatMetric } from "@/lib/format";
+import { formatDateTime, formatMetric } from "@/lib/format";
 import type { ModelAsset, ModelAssetGroup } from "@/types";
 
 const PAGE_SIZE = 50;
@@ -25,32 +26,35 @@ const RECORD_PAGE_SIZE = 25;
 function RecordTable({
   baseModel,
   filters,
-  onRename,
+  onView,
+  onEdit,
   onDelete,
   canManage,
   canDelete,
 }: {
   baseModel: string;
   filters: ModelAssetFilterState;
-  onRename: (asset: ModelAsset) => void;
+  onView: (asset: ModelAsset) => void;
+  onEdit: (asset: ModelAsset) => void;
   onDelete: (asset: ModelAsset) => void;
   canManage: boolean;
   canDelete: boolean;
 }) {
   const [page, setPage] = useState(0);
   const params = modelAssetFilterParams(filters);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["model-assets", "records", baseModel, filters, page],
     queryFn: () => api.modelAssets({ ...params, base_model: filters.baseModel || baseModel, limit: RECORD_PAGE_SIZE, offset: page * RECORD_PAGE_SIZE }),
   });
   const assets = data?.items || [];
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / RECORD_PAGE_SIZE));
+  if (isError) return <ErrorState title="加载模型资产失败" error={error} onRetry={() => refetch()} />;
   if (isLoading) return <div className="py-10 text-center text-body-regular text-text-tertiary">加载模型资产…</div>;
   if (!assets.length) return <EmptyState title="这个模型还没有模型资产" description="训练完成后会自动生成。" />;
   return (
     <div>
-      <AssetTable assets={assets} onRename={onRename} onDelete={onDelete} compact grouped canManage={canManage} canDelete={canDelete} />
+      <AssetTable assets={assets} onView={onView} onRename={onEdit} onDelete={onDelete} compact grouped canManage={canManage} canDelete={canDelete} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
         <span className="text-caption-1-medium text-text-tertiary">
           第 {page * RECORD_PAGE_SIZE + 1}–{Math.min((page + 1) * RECORD_PAGE_SIZE, total)} 个，共 {total} 个模型资产
@@ -68,14 +72,16 @@ function RecordTable({
 function ModelGroup({
   group,
   filters,
-  onRename,
+  onView,
+  onEdit,
   onDelete,
   canManage,
   canDelete,
 }: {
   group: ModelAssetGroup;
   filters: ModelAssetFilterState;
-  onRename: (asset: ModelAsset) => void;
+  onView: (asset: ModelAsset) => void;
+  onEdit: (asset: ModelAsset) => void;
   onDelete: (asset: ModelAsset) => void;
   canManage: boolean;
   canDelete: boolean;
@@ -135,7 +141,7 @@ function ModelGroup({
               ))}
             </div>
           </div>
-          <RecordTable baseModel={group.base_model} filters={filters} onRename={onRename} onDelete={onDelete} canManage={canManage} canDelete={canDelete} />
+          <RecordTable baseModel={group.base_model} filters={filters} onView={onView} onEdit={onEdit} onDelete={onDelete} canManage={canManage} canDelete={canDelete} />
         </div>
         )}
       </AccordionItem>
@@ -143,15 +149,159 @@ function ModelGroup({
   );
 }
 
+function AssetDetailDialog({
+  asset,
+  onClose,
+  onEdit,
+  canManage,
+}: {
+  asset: ModelAsset | null;
+  onClose: () => void;
+  onEdit: (asset: ModelAsset) => void;
+  canManage: boolean;
+}) {
+  const detailQuery = useQuery({
+    queryKey: ["model-asset", asset?.id],
+    queryFn: () => api.modelAsset(asset!.id),
+    enabled: Boolean(asset),
+  });
+  const detail = detailQuery.data;
+  return (
+    <Modal isOpen={Boolean(asset)} onOpenChange={(open) => { if (!open) onClose(); }} size="lg">
+      <ModalHeader title="模型资产详情" description={asset ? `#${asset.id} · ${asset.name}` : undefined} />
+      <ModalBody className="flex flex-col gap-4">
+        {detailQuery.isLoading ? (
+          <div className="py-12 text-center text-body-regular text-text-tertiary">加载模型资产详情…</div>
+        ) : detailQuery.isError ? (
+          <ErrorState title="加载模型资产失败" error={detailQuery.error} onRetry={() => detailQuery.refetch()} />
+        ) : detail ? (
+          <>
+            <div>
+              <KeyValueTable
+                ariaLabel="模型资产详情"
+                items={[
+                  { label: "名称", value: detail.name },
+                  { label: "模型", value: detail.model?.name || "—" },
+                  { label: "模型变体", value: detail.model?.variant_label || "—" },
+                  { label: "数据集", value: detail.dataset ? `${detail.dataset.name} v${detail.dataset.version}` : "—" },
+                  { label: "实验", value: detail.run ? `#${detail.run.id} ${detail.run.name} · seed ${detail.run.seed}` : `#${detail.run_id}`, wrap: true },
+                  { label: "权重", value: detail.checkpoint ? `epoch ${detail.checkpoint.epoch}` : "无权重文件" },
+                  { label: "OA", value: `${formatMetric(detail.metrics?.oa)}%` },
+                  { label: "AA", value: `${formatMetric(detail.metrics?.aa)}%` },
+                  { label: "Kappa", value: `${formatMetric(detail.metrics?.kappa)}%` },
+                  { label: "创建时间", value: formatDateTime(detail.created_at) },
+                  { label: "更新时间", value: formatDateTime(detail.updated_at) },
+                ]}
+              />
+            </div>
+            <div className="rounded-xl bg-background-primary-default p-3">
+              <div className="text-caption-2-medium text-text-tertiary">备注</div>
+              <p className="mt-1 whitespace-pre-wrap break-all text-body-regular text-text-secondary">{detail.notes || "暂无备注"}</p>
+            </div>
+            {detail.map_url && (
+              <figure className="overflow-hidden rounded-xl bg-background-primary-default">
+                <img src={detail.map_url} alt={`模型资产 #${detail.id} 分类图`} className="max-h-[320px] w-full object-contain" />
+                <figcaption className="px-3 py-2 text-caption-1-medium text-text-tertiary">分类图</figcaption>
+              </figure>
+            )}
+            <div>
+              <div className="mb-1 text-caption-2-medium text-text-tertiary">参数</div>
+              <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-xl bg-background-primary-default p-3 font-mono text-caption-2-regular text-text-secondary">
+                {JSON.stringify(detail.params || {}, null, 2)}
+              </pre>
+            </div>
+          </>
+        ) : null}
+      </ModalBody>
+      <ModalFooter>
+        {canManage && detail && (
+          <Button variant="secondary" leadingIcon={RiEditLine} onClick={() => onEdit(detail)}>编辑</Button>
+        )}
+        <Button variant="secondary" onClick={onClose}>关闭</Button>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
+function AssetEditDialog({
+  asset,
+  onClose,
+  onSaved,
+}: {
+  asset: ModelAsset | null;
+  onClose: () => void;
+  onSaved: (id: number) => void;
+}) {
+  const detailQuery = useQuery({
+    queryKey: ["model-asset", asset?.id],
+    queryFn: () => api.modelAsset(asset!.id),
+    enabled: Boolean(asset),
+  });
+  const detail = detailQuery.data;
+  const [name, setName] = useState(asset?.name ?? "");
+  const [notes, setNotes] = useState(asset?.notes ?? "");
+  const [synced, setSynced] = useState<ModelAsset | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (detail && synced !== detail) {
+    setSynced(detail);
+    setName(detail.name);
+    setNotes(detail.notes || "");
+  }
+  const loading = detailQuery.isLoading || !detail || !synced || synced.id !== detail.id;
+  const save = async () => {
+    if (!asset || busy || loading) return;
+    if (!name.trim()) {
+      toast("模型名称不能为空");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.patchModelAsset(asset.id, { name: name.trim(), notes });
+      toast("模型资产已更新");
+      setSynced(null);
+      onSaved(asset.id);
+      onClose();
+    } catch (err) {
+      toast.error(`保存失败：${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen={Boolean(asset)} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <ModalHeader title="编辑模型资产" description="修改显示名称和备注，checkpoint 与指标不变。" />
+      <ModalBody className="flex flex-col gap-3">
+        {detailQuery.isError ? (
+          <ErrorState title="加载模型资产失败" error={detailQuery.error} onRetry={() => detailQuery.refetch()} />
+        ) : loading ? (
+          <div className="py-10 text-center text-body-regular text-text-tertiary">加载模型资产…</div>
+        ) : (
+          <>
+            <Input label="模型名称" value={name} onChange={setName} isDisabled={busy} />
+            <Textarea label="备注" rows={4} value={notes} onChange={setNotes} isDisabled={busy} />
+          </>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>取消</Button>
+        <Button onClick={() => void save()} disabled={busy || loading || !name.trim()}>
+          {busy ? "保存中…" : "保存"}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
 export default function ModelAssetsPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { canEdit, isAdmin } = useAuth();
   const [view, setView] = useState<"groups" | "all">("groups");
   const [filters, setFilters] = useState<ModelAssetFilterState>({ ...EMPTY_MODEL_ASSET_FILTERS });
   const [page, setPage] = useState(0);
-  const [renameTarget, setRenameTarget] = useState<ModelAsset | null>(null);
+  const [detailTarget, setDetailTarget] = useState<ModelAsset | null>(null);
+  const [editTarget, setEditTarget] = useState<ModelAsset | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelAsset | null>(null);
-  const [name, setName] = useState("");
   const [deleting, setDeleting] = useState(false);
 
   const filterParams = modelAssetFilterParams(filters);
@@ -172,37 +322,41 @@ export default function ModelAssetsPage() {
   const groupRecordTotal = groups.reduce((sum, group) => sum + group.asset_count, 0);
   const recordTotal = view === "all" ? total : groupRecordTotal;
 
-  const rename = async () => {
-    if (!renameTarget || !name.trim()) return;
-    try {
-      await api.renameModelAsset(renameTarget.id, name.trim());
-      toast("模型已重命名");
-      setRenameTarget(null);
-      queryClient.invalidateQueries({ queryKey: ["model-assets"] });
-      queryClient.invalidateQueries({ queryKey: ["model-asset-groups"] });
-    } catch (error) {
-      toast(`重命名失败：${(error as Error).message}`);
-    }
+  const refreshAssetCaches = (assetId?: number) => {
+    queryClient.invalidateQueries({ queryKey: ["model-assets"] });
+    queryClient.invalidateQueries({ queryKey: ["model-asset-groups"] });
+    if (assetId !== undefined) queryClient.invalidateQueries({ queryKey: ["model-asset", assetId] });
   };
+
+  const openEditFromDetail = (asset: ModelAsset) => {
+    setDetailTarget(null);
+    setEditTarget(asset);
+  };
+
   const removeAsset = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
     setDeleting(true);
     try {
       await api.deleteModelAsset(deleteTarget.id);
       toast("模型资产已删除");
       setDeleteTarget(null);
-      queryClient.invalidateQueries({ queryKey: ["model-assets"] });
-      queryClient.invalidateQueries({ queryKey: ["model-asset-groups"] });
+      refreshAssetCaches();
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     } catch (error) {
-      toast(`删除失败：${(error as Error).message}`);
+      toast.error(`删除失败：${(error as Error).message}`);
     } finally {
       setDeleting(false);
     }
   };
 
   return (
-    <AppFrame title="模型资产" eyebrow="模型资产" actions={canEdit ? <Link to="/runs/new"><Button leadingIcon={RiSparkling2Line}>训练新模型</Button></Link> : undefined}>
+    <AppFrame
+      title="模型资产"
+      eyebrow="模型资产"
+      actions={canEdit ? (
+        <Button leadingIcon={RiSparkling2Line} onClick={() => navigate("/runs/new")}>训练新模型</Button>
+      ) : undefined}
+    >
       <Surface className="flex flex-col gap-3">
         <ModelAssetFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); }} />
         <div className="flex justify-end text-body-regular text-text-tertiary">
@@ -220,7 +374,11 @@ export default function ModelAssetsPage() {
           <Tab id="all">全部模型资产</Tab>
         </TabList>
         <TabPanel id="groups" className="flex flex-col gap-3">
-          {groupsQuery.isLoading ? (
+          {groupsQuery.isError ? (
+            <Surface>
+              <ErrorState title="加载模型分组失败" error={groupsQuery.error} onRetry={() => groupsQuery.refetch()} />
+            </Surface>
+          ) : groupsQuery.isLoading ? (
             <Surface><div className="py-16 text-center text-text-tertiary">加载模型分组…</div></Surface>
           ) : groups.length ? (
             groups.map((group) => (
@@ -228,16 +386,24 @@ export default function ModelAssetsPage() {
                 key={group.model.id}
                 group={group}
                 filters={filters}
-                onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }}
+                onView={setDetailTarget}
+                onEdit={setEditTarget}
                 onDelete={setDeleteTarget}
                 canManage={canEdit}
                 canDelete={isAdmin}
               />
             ))
           ) : (
-            <Surface><EmptyState icon={<RiSparkling2Line className="size-6" />} title="没有匹配的模型" description="换个关键词，或先完成一次训练。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} /></Surface>
+            <Surface>
+              <EmptyState
+                icon={<RiSparkling2Line className="size-6" />}
+                title="没有匹配的模型"
+                description="换个关键词，或先完成一次训练。"
+                action={canEdit ? <Button onClick={() => navigate("/runs/new")}>开始训练</Button> : undefined}
+              />
+            </Surface>
           )}
-          {!groupsQuery.isLoading && groups.length > 0 && (
+          {!groupsQuery.isLoading && !groupsQuery.isError && groups.length > 0 && (
             <div className="text-center text-caption-1-medium text-text-tertiary">
               共 {groups.length} 个基模型、{recordTotal} 个模型资产；展开任一模型查看代码变体和模型资产。
             </div>
@@ -245,18 +411,26 @@ export default function ModelAssetsPage() {
         </TabPanel>
         <TabPanel id="all" className="flex flex-col gap-4">
           <Surface>
-            {flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载模型资产…</div> : assets.length ? (
+            {flatQuery.isError ? (
+              <ErrorState title="加载模型资产失败" error={flatQuery.error} onRetry={() => flatQuery.refetch()} />
+            ) : flatQuery.isLoading ? <div className="py-16 text-center text-text-tertiary">加载模型资产…</div> : assets.length ? (
               <AssetTable
                 assets={assets}
-                onRename={(asset) => { setRenameTarget(asset); setName(asset.name); }}
+                onView={setDetailTarget}
+                onRename={setEditTarget}
                 onDelete={setDeleteTarget}
                 canManage={canEdit}
                 canDelete={isAdmin}
               />
             ) : (
-              <EmptyState icon={<RiSparkling2Line className="size-6" />} title="还没有模型资产" description="训练成功完成后会生成模型资产；失败或推理记录只在实验记录中显示。" action={canEdit ? <Link to="/runs/new"><Button>开始训练</Button></Link> : undefined} />
+              <EmptyState
+                icon={<RiSparkling2Line className="size-6" />}
+                title="还没有模型资产"
+                description="训练成功完成后会生成模型资产；失败或推理记录只在实验记录中显示。"
+                action={canEdit ? <Button onClick={() => navigate("/runs/new")}>开始训练</Button> : undefined}
+              />
             )}
-            {assets.length ? (
+            {!flatQuery.isError && assets.length ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-3">
                 <span className="text-caption-1-medium text-text-tertiary">
                   第 {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} 条，共 {total} 条
@@ -272,14 +446,18 @@ export default function ModelAssetsPage() {
         </TabPanel>
       </Tabs>
 
-      <Modal isOpen={Boolean(renameTarget)} onOpenChange={(open) => { if (!open) setRenameTarget(null); }}>
-        <ModalHeader title="重命名模型资产" description="只修改显示名称，checkpoint 和指标不变。" />
-        <ModalBody><Input label="模型名称" value={name} onChange={setName} /></ModalBody>
-        <ModalFooter>
-          <Button variant="secondary" onClick={() => setRenameTarget(null)}>取消</Button>
-          <Button onClick={rename} disabled={!name.trim()}>保存名称</Button>
-        </ModalFooter>
-      </Modal>
+      <AssetDetailDialog
+        asset={detailTarget}
+        onClose={() => setDetailTarget(null)}
+        onEdit={openEditFromDetail}
+        canManage={canEdit}
+      />
+      <AssetEditDialog
+        key={editTarget?.id ?? "none"}
+        asset={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={refreshAssetCaches}
+      />
 
       <DeleteConfirmDialog
         open={Boolean(deleteTarget)}

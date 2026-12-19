@@ -28,11 +28,15 @@ def classification_metrics(
     cm = confusion_matrix(y_true, y_pred, labels=labels)
     total = int(cm.sum())
     oa = float(np.trace(cm) / total * 100.0) if total else 0.0
+    support = cm.sum(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         per_class = np.divide(
-            np.diag(cm), cm.sum(axis=1), out=np.zeros(len(labels), dtype=float), where=cm.sum(axis=1) > 0
+            np.diag(cm), support, out=np.zeros(len(labels), dtype=float), where=support > 0
         )
-    aa = float(np.mean(per_class) * 100.0) if len(per_class) else 0.0
+    # Average accuracy only over classes that actually occur in y_true; classes
+    # with zero support must not drag AA down as if they scored 0%.
+    present = support > 0
+    aa = float(np.mean(per_class[present]) * 100.0) if bool(present.any()) else 0.0
     kappa = float(cohen_kappa_score(y_true, y_pred, labels=labels)) * 100.0
     f1 = f1_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
     return {

@@ -160,29 +160,33 @@ def _prepare_gateway(
         prompt_chars=prompt_chars,
         max_output_tokens=max_output_tokens,
     )
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "content-type": "application/json",
-        "accept": "text/event-stream" if stream else "application/json",
-    }
-    ctx = GatewayContext(
-        user_id=int(user_id),
-        provider=str(config.provider),
-        model=str(config.model),
-        api_style=api_style,
-        base_url=base_url,
-        api_key=api_key,
-        price_in=float(price_in),
-        price_out=float(price_out),
-        pricing_known=bool(pricing_known),
-        currency=str(config.currency or "CNY"),
-        reserved_amount=float(reserved),
-        prompt_chars=prompt_chars,
-        max_output_tokens=max_output_tokens,
-        requested_model=requested_model,
-        upstream_url=_openai_url(base_url),
-        headers=headers,
-    )
+    try:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "content-type": "application/json",
+            "accept": "text/event-stream" if stream else "application/json",
+        }
+        ctx = GatewayContext(
+            user_id=int(user_id),
+            provider=str(config.provider),
+            model=str(config.model),
+            api_style=api_style,
+            base_url=base_url,
+            api_key=api_key,
+            price_in=float(price_in),
+            price_out=float(price_out),
+            pricing_known=bool(pricing_known),
+            currency=str(config.currency or "CNY"),
+            reserved_amount=float(reserved),
+            prompt_chars=prompt_chars,
+            max_output_tokens=max_output_tokens,
+            requested_model=requested_model,
+            upstream_url=_openai_url(base_url),
+            headers=headers,
+        )
+    except Exception:
+        release_gateway_budget(int(user_id), str(config.currency or "CNY"), float(reserved))
+        raise
     return ctx, body
 
 
@@ -548,8 +552,16 @@ def open_gateway_stream(
     }
     if transport is not None:
         client_kwargs["transport"] = transport
-    client = httpx.Client(**client_kwargs)
     request_id = ""
+    try:
+        client = httpx.Client(**client_kwargs)
+    except Exception as exc:
+        release_gateway_budget(ctx.user_id, ctx.currency, ctx.reserved_amount)
+        ctx.reserved_amount = 0.0
+        error_text = _truncate(
+            _redact(f"创建 LLM HTTP 客户端失败: {type(exc).__name__}: {exc}", ctx.api_key)
+        )
+        raise LLMUpstreamError(error_text) from exc
     try:
         request = client.build_request(
             "POST", ctx.upstream_url, headers=ctx.headers, json=body

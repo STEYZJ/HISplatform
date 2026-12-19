@@ -36,16 +36,102 @@ def version_dir(version: DatasetVersion, root: Path | None = None) -> Path:
     return root / f"v{version.id}"
 
 
+def _version_manifest_entries(version: DatasetVersion) -> list[dict]:
+    entries: list[dict] = []
+    for item in version.files:
+        if item.role.startswith("preview_"):
+            continue
+        record: FileRecord | None = item.file
+        if record is None:
+            continue
+        entries.append(
+            {
+                "path": item.relative_path,
+                "role": item.role,
+                "sha256": record.sha256 or "",
+                "size": int(record.size or 0),
+            }
+        )
+    return entries
+
+
+def _clear_directory(target: Path) -> None:
+    if not target.exists():
+        target.mkdir(parents=True, exist_ok=True)
+        return
+    for entry in list(target.iterdir()):
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+
+
+def _cache_manifest_valid(target: Path, marker: Path, version: DatasetVersion) -> bool:
+    if not marker.is_file():
+        return False
+    try:
+        data = read_json(marker, {}) or {}
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    if data.get("version_id") != version.id or data.get("dataset_id") != version.dataset_id:
+        return False
+    expected = _version_manifest_entries(version)
+    cached = data.get("files")
+    if not isinstance(cached, list) or len(cached) != len(expected):
+        return False
+    cached_by_path = {
+        str(item.get("path")): item
+        for item in cached
+        if isinstance(item, dict) and item.get("path") is not None
+    }
+    if len(cached_by_path) != len(expected):
+        return False
+    for entry in expected:
+        cached_entry = cached_by_path.get(entry["path"])
+        if cached_entry is None:
+            return False
+        if str(cached_entry.get("sha256") or "") != entry["sha256"]:
+            return False
+        if str(cached_entry.get("role") or "") != entry["role"]:
+            return False
+        try:
+            cached_size = int(cached_entry.get("size"))
+        except (TypeError, ValueError):
+            return False
+        if cached_size != entry["size"]:
+            return False
+        dest = target / entry["path"]
+        if not dest.is_file():
+            return False
+        try:
+            stat_size = dest.stat().st_size
+        except OSError:
+            return False
+        if entry["size"] > 0 and stat_size != entry["size"]:
+            return False
+        if entry["sha256"] and sha256_file(dest) != entry["sha256"]:
+            return False
+    return True
+
+
 def _download_version_files(
     session: Session, version: DatasetVersion, store: ObjectStore, target: Path
 ) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     marker = target / ".materialized.json"
-    if marker.is_file():
-        data = read_json(marker, {}) or {}
-        if data.get("version_id") == version.id:
-            return target
+    if _cache_manifest_valid(target, marker, version):
+        return target
+    # Cached manifest/file is missing, stale, or tampered: recompute from
+    # object storage instead of trusting partially valid local files.
+    _clear_directory(target)
+    marker = target / ".materialized.json"
 
+    expected = _version_manifest_entries(version)
     for item in version.files:
         if item.role.startswith("preview_"):
             continue
@@ -56,17 +142,18 @@ def _download_version_files(
             store.download_to(record.object_key, dest)
         if record.sha256 and sha256_file(dest) != record.sha256:
             raise IOError(f"Checksum mismatch for {item.relative_path}")
+        if record.size and dest.stat().st_size != int(record.size):
+            raise IOError(
+                f"Size mismatch for {item.relative_path}: expected {record.size}, "
+                f"got {dest.stat().st_size}"
+            )
 
     write_json(
         marker,
         {
             "version_id": version.id,
             "dataset_id": version.dataset_id,
-            "files": [
-                {"path": item.relative_path, "sha256": item.file.sha256, "role": item.role}
-                for item in version.files
-                if not item.role.startswith("preview_")
-            ],
+            "files": expected,
         },
     )
     return target
@@ -93,15 +180,7 @@ def materialize_external_root(
     dataset = session.get(Dataset, version.dataset_id)
     assert dataset is not None
     target = settings.cache_dir / "hsi_data" / dataset.slug
-    marker = target / ".materialized.json"
-    if marker.is_file():
-        data = read_json(marker, {}) or {}
-        if data.get("version_id") == version.id:
-            return target
-    if target.exists():
-        shutil.rmtree(target, ignore_errors=True)
-    _download_version_files(session, version, store, target)
-    return target
+    return _download_version_files(session, version, store, target)
 
 
 def _pick_array(
@@ -147,6 +226,11 @@ def load_cube_gt(
             gt = _pick_array(
                 loaded_gt.arrays, meta.get("gt_key", "") or gt_file.array_key, "gt"
             )
+            if gt is not None and tuple(np.asarray(gt).shape[:2]) != tuple(cube.shape[:2]):
+                raise ValueError(
+                    f"GT spatial shape {tuple(np.asarray(gt).shape[:2])} != cube spatial "
+                    f"shape {tuple(cube.shape[:2])}"
+                )
     return cube, gt, meta
 
 

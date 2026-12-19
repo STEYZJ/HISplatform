@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { RiErrorWarningLine } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { cx } from "@/utils/cx";
 import { statusMeta, tagMeta, type TagDomain } from "@/lib/tags";
@@ -55,6 +57,37 @@ export function EmptyState({
       {description && <p className="mt-1 max-w-md text-body-regular text-text-tertiary">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+export function ErrorState({
+  title = "加载失败",
+  description,
+  error,
+  onRetry,
+  retryLabel = "重试",
+  action,
+  className,
+}: {
+  title?: string;
+  description?: string;
+  error?: unknown;
+  onRetry?: () => void;
+  retryLabel?: string;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const detail = description
+    ?? (error instanceof Error ? error.message : typeof error === "string" ? error : undefined)
+    ?? "请检查后端服务或稍后重试。";
+  return (
+    <EmptyState
+      icon={<RiErrorWarningLine className="size-6" />}
+      title={title}
+      description={detail}
+      action={action ?? (onRetry ? <Button variant="secondary" onClick={onRetry}>{retryLabel}</Button> : undefined)}
+      className={className}
+    />
   );
 }
 

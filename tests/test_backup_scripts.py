@@ -321,3 +321,143 @@ def test_backup_keep_prunes_only_timestamp_dirs_inside_base(tmp_path):
     )
     assert result2.returncode == 0, result2.stderr
     assert outside_old.is_dir()
+
+
+def test_backup_fails_when_database_references_missing_object(tmp_path):
+    env, _root, db, objects, _bin = _setup_env(tmp_path)
+    con = sqlite3.connect(db)
+    try:
+        con.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, object_key TEXT)")
+        con.execute("INSERT INTO files(object_key) VALUES ('a.bin')")
+        con.execute("INSERT INTO files(object_key) VALUES ('missing.bin')")
+        con.commit()
+    finally:
+        con.close()
+    backup = tmp_path / "backup-missing"
+    result = _run("backup.sh", ["--dest", str(backup)], env)
+    assert result.returncode != 0
+    assert "对象备份中" in result.stderr or "missing.bin" in result.stderr
+    assert not (backup / "manifest.json").exists()
+
+    # 移除缺失引用后备份应成功并生成 manifest。
+    con = sqlite3.connect(db)
+    try:
+        con.execute("DELETE FROM files WHERE object_key = 'missing.bin'")
+        con.commit()
+    finally:
+        con.close()
+    ok = _run("backup.sh", ["--dest", str(backup)], env)
+    assert ok.returncode == 0, ok.stderr
+    assert (backup / "manifest.json").is_file()
+
+
+def test_restore_refuses_worker_lock_process_pid_and_queued_run(tmp_path):
+    import fcntl
+
+    env, root, db, _objects, bin_dir = _setup_env(tmp_path)
+    backup = tmp_path / "backup"
+    created = _run("backup.sh", ["--dest", str(backup)], env)
+    assert created.returncode == 0, created.stderr
+
+    # Queued runs must also block restore (not just starting/running/cancelling).
+    con = sqlite3.connect(db)
+    try:
+        con.execute("INSERT INTO runs(status) VALUES ('queued')")
+        con.commit()
+    finally:
+        con.close()
+    queued = _run("restore.sh", [str(backup), "--yes"], env)
+    assert queued.returncode != 0
+    assert "活动 run" in queued.stderr
+    assert "queued" in queued.stderr
+    con = sqlite3.connect(db)
+    try:
+        con.execute("DELETE FROM runs WHERE status = 'queued'")
+        con.commit()
+    finally:
+        con.close()
+
+    # Held worker flock (var/worker.lock) blocks restore even without a pid.
+    lock_dir = root / "var"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_file = lock_dir / "worker.lock"
+    with open(lock_file, "w", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            locked = _run("restore.sh", [str(backup), "--yes"], env)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    assert locked.returncode != 0
+    assert "Worker" in locked.stderr or "worker" in locked.stderr
+    lock_file.unlink(missing_ok=True)
+
+    # Simulated python -m hsi_platform.worker process via pgrep.
+    _write_stub(bin_dir / "pgrep", "printf '424242\\n'\nexit 0\n")
+    worker_proc = _run("restore.sh", [str(backup), "--yes"], env)
+    assert worker_proc.returncode != 0
+    assert "Worker" in worker_proc.stderr or "worker" in worker_proc.stderr
+    _write_stub(bin_dir / "pgrep", "exit 1\n")
+
+    # Optional worker pid file pointing at a live process.
+    pid_file = root / "var" / "worker.pid"
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
+    pid_result = _run("restore.sh", [str(backup), "--yes"], env)
+    assert pid_result.returncode != 0
+    assert "Worker" in pid_result.stderr or "worker" in pid_result.stderr
+    pid_file.unlink(missing_ok=True)
+
+    # With all stop conditions cleared, restore succeeds again.
+    restored = _run("restore.sh", [str(backup), "--yes"], env)
+    assert restored.returncode == 0, restored.stderr
+
+
+def test_restore_object_failure_preserves_objects_and_rolls_back_db(tmp_path):
+    env, _root, db, objects, _bin = _setup_env(tmp_path)
+    backup = tmp_path / "backup"
+    assert _run("backup.sh", ["--dest", str(backup)], env).returncode == 0
+
+    # Craft a backup whose object key conflicts with an existing live file:
+    # stage/a.bin is a file, while restoring a.bin/inner.bin requires a dir.
+    backup_objects = backup / "objects"
+    (backup_objects / "a.bin").unlink()
+    (backup_objects / "a.bin").mkdir()
+    (backup_objects / "a.bin" / "inner.bin").write_bytes(b"xx")
+
+    index_path = backup / "objects_index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index["objects"] = {
+        "a.bin/inner.bin": {"size": 2, "sha256": _sha256_bytes(b"xx")},
+        "sub/b.bin": {
+            "size": 6,
+            "sha256": _sha256_bytes(b"bbbbbb"),
+        },
+    }
+    index["object_count"] = 2
+    index["bytes"] = 8
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    manifest_path = backup / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["objects"]["count"] = 2
+    manifest["objects"]["bytes"] = 8
+    manifest["objects"]["index_sha256"] = hashlib.sha256(index_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    con = sqlite3.connect(db)
+    try:
+        con.execute("UPDATE marker SET value = 'before-failed-restore'")
+        con.commit()
+    finally:
+        con.close()
+    (objects / "a.bin").write_bytes(b"live-aaaa")
+    (objects / "sub" / "b.bin").write_bytes(b"bbbbbb")
+
+    result = _run("restore.sh", [str(backup), "--yes"], env)
+    assert result.returncode != 0, result.stdout
+    assert "回滚" in result.stderr or "对象恢复失败" in result.stderr
+    # Database rolls back and live objects remain unchanged.
+    assert _query_one(db, "SELECT value FROM marker") == ("before-failed-restore",)
+    assert (objects / "a.bin").read_bytes() == b"live-aaaa"
+    assert (objects / "sub" / "b.bin").read_bytes() == b"bbbbbb"
+    leftovers = sorted((objects.parent).glob(".objects.restore.*"))
+    assert leftovers == []

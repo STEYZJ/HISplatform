@@ -475,12 +475,35 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-for dir in "$ROOT/var" "$ROOT/var/logs" "$ROOT/data"; do
+for dir in "$ROOT/var" "$ROOT/var/logs" "$ROOT/var/backups" "$ROOT/var/objects" "$ROOT/var/work" "$ROOT/var/cache" "$ROOT/data"; do
   if [ ! -d "$dir" ]; then
     mkdir -p "$dir"
-    chown "$RUN_USER:$RUN_GROUP" "$dir" 2>/dev/null || true
+  fi
+  chown "$RUN_USER:$RUN_GROUP" "$dir" 2>/dev/null || true
+  chmod 700 "$dir" 2>/dev/null || true
+done
+# Tighten secret/runtime files even if they already existed before install.
+if [ -f "$ROOT/.env" ]; then
+  chown "$RUN_USER:$RUN_GROUP" "$ROOT/.env" 2>/dev/null || true
+  chmod 600 "$ROOT/.env" 2>/dev/null || true
+fi
+for path in "$ROOT"/var/*.db "$ROOT"/var/*.db-wal "$ROOT"/var/*.db-shm "$ROOT"/var/*.key; do
+  if [ -e "$path" ]; then
+    chown "$RUN_USER:$RUN_GROUP" "$path" 2>/dev/null || true
+    chmod 600 "$path" 2>/dev/null || true
   fi
 done
+if [ -d "$ROOT/var/logs" ]; then
+  for path in "$ROOT"/var/logs/*.log; do
+    if [ -e "$path" ]; then
+      chown "$RUN_USER:$RUN_GROUP" "$path" 2>/dev/null || true
+      chmod 600 "$path" 2>/dev/null || true
+    fi
+  done
+fi
+if [ -d "$ROOT/var/backups" ]; then
+  chmod -R go-rwx "$ROOT/var/backups" 2>/dev/null || true
+fi
 
 install -m 0644 "$TMP_DIR/hisplatform.service" /etc/systemd/system/hisplatform.service
 install -m 0644 "$TMP_DIR/hisplatform-backup.service" /etc/systemd/system/hisplatform-backup.service

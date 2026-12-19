@@ -478,49 +478,43 @@ def resolve_role(settings, claims: dict[str, Any]) -> str:
 def resolve_oidc_user(
     session: Session, settings, claims: dict[str, Any]
 ) -> tuple[User, bool]:
-    """按 oidc_subject / email / username 解析或创建本地用户。"""
+    """按已验证的 oidc_subject / email 解析或创建本地用户。
+
+    安全规则：
+    - 已绑定的 oidc_subject 优先且始终复用同一账号；
+    - 只有 ``email_verified is True`` 的邮箱才会与已有本地账号按邮箱绑定；
+    - 不再按 username/preferred_username 自动绑定已有账号（避免冒充/接管本地
+      管理员），用户名冲突时按唯一后缀创建新账号；
+    - 未验证的邮箱不会写入新账号，也不会用于匹配已有账号。
+    """
     subject = str(claims.get("sub") or "").strip()[:255]
     if not subject:
         raise OidcError("ID Token 缺少用户标识 sub")
     email = str(claims.get("email") or "").strip()[:255]
+    trusted_email = email if claims.get("email_verified") is True else ""
 
     user = session.scalar(select(User).where(User.oidc_subject == subject))
     if user is not None:
         if not user.is_active:
             raise OidcError("账号已停用，请联系管理员")
-        if email and user.email != email:
-            user.email = email
+        if trusted_email and user.email != trusted_email:
+            user.email = trusted_email
         return user, False
 
     candidates = _username_candidates(claims)
     matched: User | None = None
-    if email:
+    if trusted_email:
         matched = session.scalar(
-            select(User).where(func.lower(User.email) == email.lower())
+            select(User).where(func.lower(User.email) == trusted_email.lower())
         )
         if matched is not None:
             if not matched.is_active:
                 raise OidcError("账号已停用，请联系管理员")
             if matched.oidc_subject and matched.oidc_subject != subject:
                 raise OidcError("该账号已绑定其他单点登录身份，请联系管理员")
-    if matched is None:
-        for candidate in candidates:
-            existing = session.scalar(
-                select(User).where(func.lower(User.username) == candidate.lower())
-            )
-            if existing is None:
-                continue
-            if not existing.is_active:
-                raise OidcError("账号已停用，请联系管理员")
-            if existing.oidc_subject and existing.oidc_subject != subject:
-                # 用户名已被其他 SSO 身份占用：按冲突规则创建带后缀的新账号。
-                continue
-            matched = existing
-            break
     if matched is not None:
         matched.oidc_subject = subject
-        if email:
-            matched.email = email
+        matched.email = trusted_email
         session.flush()
         return matched, False
 
@@ -538,7 +532,7 @@ def resolve_oidc_user(
         password_hash=hash_password(secrets.token_urlsafe(32)),
         role=role,
         is_active=True,
-        email=email,
+        email=trusted_email,
         oidc_subject=subject,
     )
     session.add(user)

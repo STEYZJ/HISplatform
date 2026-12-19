@@ -9,7 +9,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { EmptyState, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { formatDateTime } from "@/lib/format";
 
@@ -22,7 +22,7 @@ export default function AuditLogsPage() {
   const [result, setResult] = useState("");
   const [page, setPage] = useState(0);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["audit-logs", q, method, result, page],
     queryFn: () => api.auditLogs({
       q: q || undefined,
@@ -90,7 +90,9 @@ export default function AuditLogsPage() {
       </Surface>
 
       <Surface>
-        {isLoading ? <div className="py-16 text-center text-text-tertiary">加载操作日志…</div> : logs.length ? (
+        {isError ? (
+          <ErrorState title="加载操作日志失败" error={error} onRetry={() => refetch()} />
+        ) : isLoading ? <div className="py-16 text-center text-text-tertiary">加载操作日志…</div> : logs.length ? (
           <>
             <Table aria-label="操作日志" size="sm" containerClassName="w-full">
               <TableHeader>

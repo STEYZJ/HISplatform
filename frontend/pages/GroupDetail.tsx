@@ -6,14 +6,17 @@ import { api } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { RunsTable } from "@/src/components/RunsTable";
-import { SectionHeader, Surface } from "@/src/components/ui";
+import { ErrorState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
 
 export default function GroupDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { data: group } = useQuery({ queryKey: ["group", Number(id)], queryFn: () => api.group(Number(id)) });
-  if (!group) return <AppFrame title="实验组" eyebrow="实验组"><Surface><div className="py-16 text-center text-text-tertiary">加载实验组…</div></Surface></AppFrame>;
+  const { data: group, isError, error, refetch, isLoading } = useQuery({ queryKey: ["group", Number(id)], queryFn: () => api.group(Number(id)) });
+  if (isError) {
+    return <AppFrame title="实验组" eyebrow="实验组"><Surface><ErrorState title="加载实验组失败" error={error} onRetry={() => refetch()} /></Surface></AppFrame>;
+  }
+  if (isLoading || !group) return <AppFrame title="实验组" eyebrow="实验组"><Surface><div className="py-16 text-center text-text-tertiary">加载实验组…</div></Surface></AppFrame>;
   const chartData = group.runs.map((run) => ({
     label: `#${run.id}`,
     seed: run.seed,

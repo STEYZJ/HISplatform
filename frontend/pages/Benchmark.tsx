@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { parseDate } from "@internationalized/date";
 import {
   RiBarChart2Line,
   RiDownload2Line,
@@ -11,12 +12,13 @@ import { api, toast } from "@/lib/api";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
+import { DateRangePicker } from "@/components/base/date-picker/date-range-picker";
 import { Input } from "@/components/base/input/input";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { SegmentedControl, SegmentedControlItem } from "@/components/base/segmented-control/segmented-control";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
-import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { formatDateTime, formatDuration, formatMetric } from "@/lib/format";
 import { tagLabel } from "@/lib/tags";
@@ -268,18 +270,19 @@ export default function BenchmarkPage() {
             value={filters.stage}
             onChange={(value) => update({ stage: value })}
           />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="开始日期"
-              type="date"
-              value={filters.since}
-              onChange={(value) => update({ since: value })}
-            />
-            <Input
-              label="结束日期"
-              type="date"
-              value={filters.until}
-              onChange={(value) => update({ until: value })}
+          <div className="flex min-w-[240px] flex-col gap-1.5">
+            <span className="text-body-medium text-text-primary">日期范围</span>
+            <DateRangePicker
+              aria-label="实验日期范围"
+              value={filters.since && filters.until
+                ? { start: parseDate(filters.since), end: parseDate(filters.until) }
+                : null}
+              onChange={(range) => update({
+                since: range?.start.toString() || "",
+                until: range?.end.toString() || "",
+              })}
+              placeholder="选择开始和结束日期"
+              className="w-full"
             />
           </div>
         </div>
@@ -287,12 +290,7 @@ export default function BenchmarkPage() {
 
       {isError && !data ? (
         <Surface>
-          <EmptyState
-            icon={<RiBarChart2Line className="size-6" />}
-            title="加载基准矩阵失败"
-            description={(error as Error)?.message || "请检查后端服务或稍后重试。"}
-            action={<Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => refetch()}>重试</Button>}
-          />
+          <ErrorState title="加载基准矩阵失败" error={error} onRetry={() => refetch()} />
         </Surface>
       ) : isLoading && !data ? (
         <Surface>

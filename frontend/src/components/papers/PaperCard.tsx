@@ -21,6 +21,7 @@ export function PaperCard({
   onDelete,
   onToggleFavorite,
   onKeyword,
+  favoriteBusy = false,
 }: {
   paper: Paper;
   canEdit: boolean;
@@ -28,6 +29,7 @@ export function PaperCard({
   onDelete: (paper: Paper) => void;
   onToggleFavorite: (paper: Paper) => void;
   onKeyword?: (keyword: string) => void;
+  favoriteBusy?: boolean;
 }) {
   const source = [paper.venue, paper.year].filter(Boolean).join(" · ");
   return (
@@ -48,6 +50,8 @@ export function PaperCard({
             icon={paper.favorite ? RiStarFill : RiStarLine}
             aria-label={paper.favorite ? "取消收藏" : "收藏论文"}
             aria-pressed={paper.favorite}
+            aria-busy={favoriteBusy || undefined}
+            disabled={favoriteBusy}
             className={paper.favorite ? "text-status-yellow-primary" : undefined}
             onClick={() => onToggleFavorite(paper)}
           />
@@ -83,7 +87,7 @@ export function PaperCard({
               key={term}
               type="button"
               title={`按关键词“${term}”筛选`}
-              className="cursor-pointer"
+              className="cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
               onClick={() => onKeyword?.(term)}
             >
               <Chip variant="caption" color="cyan">{term}</Chip>

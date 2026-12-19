@@ -18,6 +18,7 @@ import type {
   BenchmarkResponse,
   BundleImportResponse,
   ComparisonPayload,
+  ComparisonSummary,
   Dashboard,
   Dataset,
   DatasetVersion,
@@ -36,6 +37,7 @@ import type {
   MfaSetupResult,
   ModelAsset,
   ModelAssetGroup,
+  ModelDoctorResult,
   GroupInfo,
   Paper,
   PaperArchiveResult,
@@ -54,6 +56,7 @@ import type {
   RunDetail,
   RunSummary,
   Split,
+  SplitPreset,
   StorageInfo,
   SystemInfo,
 } from "@/types";
@@ -208,12 +211,23 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteSplit: (id: number) => request(`/splits/${id}`, { method: "DELETE" }),
+  splitPresets: (params: { dataset_slug?: string; model_id?: number } = {}) =>
+    request<{ items: SplitPreset[] }>(`/split-presets${qs(params)}`),
+  createSplitPreset: (payload: Record<string, unknown>) =>
+    request<SplitPreset>("/split-presets", { method: "POST", body: JSON.stringify(payload) }),
+  deleteSplitPreset: (id: number) =>
+    request<{ ok: boolean }>(`/split-presets/${id}`, { method: "DELETE" }),
 
   modelAssets: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<{ items: ModelAsset[]; total: number }>(`/model-assets${qs(params)}`),
   modelAssetGroups: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
     request<{ items: ModelAssetGroup[]; total: number }>(`/model-assets/groups${qs(params)}`),
   modelAsset: (id: number) => request<ModelAsset>(`/model-assets/${id}`),
+  patchModelAsset: (id: number, payload: { name?: string; notes?: string }) =>
+    request<ModelAsset>(`/model-assets/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   renameModelAsset: (id: number, name: string) =>
     request<ModelAsset>(`/model-assets/${id}`, {
       method: "PATCH",
@@ -227,7 +241,7 @@ export const api = {
   model: (id: number) => request<ModelInfo>(`/models/${id}`),
   syncModels: () => request<{ models: ModelInfo[] }>("/models/sync", { method: "POST" }),
   doctorModel: (id: number) =>
-    request<{ ok: boolean; status: string; checks: any[] }>(`/models/${id}/doctor`, { method: "POST" }),
+    request<ModelDoctorResult>(`/models/${id}/doctor`, { method: "POST" }),
   deleteModel: (id: number) => request(`/models/${id}`, { method: "DELETE" }),
 
   papers: (params: Record<string, string | number | boolean | null | undefined> = {}) =>
@@ -302,14 +316,14 @@ export const api = {
   groups: () => request<GroupInfo[]>("/groups"),
   group: (id: number) => request<GroupInfo>(`/groups/${id}`),
 
-  comparisons: () => request<any[]>("/comparisons"),
+  comparisons: () => request<ComparisonSummary[]>("/comparisons"),
   previewComparison: (payload: Record<string, unknown>) =>
     request<ComparisonPayload>("/comparisons/preview", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
   saveComparison: (payload: Record<string, unknown>) =>
-    request<any>("/comparisons", { method: "POST", body: JSON.stringify(payload) }),
+    request<ComparisonSummary>("/comparisons", { method: "POST", body: JSON.stringify(payload) }),
   comparison: (id: number) => request<ComparisonPayload>(`/comparisons/${id}`),
   deleteComparison: (id: number) => request(`/comparisons/${id}`, { method: "DELETE" }),
   comparisonExportUrl: (id: number, format: string) => `${BASE}/comparisons/${id}/export?format=${format}`,

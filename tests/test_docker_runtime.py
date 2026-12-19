@@ -29,3 +29,11 @@ def test_docker_command_contains_mounts_and_image(isolated_platform):
     assert "/abs/demo/train.py" in command
     assert "-v" in command
     assert any(str(arg).endswith(":ro") for arg in command)
+    assert "--network=none" in command
+    assert "--cap-drop=ALL" in command
+    assert "--security-opt=no-new-privileges" in command
+    assert "--read-only" in command
+    assert "--ipc=host" not in command
+    mounts = [arg for arg in command if isinstance(arg, str) and arg.startswith("/") and ":" in arg]
+    assert any(arg.endswith(":ro") for arg in mounts)
+    assert not any(arg.startswith(str(isolated_platform) + ":" ) and not arg.endswith(":ro") and "run_1" not in arg for arg in mounts)

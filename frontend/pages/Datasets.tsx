@@ -8,7 +8,7 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { EmptyState, StatusChip, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, StatusChip, Surface } from "@/src/components/ui";
 import { formatDate } from "@/lib/format";
 
 export default function DatasetsPage() {
@@ -17,7 +17,7 @@ export default function DatasetsPage() {
   const [query, setQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [ingesting, setIngesting] = useState(false);
-  const { data, isLoading } = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
   const filtered = useMemo(
     () => (data || []).filter((item) => `${item.name} ${item.slug}`.toLowerCase().includes(query.toLowerCase())),
     [data, query],
@@ -62,7 +62,11 @@ export default function DatasetsPage() {
         <span className="ms-auto text-body-regular text-text-tertiary"><span className="font-mono text-text-primary">{filtered.length}</span> 个数据集</span>
       </Surface>
 
-      {isLoading ? (
+      {isError ? (
+        <Surface>
+          <ErrorState title="加载数据集失败" error={error} onRetry={() => refetch()} />
+        </Surface>
+      ) : isLoading ? (
         <Surface><div className="py-16 text-center text-body-regular text-text-tertiary">加载数据集…</div></Surface>
       ) : filtered.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -116,7 +120,7 @@ export default function DatasetsPage() {
           icon={<RiDatabase2Line className="size-6" />}
           title={query ? "没有匹配的数据集" : "还没有数据集"}
           description="扫描源目录或上传 .mat / .npy / .tif 数据集，也可上传压缩包。"
-          action={<Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传数据集</Button>}
+          action={canEdit ? <Button leadingIcon={RiUploadCloud2Line} onClick={() => setUploadOpen(true)}>上传数据集</Button> : undefined}
         />
       )}
 
@@ -176,7 +180,7 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
         <Input label="数据集名称" placeholder="例如 WHU-Hi-HanChuan" value={name} onChange={setName} />
         <button
           type="button"
-          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-separator-border bg-background-primary-default px-6 py-10 text-center outline-none transition hover:bg-background-secondary-hover"
+          className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-separator-border bg-background-primary-default px-6 py-10 text-center outline-none transition hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           onClick={() => inputRef.current?.click()}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { event.preventDefault(); setFiles(Array.from(event.dataTransfer.files)); }}

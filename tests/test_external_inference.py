@@ -329,6 +329,7 @@ def test_external_inference_contract_and_end_to_end(
     no_infer_parent_id = no_infer_parent.id
     no_infer_checkpoint_id = no_infer_checkpoint.id
     version_id = version.id
+    split_id = split.id
     session.close()
 
     from hsi_platform.main import create_app
@@ -340,7 +341,12 @@ def test_external_inference_contract_and_end_to_end(
         assert detail.json()["model"]["capabilities"]["inference"] is True
         response = client.post(
             f"/api/runs/{parent_id}/inference",
-            json={"checkpoint_id": checkpoint_id, "dataset_version_id": version_id, "device": "cpu"},
+            json={
+                "checkpoint_id": checkpoint_id,
+                "dataset_version_id": version_id,
+                "split_id": split_id,
+                "device": "cpu",
+            },
         )
         assert response.status_code == 200, response.text
         inference_id = response.json()["id"]
@@ -381,6 +387,9 @@ def test_external_inference_contract_and_end_to_end(
     assert summary_json["checkpoint_id"] == checkpoint_id
     assert summary_json["dataset_version_id"] == version_id
     assert summary_json["pixels"] == 24 * 24
+    assert summary_json["evaluation_scope"] == "test_split"
+    assert summary_json["split_id"] == split_id
+    assert summary_json["metrics"]["oa"] is not None
     run_work = get_settings().work_dir / f"run_{inference_id}"
     assert not os.path.isabs(summary_json["labels_file"])
     assert not os.path.isabs(summary_json["labels_path"])

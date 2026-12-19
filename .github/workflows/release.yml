@@ -9,8 +9,39 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Release test and security gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HISPLATFORM_AUTH_DISABLED: "1"
+      HISPLATFORM_STORAGE_BACKEND: local
+      HISPLATFORM_MODEL_RUNTIME: host
+      HISPLATFORM_AGENT_ONLINE_ENRICH: "0"
+      HISPLATFORM_DEFAULT_DEVICE: cpu
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/constraints.txt
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" -c .github/constraints.txt
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify OpenAPI snapshot
+        run: python scripts/export_openapi.py --check
+      - name: Run backend test and security gate
+        run: python -m pytest -q
+
   release:
     name: Build and publish release
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

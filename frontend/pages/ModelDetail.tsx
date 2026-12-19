@@ -2,14 +2,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { RiArrowLeftLine, RiAddLine, RiDeleteBinLine } from "@remixicon/react";
+import { RiArrowLeftLine, RiAddLine, RiDeleteBinLine, RiStethoscopeLine } from "@remixicon/react";
 import { api, toast } from "@/lib/api";
 import { useAuth } from "@/src/auth/AuthContext";
 import { AppFrame } from "@/src/layout/AppFrame";
 import { Button } from "@/components/base/buttons/button";
-import { KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { ErrorState, KeyValueTable, SectionHeader, StatusChip, Surface } from "@/src/components/ui";
+import { ModelDoctorDialog } from "@/src/components/models/ModelDoctorDialog";
 import { formatDate } from "@/lib/format";
-import type { ParamSpec } from "@/types";
+import type { ModelDoctorResult, ParamSpec } from "@/types";
 import { Tag } from "@/src/components/Tag";
 import { LiteratureList } from "@/src/components/LiteratureList";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
@@ -61,14 +62,39 @@ export default function ModelDetailPage() {
   const { canEdit, isAdmin } = useAuth();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { data: model } = useQuery({ queryKey: ["model", Number(id)], queryFn: () => api.model(Number(id)) });
+  const [doctorOpen, setDoctorOpen] = useState(false);
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [doctorResult, setDoctorResult] = useState<ModelDoctorResult | null>(null);
+  const { data: model, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["model", Number(id)],
+    queryFn: () => api.model(Number(id)),
+  });
   const { data: models } = useQuery({ queryKey: ["models"], queryFn: api.models, enabled: Boolean(model) });
   const { data: recentRuns } = useQuery({
     queryKey: ["model-recent-runs", model?.id],
     queryFn: () => api.runs({ model_id: model!.id, limit: 20, sort_by: "created_at", sort_dir: "desc" }),
     enabled: Boolean(model),
   });
-  if (!model) return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><div className="py-16 text-center text-text-tertiary">加载模型…</div></Surface></AppFrame>;
+  if (isError) {
+    return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><ErrorState title="加载模型失败" error={error} onRetry={() => refetch()} /></Surface></AppFrame>;
+  }
+  if (isLoading || !model) return <AppFrame title="模型详情" eyebrow="模型详情"><Surface><div className="py-16 text-center text-text-tertiary">加载模型…</div></Surface></AppFrame>;
+  const runDoctor = async () => {
+    if (doctorBusy) return;
+    setDoctorBusy(true);
+    try {
+      const result = await api.doctorModel(model.id);
+      setDoctorResult(result);
+      setDoctorOpen(true);
+      toast(result.ok ? "模型诊断通过" : `模型诊断未通过：${result.status}`);
+      queryClient.invalidateQueries({ queryKey: ["model", model.id] });
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+    } catch (err) {
+      toast.error(`模型诊断失败：${(err as Error).message}`);
+    } finally {
+      setDoctorBusy(false);
+    }
+  };
   const baseModel = model.base_model || model.name;
   const siblings = (models || []).filter((item) => (item.base_model || item.name) === baseModel);
   const recentPerformance = (recentRuns?.items || [])
@@ -107,6 +133,17 @@ export default function ModelDetailPage() {
       actions={(
         <>
           <Button variant="secondary" leadingIcon={RiArrowLeftLine} onClick={() => navigate("/models")}>返回</Button>
+          {canEdit && (
+            <Button
+              variant="secondary"
+              leadingIcon={RiStethoscopeLine}
+              onClick={() => void runDoctor()}
+              disabled={doctorBusy}
+              aria-busy={doctorBusy || undefined}
+            >
+              {doctorBusy ? "诊断中…" : "模型诊断"}
+            </Button>
+          )}
           {canEdit && (
             <AiWorkflowButton
               kind="model"
@@ -239,6 +276,14 @@ export default function ModelDetailPage() {
         busy={deleting}
         onOpenChange={setDeleteOpen}
         onConfirm={removeModel}
+      />
+
+      <ModelDoctorDialog
+        open={doctorOpen}
+        onOpenChange={setDoctorOpen}
+        targetName={model.name}
+        targetSlug={model.slug}
+        result={doctorResult}
       />
     </AppFrame>
   );

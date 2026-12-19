@@ -18,7 +18,7 @@ from ..db import get_session_factory
 from ..models import User, UserSession
 from ..services.agent.orca_runtime import get_orca_manager
 from ..services.agent.providers import orca_web_client
-from ..services.auth import require_user
+from ..services.auth import require_admin, require_user
 from ..services.observability import trusted_forwarded_proto
 
 router = APIRouter(tags=["agent"])
@@ -34,12 +34,17 @@ HOP_HEADERS = {
 }
 
 
-def _authorized(cookie_token: str | None) -> bool:
+def _authorization(cookie_token: str | None) -> str:
+    """Return ``ok``, ``unauth`` or ``forbidden`` for the Orca proxy.
+
+    Shared Orca can run terminals on the host, so only active admin sessions
+    are allowed; researchers/viewers receive 403.
+    """
     settings = get_settings()
     if settings.auth_disabled:
-        return True
+        return "ok"
     if not cookie_token:
-        return False
+        return "unauth"
     token_hash = hashlib.sha256(cookie_token.encode()).hexdigest()
     Session = get_session_factory()
     with Session() as session:
@@ -47,14 +52,20 @@ def _authorized(cookie_token: str | None) -> bool:
             select(UserSession).where(UserSession.token_hash == token_hash)
         )
         if record is None:
-            return False
+            return "unauth"
         expires = record.expires_at
         if expires.tzinfo is None:
             expires = expires.replace(tzinfo=timezone.utc)
         if expires <= datetime.now(timezone.utc):
-            return False
+            return "unauth"
         user = session.get(User, record.user_id)
-        return bool(user and user.is_active and user.role != "viewer")
+        if not (user and user.is_active):
+            return "unauth"
+        return "ok" if user.role == "admin" else "forbidden"
+
+
+def _authorized(cookie_token: str | None) -> bool:
+    return _authorization(cookie_token) == "ok"
 
 
 def _proxied_pairing(request: Request) -> dict:
@@ -89,10 +100,9 @@ def _proxied_pairing(request: Request) -> dict:
     }
 
 
+@router.get("/api/agent/orca/proxy-url", include_in_schema=False)
 @router.get("/agent/orca/proxy-url")
-def orca_proxy_url(request: Request, user=Depends(require_user)):
-    if getattr(user, "role", "") == "viewer":
-        raise HTTPException(403, "只读用户不能使用 Orca 智能体")
+def orca_proxy_url(request: Request, user=Depends(require_admin)):
     try:
         return _proxied_pairing(request)
     except ValueError as exc:
@@ -102,7 +112,10 @@ def orca_proxy_url(request: Request, user=Depends(require_user)):
 @router.api_route("/orca/{path:path}", methods=["GET", "HEAD"])
 async def orca_http_proxy(path: str, request: Request):
     token = request.cookies.get(get_settings().auth_cookie_name)
-    if not _authorized(token):
+    auth_status = _authorization(token)
+    if auth_status != "ok":
+        if auth_status == "forbidden":
+            return Response("需要管理员权限", status_code=403)
         return Response("请先登录", status_code=401)
     target = path or "web-index.html"
     headers = {

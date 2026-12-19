@@ -24,6 +24,7 @@ from ..models import (
     Split,
     utcnow,
 )
+from ..services.dataset_reader import map_original_to_internal, resolve_class_ids
 from ..services.datasets import load_cube_gt
 from ..services.files import put_path_as_file
 from ..services.object_store import ObjectStore
@@ -35,11 +36,14 @@ from ..utils import append_jsonl, write_json
 from .metrics import classification_metrics
 from .native_models import NATIVE_MODELS, build_native_model
 from .pipeline import (
+    PREPROCESSING_VERSION,
     PatchDataset,
+    apply_preprocessing,
+    fit_preprocessing,
     make_loader,
     predict_full_scene,
-    prepare_cube,
     spectra_features,
+    transform_metadata,
 )
 
 
@@ -148,6 +152,53 @@ def _upload_artifact(
     return record
 
 
+def _class_context(version: DatasetVersion, gt: np.ndarray | None) -> tuple[list[int], int]:
+    class_ids = resolve_class_ids(version, gt)
+    num_classes = len(class_ids)
+    if num_classes <= 0:
+        try:
+            num_classes = int(version.classes or 0)
+        except (TypeError, ValueError):
+            num_classes = 0
+    if num_classes <= 0:
+        raise ValueError("无法确定数据集类别数（缺少 class_counts 或 GT）")
+    return class_ids, num_classes
+
+
+def _validate_split_labels(split_data, num_classes: int) -> None:
+    for name, labels in (
+        ("train", split_data.train_labels),
+        ("val", split_data.val_labels),
+        ("test", split_data.test_labels),
+    ):
+        array = np.asarray(labels)
+        if array.size == 0:
+            continue
+        minimum = int(array.min())
+        maximum = int(array.max())
+        if minimum < 0 or maximum >= num_classes:
+            raise ValueError(
+                f"{name} split contains labels outside [0, {num_classes - 1}]: "
+                f"[{minimum}, {maximum}]"
+            )
+
+
+def _validate_gt_class_ids(gt: np.ndarray | None, class_ids: list[int]) -> None:
+    if gt is None:
+        return
+    mapped = map_original_to_internal(gt, class_ids)
+    array = np.asarray(gt)
+    if array.dtype.kind == "f":
+        unknown = np.isfinite(array) & (array != 0) & (mapped < 0)
+    else:
+        unknown = (array != 0) & (mapped < 0)
+    if bool(np.any(unknown)):
+        values = sorted(int(v) for v in np.unique(array[unknown]))[:10]
+        raise ValueError(
+            f"数据集 GT 包含未映射的类别 ID: {values}；数据集类别 ID 为 {class_ids}"
+        )
+
+
 def _train_torch(
     session: Session,
     run: Run,
@@ -172,12 +223,18 @@ def _train_torch(
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
     patch_size = int(options["patch_size"])
-    pca_components = int(options["pca_components"])
-    prepared = prepare_cube(cube, pca_components, seed=run.seed)
+    requested_pca = int(options["pca_components"])
+    class_ids, num_classes = _class_context(version, gt)
+    _validate_gt_class_ids(gt, class_ids)
+    _validate_split_labels(split_data, num_classes)
+    preprocessing = fit_preprocessing(
+        cube, split_data.train_coords, requested_pca, seed=run.seed
+    )
+    prepared = apply_preprocessing(cube, preprocessing)
+    pca_components = int(
+        (preprocessing.get("pca") or {}).get("n_components", 0) or 0
+    )
     bands = int(prepared.shape[2])
-    num_classes = int(version.classes or (int(np.max(gt)) if gt is not None else 0))
-    if num_classes <= 0:
-        num_classes = int(np.max(split_data.train_labels)) + 1
 
     train_ds = PatchDataset(
         prepared,
@@ -241,7 +298,8 @@ def _train_torch(
     print(
         f"model={model_record.slug} bands={bands} classes={num_classes} "
         f"patch={patch_size} pca={pca_components} train={len(train_ds)} "
-        f"val={len(val_ds)} test={len(test_ds)} device={device} selection={selection_mode}",
+        f"val={len(val_ds)} test={len(test_ds)} device={device} selection={selection_mode} "
+        f"preprocessing_fit=train bands_in={cube.shape[2]} bands_out={bands}",
         flush=True,
     )
 
@@ -294,15 +352,11 @@ def _train_torch(
 
         val_loss, val_metrics = evaluate(val_loader) if len(val_ds) else (None, {})
         test_loss, test_metrics = (None, {})
-        if len(test_ds) and (epoch % int(options["test_every"]) == 0 or epoch == epochs):
-            test_loss, test_metrics = evaluate(test_loader)
 
         lr = float(optimizer.param_groups[0]["lr"])
         _add_metric(session, run, epoch, "train", train_loss, train_metrics, lr)
         if val_metrics:
             _add_metric(session, run, epoch, "val", val_loss, val_metrics, lr)
-        if test_metrics:
-            _add_metric(session, run, epoch, "test", test_loss, test_metrics, lr)
 
         row = {
             "epoch": epoch,
@@ -336,7 +390,7 @@ def _train_torch(
                 best_value = monitor
                 best_epoch = epoch
                 best_state = copy.deepcopy(model.state_dict())
-                best_metrics = copy.deepcopy(test_metrics or val_metrics)
+                best_metrics = copy.deepcopy(val_metrics)
                 stale = 0
             else:
                 stale += 1
@@ -344,7 +398,7 @@ def _train_torch(
             # Without an independent validation split, do not select on test OA.
             best_epoch = epoch
             best_state = copy.deepcopy(model.state_dict())
-            best_metrics = copy.deepcopy(test_metrics or {})
+            best_metrics = copy.deepcopy(train_metrics)
         last_state = copy.deepcopy(model.state_dict())
 
         if scheduler is not None:
@@ -365,21 +419,47 @@ def _train_torch(
     common_ckpt = {
         "model_slug": model_record.slug,
         "bands": bands,
+        "bands_in": int(cube.shape[2]),
         "num_classes": num_classes,
+        "class_ids": class_ids,
         "params": params,
         "patch_size": patch_size,
         "pca_components": pca_components,
+        "preprocessing": preprocessing,
+        "preprocessing_version": PREPROCESSING_VERSION,
+        "preprocessing_fit": "train_split_labeled_pixels",
         "run_id": run.id,
+        "source": "platform-native",
     }
     torch.save({**common_ckpt, "epoch": len(history), "model_state": last_state}, last_path)
     torch.save({**common_ckpt, "epoch": best_epoch, "model_state": best_state, "metrics": best_metrics}, best_path)
 
     model.load_state_dict(best_state)
     model.eval()
+    epochs_ran = len(history)
+    best_test_loss = None
     if len(test_ds):
-        _, best_test_metrics = evaluate(test_loader)
+        # Evaluate the held-out test split exactly once, after model selection.
+        best_test_loss, best_test_metrics = evaluate(test_loader)
         if best_test_metrics:
             best_metrics = best_test_metrics
+            final_row = {
+                "epoch": int(best_epoch),
+                "train_loss": None,
+                "train_oa": None,
+                "val_loss": None,
+                "val_oa": None,
+                "val_aa": None,
+                "val_kappa": None,
+                "test_loss": best_test_loss,
+                "test_oa": best_test_metrics.get("oa"),
+                "test_aa": best_test_metrics.get("aa"),
+                "test_kappa": best_test_metrics.get("kappa"),
+                "lr": float(optimizer.param_groups[0]["lr"]),
+                "final_test": True,
+            }
+            history.append(final_row)
+            append_jsonl(work_dir / "history.jsonl", final_row)
     if best_metrics:
         save_final_metrics(
             session,
@@ -421,13 +501,15 @@ def _train_torch(
             "dataset_version_id": version.id,
             "selection_mode": selection_mode,
             "val_is_train": bool(val_is_train),
+            "preprocessing": transform_metadata(preprocessing),
+            "class_ids": class_ids,
         },
     )
 
     return {
         "metrics": best_metrics,
         "best_epoch": best_epoch,
-        "epochs_ran": len(history),
+        "epochs_ran": epochs_ran,
         "selection_mode": selection_mode,
         "val_is_train": bool(val_is_train),
         "checkpoints": {"best": best_path, "last": last_path},
@@ -435,6 +517,8 @@ def _train_torch(
         "history": history,
         "model_path": best_path,
         "model_kind": "torch",
+        "preprocessing": preprocessing,
+        "class_ids": class_ids,
     }
 
 
@@ -453,8 +537,15 @@ def _train_sklearn(
 ) -> dict:
     import joblib
 
-    pca_components = int(options["pca_components"])
-    prepared = prepare_cube(cube, pca_components, seed=run.seed)
+    requested_pca = int(options["pca_components"])
+    class_ids, num_classes = _class_context(version, gt)
+    _validate_gt_class_ids(gt, class_ids)
+    _validate_split_labels(split_data, num_classes)
+    preprocessing = fit_preprocessing(
+        cube, split_data.train_coords, requested_pca, seed=run.seed
+    )
+    prepared = apply_preprocessing(cube, preprocessing)
+    pca_components = int((preprocessing.get("pca") or {}).get("n_components", 0) or 0)
     train_x = spectra_features(prepared, split_data.train_coords)
     train_y = split_data.train_labels
     test_x = spectra_features(prepared, split_data.test_coords)
@@ -478,10 +569,12 @@ def _train_sklearn(
     model = SVC(class_weight=class_weight, random_state=run.seed, **svc_params)
     print(f"fitting SVM on {len(train_y)} samples ...", flush=True)
     model.fit(train_x, train_y)
+    train_pred = model.predict(train_x)
+    train_metrics = classification_metrics(train_y, train_pred, list(range(num_classes)))
     test_pred = model.predict(test_x)
-    metrics = classification_metrics(test_y, test_pred, list(range(int(version.classes or 0))))
+    metrics = classification_metrics(test_y, test_pred, list(range(num_classes)))
     print(f"SVM test OA={metrics['oa']:.2f} AA={metrics['aa']:.2f} Kappa={metrics['kappa']:.2f}", flush=True)
-    _add_metric(session, run, 1, "train", 0.0, classification_metrics(train_y, model.predict(train_x)), 0.0)
+    _add_metric(session, run, 1, "train", 0.0, train_metrics, 0.0)
     _add_metric(session, run, 1, "test", 0.0, metrics, 0.0)
     # Sessions disable autoflush, so flush the pending test row before
     # save_final_metrics looks it up to enrich per-class/confusion details.
@@ -490,19 +583,24 @@ def _train_sklearn(
     _commit(session)
 
     model_path = work_dir / "best.joblib"
-    num_classes = int(version.classes or (int(np.max(gt)) if gt is not None and gt.size else 0))
-    if num_classes <= 0:
-        num_classes = int(np.max(split_data.train_labels)) + 1
-    # Store the estimator together with the preprocessing contract so inference
-    # can reproduce PCA and validate class/band counts without guessing.
+    # Store the estimator together with the fitted preprocessing transform so
+    # inference reproduces train-only min-max/PCA instead of refitting.
     joblib.dump(
         {
             "model": model,
             "model_kind": "sklearn",
             "model_slug": model_record.slug,
             "bands": int(prepared.shape[2]),
+            "bands_in": int(cube.shape[2]),
             "num_classes": num_classes,
+            "class_ids": class_ids,
             "pca_components": pca_components,
+            "preprocessing": preprocessing,
+            "preprocessing_version": PREPROCESSING_VERSION,
+            "preprocessing_fit": "train_split_labeled_pixels",
+            "run_id": run.id,
+            "source": "platform-native",
+            "created_by": "hsi_platform",
             "seed": run.seed,
             "params": params,
         },
@@ -534,12 +632,14 @@ def _train_sklearn(
             "split_fingerprint": run.split_fingerprint,
             "dataset_version_id": version.id,
             "selection_mode": "final",
+            "preprocessing": transform_metadata(preprocessing),
+            "class_ids": class_ids,
         },
     )
     history = [
         {
             "epoch": 1,
-            "train_oa": classification_metrics(train_y, model.predict(train_x)).get("oa"),
+            "train_oa": train_metrics.get("oa"),
             "test_oa": metrics.get("oa"),
             "test_aa": metrics.get("aa"),
             "test_kappa": metrics.get("kappa"),
@@ -557,6 +657,8 @@ def _train_sklearn(
         "history": history,
         "model_path": model_path,
         "model_kind": "sklearn",
+        "preprocessing": preprocessing,
+        "class_ids": class_ids,
     }
 
 
@@ -599,6 +701,7 @@ def run_training(
         )
 
     # Upload primary artifacts and checkpoints.
+    preprocessing = result.get("preprocessing")
     summary = {
         "metrics": result["metrics"],
         "best_epoch": result["best_epoch"],
@@ -608,9 +711,14 @@ def run_training(
         "model_kind": result["model_kind"],
         "params": params,
         "training": options,
+        "preprocessing": transform_metadata(preprocessing),
+        "class_ids": result.get("class_ids", []),
     }
     write_json(work_dir / "summary.json", summary)
-    write_json(work_dir / "environment.json", collect_environment_snapshot())
+    environment = collect_environment_snapshot()
+    if preprocessing:
+        environment["preprocessing"] = preprocessing
+    write_json(work_dir / "environment.json", environment)
     for filename, kind in [
         ("history.jsonl", "history"),
         ("config.json", "config"),

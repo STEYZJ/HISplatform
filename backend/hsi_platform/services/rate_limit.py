@@ -30,6 +30,8 @@ WINDOW_SECONDS = 60.0
 # 登录相关接口已有专门限流与审计，避免双重 429。
 EXEMPT_PATHS = {
     "/api/health",
+    "/api/health/live",
+    "/api/health/ready",
     "/api/auth/status",
     "/api/auth/login",
     "/api/auth/setup",
@@ -39,6 +41,7 @@ UPLOAD_PATH_MARKERS = (
     "/upload",
     "/upload-archive",
     "/import-package",
+    "/import-bundle",
     "/import-local",
     "datasets/ingest",
 )

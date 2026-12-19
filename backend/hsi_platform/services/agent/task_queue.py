@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from ...db import get_session_factory
 from ...models import AgentTask, utcnow
@@ -105,16 +105,29 @@ class AgentTaskWorker:
         self._stop.clear()
 
     def _reconcile(self) -> None:
+        """Recover tasks left running by a previous worker process.
+
+        尚未超过重试上限的 running 任务重新排队一次，避免单次重启直接丢失任务；
+        已达到上限的标记失败，防止崩溃循环无限重试。
+        """
         Session = get_session_factory()
         with Session() as session:
             rows = session.scalars(
                 select(AgentTask).where(AgentTask.status == "running")
             ).all()
+            changed = False
             for task in rows:
-                task.status = "failed"
-                task.error = "服务重启，任务中断"
-                task.finished_at = utcnow()
-            if rows:
+                changed = True
+                if int(task.attempts or 0) < 2:
+                    task.status = "queued"
+                    task.claimed_at = None
+                    task.started_at = None
+                    task.error = "服务重启，任务已重新排队"
+                else:
+                    task.status = "failed"
+                    task.error = "服务重启，任务中断（已达最大尝试次数）"
+                    task.finished_at = utcnow()
+            if changed:
                 session.commit()
 
     def run_once(self) -> bool:
@@ -128,17 +141,28 @@ class AgentTaskWorker:
             )
             if task is None:
                 return False
-            task.status = "running"
-            task.attempts = (task.attempts or 0) + 1
-            task.claimed_at = utcnow()
-            task.started_at = utcnow()
-            task.error = ""
+            task_id = task.id
             use_personal_llm = False
             if task.created_by is not None:
                 config = get_config(session, int(task.created_by))
                 use_personal_llm = bool(config is not None and config.enabled)
+            now = utcnow()
+            claimed = session.execute(
+                update(AgentTask)
+                .where(AgentTask.id == task_id, AgentTask.status == "queued")
+                .values(
+                    status="running",
+                    attempts=func.coalesce(AgentTask.attempts, 0) + 1,
+                    claimed_at=now,
+                    started_at=now,
+                    error="",
+                    updated_at=now,
+                )
+            )
+            if claimed.rowcount != 1:
+                session.rollback()
+                return False
             session.commit()
-            task_id = task.id
         try:
             if use_personal_llm:
                 result = run_personal_task(task_id)

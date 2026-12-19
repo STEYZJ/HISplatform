@@ -20,7 +20,7 @@ import { Switch } from "@/components/base/switch/switch";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { DeleteConfirmDialog } from "@/src/components/DeleteConfirmDialog";
 import { AiWorkflowButton } from "@/src/components/agent/AiWorkflowButton";
-import { EmptyState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, KeyValueTable, SectionHeader, Surface } from "@/src/components/ui";
 import { Tag } from "@/src/components/Tag";
 import { PaperEditDialog } from "@/src/components/papers/PaperEditDialog";
 import { PAPER_STATUS_OPTIONS } from "@/src/components/papers/meta";
@@ -39,8 +39,9 @@ export default function PaperDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [patching, setPatching] = useState(false);
 
-  const { data: paper, isLoading, isError } = useQuery({
+  const { data: paper, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["paper", paperId],
     queryFn: () => api.paper(paperId),
     enabled: Number.isFinite(paperId),
@@ -66,12 +67,16 @@ export default function PaperDetailPage() {
   };
 
   const patch = async (payload: Record<string, unknown>, message?: string) => {
+    if (patching) return;
+    setPatching(true);
     try {
       await api.updatePaper(paperId, payload);
       if (message) toast(message);
       refresh();
-    } catch (error) {
-      toast(`操作失败：${(error as Error).message}`);
+    } catch (err) {
+      toast.error(`操作失败：${(err as Error).message}`);
+    } finally {
+      setPatching(false);
     }
   };
 
@@ -103,6 +108,26 @@ export default function PaperDetailPage() {
     }
   };
 
+  if (isError) {
+    return (
+      <AppFrame title="论文详情" eyebrow="论文库">
+        <Surface>
+          <ErrorState
+            title="加载论文失败"
+            error={error}
+            onRetry={() => refetch()}
+            action={(
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="secondary" onClick={() => refetch()}>重试</Button>
+                <Button variant="secondary" onClick={() => navigate("/papers")}>返回论文库</Button>
+              </div>
+            )}
+          />
+        </Surface>
+      </AppFrame>
+    );
+  }
+
   if (isLoading) {
     return (
       <AppFrame title="论文详情" eyebrow="论文库">
@@ -111,7 +136,7 @@ export default function PaperDetailPage() {
     );
   }
 
-  if (isError || !paper) {
+  if (!paper) {
     return (
       <AppFrame title="论文详情" eyebrow="论文库">
         <EmptyState
@@ -140,8 +165,8 @@ export default function PaperDetailPage() {
             aria-label={paper.favorite ? "取消收藏" : "收藏论文"}
             aria-pressed={paper.favorite}
             className={paper.favorite ? "text-status-yellow-primary" : undefined}
-            disabled={!canEdit}
-            onClick={() => patch({ favorite: !paper.favorite })}
+            disabled={!canEdit || patching}
+            onClick={() => void patch({ favorite: !paper.favorite })}
           />
           {paper.file_url && (
             <ButtonLink
@@ -210,10 +235,11 @@ export default function PaperDetailPage() {
             <SegmentedControl
               aria-label="阅读状态"
               selectedKeys={new Set([paper.status])}
+              isDisabled={!canEdit || patching}
               onSelectionChange={(keys) => {
                 const next = [...keys][0];
-                if (next && canEdit) {
-                  patch({ status: String(next) as PaperStatus }, "阅读状态已更新");
+                if (next && canEdit && !patching) {
+                  void patch({ status: String(next) as PaperStatus }, "阅读状态已更新");
                 }
               }}
             >
@@ -223,14 +249,17 @@ export default function PaperDetailPage() {
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
+            {!canEdit && (
+              <p className="text-caption-1-medium text-text-tertiary">当前账号是只读角色，不能修改阅读状态。</p>
+            )}
             <div className="flex items-center justify-between gap-3 border-t border-separator-border pt-3">
               <span className="text-body-regular text-text-secondary">收藏这篇论文</span>
               <Switch
                 size="sm"
                 isSelected={paper.favorite}
-                onChange={(value) => patch({ favorite: value })}
+                onChange={(value) => void patch({ favorite: value })}
                 aria-label="收藏这篇论文"
-                isDisabled={!canEdit}
+                isDisabled={!canEdit || patching}
               />
             </div>
             <div className="flex flex-wrap gap-1.5">

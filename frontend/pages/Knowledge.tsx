@@ -6,7 +6,7 @@ import { AppFrame } from "@/src/layout/AppFrame";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
-import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
+import { ErrorState, SectionHeader, Surface } from "@/src/components/ui";
 import { KnowledgeDetails } from "@/src/components/knowledge/KnowledgeDetails";
 import { KnowledgeEntityIndex } from "@/src/components/knowledge/KnowledgeEntityIndex";
 import { KnowledgeGraphCanvas } from "@/src/components/knowledge/KnowledgeGraphCanvas";
@@ -23,7 +23,7 @@ export default function KnowledgePage() {
     () => new Set(KNOWLEDGE_TYPES),
   );
 
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ["knowledge-graph"],
     queryFn: api.knowledgeGraph,
     staleTime: 0,
@@ -83,7 +83,11 @@ export default function KnowledgePage() {
         </>
       )}
     >
-      {isLoading ? (
+      {isError ? (
+        <Surface>
+          <ErrorState title="知识图谱加载失败" error={error} onRetry={() => refetch()} />
+        </Surface>
+      ) : isLoading ? (
         <Surface>
           <div className="flex flex-col items-center gap-2 py-20 text-center">
             <div className="text-body-large-medium text-text-primary">正在构建知识图谱…</div>
@@ -92,12 +96,10 @@ export default function KnowledgePage() {
             </p>
           </div>
         </Surface>
-      ) : isError || !data ? (
-        <EmptyState
-          title="知识图谱加载失败"
-          description="请稍后重试，或确认论文库中已有文献。"
-          action={<Button variant="secondary" onClick={() => refetch()}>重试</Button>}
-        />
+      ) : !data ? (
+        <Surface>
+          <ErrorState title="知识图谱加载失败" onRetry={() => refetch()} />
+        </Surface>
       ) : (
         <>
           <Surface className="flex flex-col gap-3">

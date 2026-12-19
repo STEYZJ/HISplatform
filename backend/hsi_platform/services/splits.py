@@ -16,6 +16,7 @@ from ..config import PROJECT_ROOT
 from ..models import DatasetVersion, Split
 from ..utils import read_json
 from .datasets import load_cube_gt, load_mask_array, find_split_mask
+from .dataset_reader import class_ids_from_counts, class_index_map
 from .files import register_stored
 from .records import set_split_metadata
 from .object_store import ObjectStore, get_object_store
@@ -87,6 +88,7 @@ def build_reference_split(gt: np.ndarray, dataset_slug: str, seed: int) -> Split
     test_counts = {int(k): v for k, v in (protocol.get("test_counts") or {}).items()}
     rng = np.random.default_rng(seed)
     class_ids = sorted(int(v) for v in np.unique(gt) if int(v) > 0)
+    label_map = class_index_map(class_ids)
     train_coords_list, val_coords_list, test_coords_list = [], [], []
     train_labels_list, val_labels_list, test_labels_list = [], [], []
     class_stats = []
@@ -111,7 +113,7 @@ def build_reference_split(gt: np.ndarray, dataset_slug: str, seed: int) -> Split
         train = shuffled[:train_count]
         val = shuffled[train_count : train_count + val_count]
         test = shuffled[train_count + val_count : train_count + val_count + test_count]
-        label = class_id - 1
+        label = label_map[class_id]
         train_coords_list.append(train.astype(np.int32, copy=False))
         train_labels_list.append(np.full(len(train), label, dtype=np.int64))
         if len(val):
@@ -181,6 +183,7 @@ def build_stratified_fixed_count_split(
         raise ValueError("train_count_per_class must be positive")
     rng = np.random.default_rng(seed)
     class_ids = sorted(int(v) for v in np.unique(gt) if int(v) > 0)
+    label_map = class_index_map(class_ids)
     positions_by_class: dict[int, np.ndarray] = {}
     pools: list[int] = []
     for class_id in class_ids:
@@ -205,7 +208,7 @@ def build_stratified_fixed_count_split(
         vc = min(vc, max(0, len(remaining) - 1))
         val = remaining[:vc]
         test = remaining[vc:]
-        label = class_id - 1
+        label = label_map[class_id]
         train_c.append(train.astype(np.int32, copy=False))
         train_l.append(np.full(len(train), label, dtype=np.int64))
         if len(val):
@@ -255,6 +258,7 @@ def build_stratified_ratio_split(
         raise ValueError("train_ratio must be in (0, 1)")
     rng = np.random.default_rng(seed)
     class_ids = sorted(int(v) for v in np.unique(gt) if int(v) > 0)
+    label_map = class_index_map(class_ids)
     train_c, val_c, test_c = [], [], []
     train_l, val_l, test_l = [], [], []
     class_stats = []
@@ -274,7 +278,7 @@ def build_stratified_ratio_split(
             n_test = min(n_test, max(0, n - n_train - n_val))
             test = shuffled[n_train + n_val:n_train + n_val + n_test]
         train, val = shuffled[:n_train], shuffled[n_train:n_train + n_val]
-        label = class_id - 1
+        label = label_map[class_id]
         train_c.append(train.astype(np.int32, copy=False))
         train_l.append(np.full(len(train), label, dtype=np.int64))
         if len(val):
@@ -323,6 +327,7 @@ def build_explicit_counts_split(
     """Split each class by explicit train/val/test counts (0-based output labels)."""
     rng = np.random.default_rng(seed)
     class_ids = sorted(int(v) for v in np.unique(gt) if int(v) > 0)
+    label_map = class_index_map(class_ids)
     train_c, val_c, test_c = [], [], []
     train_l, val_l, test_l = [], [], []
     class_stats = []
@@ -347,7 +352,7 @@ def build_explicit_counts_split(
         train = shuffled[:train_count]
         val = shuffled[train_count:train_count + val_count]
         test = shuffled[train_count + val_count:train_count + val_count + test_count]
-        label = class_id - 1
+        label = label_map[class_id]
         train_c.append(train.astype(np.int32, copy=False))
         train_l.append(np.full(len(train), label, dtype=np.int64))
         if len(val):
@@ -392,13 +397,32 @@ def build_predefined_split(
         raise FileNotFoundError(f"Predefined Train{sample_size}/Test{sample_size} masks not found")
     train_mask = load_mask_array(session, train_item, store)
     test_mask = load_mask_array(session, test_item, store)
+    class_ids = class_ids_from_counts(version.class_counts)
+    if not class_ids:
+        class_ids = sorted(
+            int(v)
+            for v in np.unique(np.concatenate([train_mask, test_mask]))
+            if int(v) > 0
+        )
+    label_map = class_index_map(class_ids)
 
     def mask_to_coords(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         pos = np.where(mask > 0)
         if len(pos) != 2 or pos[0].size == 0:
             return empty_coords(), empty_labels()
         coords = np.stack(pos, axis=1).astype(np.int32)
-        labels = mask[pos].astype(np.int64) - 1
+        original = mask[pos]
+        label_values = []
+        for raw in np.unique(original):
+            original_id = int(raw)
+            if original_id not in label_map:
+                raise ValueError(
+                    f"Predefined split mask contains class id {original_id} not present in "
+                    f"dataset version class ids {class_ids}"
+                )
+            label_values.append(original_id)
+        mapped_lookup = {cid: label_map[cid] for cid in label_values}
+        labels = np.vectorize(mapped_lookup.__getitem__, otypes=[np.int64])(original.astype(np.int64))
         return coords, labels
 
     train_coords, train_labels = mask_to_coords(train_mask)
@@ -409,7 +433,6 @@ def build_predefined_split(
     else:
         val_coords, val_labels = empty_coords(), empty_labels()
         val_source = "none"
-    class_ids = sorted(int(v) for v in np.unique(np.concatenate([train_mask, test_mask])) if int(v) > 0)
     metadata = {
         "dataset": version.dataset_id,
         "split_mode": "predefined",
@@ -420,9 +443,9 @@ def build_predefined_split(
         "class_stats": [
             {
                 "class_id": cid,
-                "train_count": int(np.sum(train_labels == cid - 1)),
-                "val_count": int(np.sum(val_labels == cid - 1)),
-                "test_count": int(np.sum(test_labels == cid - 1)),
+                "train_count": int(np.sum(train_labels == label_map[cid])),
+                "val_count": int(np.sum(val_labels == label_map[cid])),
+                "test_count": int(np.sum(test_labels == label_map[cid])),
             }
             for cid in class_ids
         ],

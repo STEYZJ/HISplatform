@@ -10,7 +10,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/mo
 import { Tabs, Tab, TabList, TabPanel } from "@/components/base/tabs/tabs";
 import { RunsTable, defaultSortDirection, type RunsSort, type RunsSortKey } from "@/src/components/RunsTable";
 import { EMPTY_RUN_FILTERS, RunFilterBar, runFilterParams, type RunFilterState } from "@/src/components/RunFilterBar";
-import { EmptyState, SectionHeader, Surface } from "@/src/components/ui";
+import { EmptyState, ErrorState, SectionHeader, Surface } from "@/src/components/ui";
 import { formatMetric } from "@/lib/format";
 
 const PAGE_SIZE = 50;
@@ -78,14 +78,14 @@ export default function RunsPage() {
       setDeleting(false);
     }
   };
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["runs", filters, page, sort],
     queryFn: () => api.runs(runFilterParams(filters, PAGE_SIZE, page * PAGE_SIZE, sort)),
     refetchInterval: (q) => (q.state.data?.items?.some((item) => ["running", "queued"].includes(item.status)) ? 5000 : false),
   });
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const { data: groups } = useQuery({ queryKey: ["groups"], queryFn: api.groups });
+  const { data: groups, isLoading: groupsLoading, isError: groupsError, error: groupsErrorDetail, refetch: refetchGroups } = useQuery({ queryKey: ["groups"], queryFn: api.groups });
 
   const handleImportBundle = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -154,7 +154,9 @@ export default function RunsPage() {
             <RunFilterBar filters={filters} onChange={(next) => { setFilters(next); setPage(0); setSelectedIds(new Set()); }} />
           </Surface>
           <Surface>
-            {isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? (
+            {isError ? (
+              <ErrorState title="加载实验失败" error={error} onRetry={() => refetch()} />
+            ) : isLoading ? <div className="py-16 text-center text-text-tertiary">加载实验…</div> : data?.items.length ? (
               <RunsTable
                 runs={data.items}
                 sort={sort}
@@ -195,7 +197,13 @@ export default function RunsPage() {
           </Surface>
         </TabPanel>
         <TabPanel id="groups" className="flex flex-col gap-4">
-          {groups?.length ? groups.map((group) => (
+          {groupsError ? (
+            <Surface>
+              <ErrorState title="加载实验组失败" error={groupsErrorDetail} onRetry={() => refetchGroups()} />
+            </Surface>
+          ) : groupsLoading ? (
+            <Surface><div className="py-16 text-center text-text-tertiary">加载实验组…</div></Surface>
+          ) : groups?.length ? groups.map((group) => (
             <Surface key={group.id}>
               <SectionHeader
                 title={<Link to={`/groups/${group.id}`} className="hover:text-accent-400">{group.name}</Link>}

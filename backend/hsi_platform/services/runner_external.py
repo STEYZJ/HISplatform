@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from sqlalchemy.orm import Session
 
-from ..models import Artifact, Checkpoint, DatasetVersion, FileRecord, ModelRegistry, Run, utcnow
+from ..models import Artifact, Checkpoint, DatasetVersion, FileRecord, ModelRegistry, Run, Split, decode_value, utcnow
 from ..training.metrics import classification_metrics
 from ..training.trainer import _add_metric, _commit
 from ..utils import json_safe, write_json
@@ -27,11 +27,13 @@ from .adapters import (
     parse_log_result,
     parse_result,
 )
+from .dataset_reader import class_ids_from_counts, class_ids_from_gt, map_original_to_internal
 from .datasets import load_cube_gt, materialize_external_root
 from .files import put_path_as_file
 from .object_store import ObjectStore
 from .preview import classification_map_png
 from .records import save_final_metrics, set_run_summary
+from .splits import load_split_record
 
 
 def _upload(
@@ -851,17 +853,83 @@ def run_external_inference(
         np.save(canonical_labels, labels)
         classification_map = work_dir / "classification_map.png"
         classification_map.write_bytes(classification_map_png(labels))
-        metrics: dict = {}
-        if gt is not None:
-            truth = np.asarray(gt, dtype=np.int64).ravel() - 1
-            pred = np.asarray(labels, dtype=np.int64).ravel() - 1
-            valid = (truth >= 0) & (pred >= 0)
-            if valid.any():
-                metrics = classification_metrics(
-                    truth[valid], pred[valid], list(range(num_classes))
+        # 与原生推理保持同一评测语义：只有显式/继承的 runtime split_id 才计算并
+        # 保存可对比的标准 test 指标；否则全图指标仅作为 full_scene_metrics 参考，
+        # 不写入标准 test 指标、对比或排行榜。
+        runtime_params = {
+            row.key: decode_value(row.value_text, row.value_type)
+            for row in getattr(run, "param_rows", []) or []
+            if getattr(row, "section", None) == "runtime"
+        }
+        raw_split_id = runtime_params.get("split_id", runtime_params.get("evaluation_split_id"))
+        split = None
+        split_data = None
+        if raw_split_id not in (None, ""):
+            try:
+                split_id = int(raw_split_id)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"推理 run 的 split_id 无效：{raw_split_id!r}") from exc
+            split = session.get(Split, split_id)
+            if split is None:
+                raise ValueError(f"推理评估 split #{split_id} 不存在")
+            if split.dataset_version_id != version.id:
+                raise ValueError(
+                    f"推理评估 split #{split_id} 不属于数据集版本 #{version.id}"
                 )
-                save_final_metrics(session, run, 1, "test", metrics)
-                write_json(work_dir / "summary_metrics.json", metrics)
+            split_data = load_split_record(session, split, store)
+
+        class_ids = class_ids_from_counts(version.class_counts)
+        if not class_ids and gt is not None:
+            class_ids = class_ids_from_gt(gt)
+        if not class_ids:
+            class_ids = list(range(1, num_classes + 1))
+
+        metrics: dict = {}
+        full_scene_metrics: dict = {}
+        eval_info: dict = {"evaluation_scope": "full_scene", "test_samples": 0}
+        if split is not None and split_data is not None:
+            coords = np.asarray(split_data.test_coords, dtype=np.int64)
+            truth = np.asarray(split_data.test_labels, dtype=np.int64)
+            if truth.size == 0:
+                raise ValueError(f"推理评估 split #{split.id} 的 test 集为空，无法计算指标")
+            h, w = labels.shape[:2]
+            if (
+                coords[:, 0].min() < 0
+                or coords[:, 0].max() >= h
+                or coords[:, 1].min() < 0
+                or coords[:, 1].max() >= w
+            ):
+                raise ValueError(f"split #{split.id} 的 test 像元坐标超出数据集空间范围")
+            pred = labels[coords[:, 0], coords[:, 1]].astype(np.int64) - 1
+            if int(pred.min()) < 0:
+                raise ValueError(f"split #{split.id} 的部分 test 像元未被当前推理标签图覆盖")
+            if int(truth.min()) < 0 or int(truth.max()) >= num_classes:
+                raise ValueError(f"split #{split.id} 的 test 标签超出类别数范围")
+            metrics = classification_metrics(truth, pred, list(range(num_classes)))
+            save_final_metrics(session, run, 1, "test", metrics)
+            write_json(work_dir / "summary_metrics.json", metrics)
+            eval_info = {
+                "evaluation_scope": "test_split",
+                "split_id": split.id,
+                "split_fingerprint": split.fingerprint,
+                "test_samples": int(truth.size),
+            }
+        elif gt is not None and labels.size:
+            truth_all = map_original_to_internal(gt, class_ids)
+            pred_all = labels.astype(np.int64) - 1
+            valid = (truth_all >= 0) & (pred_all >= 0) & (pred_all < num_classes)
+            if bool(valid.any()):
+                full_scene_metrics = classification_metrics(
+                    truth_all[valid], pred_all[valid], list(range(num_classes))
+                )
+            eval_info = {
+                "evaluation_scope": "full_scene",
+                "test_samples": 0,
+                "metrics_note": (
+                    "未指定 split_id：全图指标仅作为 full_scene_metrics 参考保存，"
+                    "不写入标准 test 指标、对比或排行榜"
+                ),
+            }
         pixels = int(np.count_nonzero(labels > 0))
         summary = {
             **summary_common,
@@ -871,7 +939,10 @@ def run_external_inference(
             "labels_file": _relative_display_path(labels_path, work_dir),
             "labels_path": _relative_display_path(labels_path, work_dir),
             "map_file": _relative_display_path(classification_map, work_dir),
+            **eval_info,
         }
+        if full_scene_metrics:
+            summary["full_scene_metrics"] = full_scene_metrics
         write_json(work_dir / "summary.json", summary)
         _upload(session, run, store, canonical_labels, "classification_labels")
         _upload(session, run, store, classification_map, "classification_map")

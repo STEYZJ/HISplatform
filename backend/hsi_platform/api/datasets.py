@@ -25,6 +25,7 @@ from ..services.dataset_archives import (
     is_dataset_archive,
 )
 from ..services.dataset_ingest import discover_dataset_dirs, ingest_all, ingest_dataset_dir
+from ..services.dataset_reader import align_class_names_to_ids
 from ..services.files import cleanup_orphan_files
 from ..services.object_store import get_object_store
 from ..services.quotas import ensure_storage_quota
@@ -39,7 +40,7 @@ router = APIRouter(prefix="/api", tags=["datasets"])
 
 def _get_dataset(session: Session, dataset_id: int) -> Dataset:
     dataset = session.get(Dataset, dataset_id)
-    if dataset is None:
+    if dataset is None or dataset.deleted_at is not None:
         raise HTTPException(404, "Dataset not found")
     return dataset
 
@@ -47,6 +48,9 @@ def _get_dataset(session: Session, dataset_id: int) -> Dataset:
 def _get_version(session: Session, version_id: int) -> DatasetVersion:
     version = session.get(DatasetVersion, version_id)
     if version is None:
+        raise HTTPException(404, "Dataset version not found")
+    dataset = session.get(Dataset, version.dataset_id)
+    if dataset is None or dataset.deleted_at is not None:
         raise HTTPException(404, "Dataset version not found")
     return version
 
@@ -310,7 +314,8 @@ def patch_dataset(dataset_id: int, payload: DatasetPatch, session: Session = Dep
         if latest and latest.classes and len(payload.class_names) != latest.classes:
             raise HTTPException(400, f"Expected {latest.classes} class names")
         if latest:
-            fill_dataset_classes(session, latest, payload.class_names, latest.class_counts)
+            aligned_names = align_class_names_to_ids(payload.class_names, latest.class_counts)
+            fill_dataset_classes(session, latest, aligned_names, latest.class_counts)
     session.commit()
     return dataset_summary(session, dataset, include_versions=True)
 

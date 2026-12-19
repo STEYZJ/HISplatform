@@ -841,3 +841,86 @@ def test_chat_auth_disabled_returns_400(isolated_platform):
         assert "多用户认证" in response.json()["detail"]
         created = client.post("/api/agent/chat/sessions", json={})
         assert created.status_code == 400, created.text
+
+
+def test_task_kind_controlled_cli_and_restart_requeue(isolated_platform, monkeypatch):
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.models import AgentTask
+    from hsi_platform.services.agent import personal_agent, task_queue
+
+    root = isolated_platform
+    calls: list[list[str]] = []
+
+    class Completed:
+        returncode = 0
+        stdout = "{}"
+        stderr = ""
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        return Completed()
+
+    monkeypatch.setattr(personal_agent.subprocess, "run", fake_run)
+    # 默认/聊天仍拒绝写入子命令
+    denied = personal_agent.execute_tool(
+        "run_cli",
+        {"args": ["papers", "enrich", "--id", "1"]},
+        root_dir=root,
+    )
+    assert denied["ok"] is False
+    # 指定 literature 任务类型时才允许受控补全/应用，且参数必须合法
+    allowed = personal_agent.execute_tool(
+        "run_cli",
+        {"args": ["papers", "enrich", "--id", "1"]},
+        root_dir=root,
+        task_kind="literature",
+    )
+    assert allowed["ok"] is True
+    assert calls and calls[-1][-4:] == ["papers", "enrich", "--id", "1"]
+    bad_fields = personal_agent.execute_tool(
+        "run_cli",
+        {"args": ["papers", "apply", "--id", "1", "--fields", "@README.md"]},
+        root_dir=root,
+        task_kind="literature",
+    )
+    assert bad_fields["ok"] is False
+    bad_bridge = personal_agent.execute_tool(
+        "run_cli",
+        {"args": ["datasets", "bridge", "--dataset-id", "1"]},
+        root_dir=root,
+        task_kind="dataset_bridge",
+    )
+    assert bad_bridge["ok"] is False
+
+    # 服务重启时 running 且 attempts<2 的任务重新排队，达到上限则失败
+    session = get_session_factory()()
+    try:
+        requeue = AgentTask(
+            kind="literature",
+            title="requeue",
+            status="running",
+            attempts=1,
+        )
+        failed = AgentTask(
+            kind="literature",
+            title="failed",
+            status="running",
+            attempts=2,
+        )
+        session.add_all([requeue, failed])
+        session.commit()
+        requeue_id, failed_id = requeue.id, failed.id
+    finally:
+        session.close()
+    worker = task_queue.AgentTaskWorker()
+    worker._reconcile()
+    session = get_session_factory()()
+    try:
+        requeue = session.get(AgentTask, requeue_id)
+        failed = session.get(AgentTask, failed_id)
+        assert requeue.status == "queued"
+        assert requeue.claimed_at is None
+        assert failed.status == "failed"
+        assert "最大尝试次数" in failed.error
+    finally:
+        session.close()

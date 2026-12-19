@@ -1,4 +1,5 @@
 [Service]
+UMask=0077
 # 使用独立 hisplatform-worker.service 时，API 进程不再启动内置调度器，
 # 避免重复调度；两个进程仍通过 var/worker.lock 互斥。
 Environment=HISPLATFORM_EMBEDDED_SCHEDULER=false

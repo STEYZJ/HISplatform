@@ -12,8 +12,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, or_, select, update
+from sqlalchemy.orm import Session, selectinload
 
 from ..config import get_settings
 from ..db import get_db, get_session_factory
@@ -33,7 +33,7 @@ from ..models import (
     decode_value,
     utcnow,
 )
-from ..schemas import InferenceRequest, RunBatchDelete, RunCreate
+from ..schemas import InferenceRequest, RunBatchDelete, RunCreate, validate_native_training_params
 from ..services.adapters import capability_truthy, load_adapter
 from ..services.agent.agent_datasets import load_bridge
 from ..services.auth import require_admin, require_user
@@ -240,7 +240,14 @@ def list_runs(
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_db),
 ):
-    stmt = select(Run)
+    stmt = select(Run).options(
+        selectinload(Run.param_rows),
+        selectinload(Run.tag_rows),
+        selectinload(Run.summary_record),
+        selectinload(Run.split),
+        selectinload(Run.metric_rows).selectinload(RunMetric.class_rows),
+        selectinload(Run.confusion_rows),
+    )
     count_stmt = select(func.count(Run.id))
     conditions = []
     if status:
@@ -372,7 +379,12 @@ def create_runs(payload: RunCreate, session: Session = Depends(get_db), user=Dep
     _validate_model_dataset(session, model, version)
 
     params = {**(model.defaults or {}), **(payload.params or {})}
-    if model.source_type == "external":
+    if model.source_type == "native":
+        try:
+            validate_native_training_params(params)
+        except ValueError as exc:
+            raise HTTPException(400, f"Invalid parameters: {exc}") from exc
+    elif model.source_type == "external":
         spec = load_adapter(model.slug)
         if spec is not None:
             try:
@@ -473,7 +485,12 @@ def create_sweep(
     resolved_combos: list[dict[str, Any]] = []
     for combination in combinations:
         combo_params = {**base_params, **combination}
-        if external_spec is not None:
+        if model.source_type == "native":
+            try:
+                validate_native_training_params(combo_params)
+            except ValueError as exc:
+                raise HTTPException(400, f"Invalid parameters: {exc}") from exc
+        elif external_spec is not None:
             try:
                 combo_params = external_spec.validate_params(combo_params)
             except Exception as exc:
@@ -659,14 +676,35 @@ def cancel_run(run_id: int, session: Session = Depends(get_db)):
         raise HTTPException(404, "Run not found")
     if run.status in TERMINAL:
         return {"ok": True, "status": run.status}
-    run.cancel_requested = True
-    run.updated_at = utcnow()
-    if run.status == "queued":
-        run.status = "cancelled"
-        run.finished_at = utcnow()
+    # Conditional queued -> cancelled transition avoids racing the scheduler's
+    # queued -> starting claim (whichever conditional UPDATE wins is authoritative).
+    result = session.execute(
+        update(Run)
+        .where(Run.id == run_id, Run.status == "queued")
+        .values(
+            status="cancelled",
+            cancel_requested=True,
+            finished_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if int(result.rowcount or 0) == 1:
+        session.commit()
+        get_scheduler().wake()
+        return {"ok": True, "status": "cancelled"}
+    session.execute(
+        update(Run)
+        .where(Run.id == run_id, Run.status.notin_(tuple(TERMINAL)))
+        .values(cancel_requested=True, updated_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
     session.commit()
+    session.expire_all()
+    current = session.get(Run, run_id)
+    status = current.status if current is not None else run.status
     get_scheduler().wake()
-    return {"ok": True, "status": run.status}
+    return {"ok": True, "status": status}
 
 
 @router.post("/runs/{run_id}/retry")
@@ -680,6 +718,8 @@ def retry_run(
         raise HTTPException(404, "Run not found")
     owner_id = getattr(user, "id", None) or parent.owner_id
     ensure_run_concurrency(session, owner_id, additional_runs=1)
+    if parent.status in {"queued", "starting", "running", "cancelling"}:
+        raise HTTPException(409, "运行中或排队中的实验不能重试，请先取消并等待结束")
     run = Run(
         name=f"{parent.name} (retry)",
         kind=parent.kind,
@@ -861,6 +901,11 @@ def create_inference_run(
     version = session.get(DatasetVersion, version_id)
     if version is None:
         raise HTTPException(404, "Dataset version not found")
+    eval_split_id = payload.split_id
+    if eval_split_id is not None:
+        eval_split = session.get(Split, eval_split_id)
+        if eval_split is None or eval_split.dataset_version_id != version.id:
+            raise HTTPException(400, "Split does not belong to the selected dataset version")
     owner_id = getattr(user, "id", None) or parent.owner_id
     ensure_run_concurrency(session, owner_id, additional_runs=1)
     run = Run(
@@ -868,7 +913,7 @@ def create_inference_run(
         kind="inference",
         parent_run_id=parent.id,
         dataset_version_id=version.id,
-        split_id=parent.split_id,
+        split_id=eval_split_id if eval_split_id is not None else parent.split_id,
         model_id=parent.model_id,
         checkpoint_id=checkpoint.id,
         owner_id=owner_id,
@@ -888,7 +933,11 @@ def create_inference_run(
         session,
         run,
         "runtime",
-        {"checkpoint_id": checkpoint.id, "labeled_only": labeled_only},
+        {
+            "checkpoint_id": checkpoint.id,
+            "labeled_only": labeled_only,
+            "split_id": eval_split_id,
+        },
     )
     set_run_tags(session, run, list(parent.tags or []) + ["inference"])
     session.commit()

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { RiDeleteBinLine, RiDownload2Line, RiEditLine, RiStackLine } from "@remixicon/react";
+import { RiDeleteBinLine, RiDownload2Line, RiEditLine, RiEyeLine, RiStackLine } from "@remixicon/react";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { Button } from "@/components/base/buttons/button";
 import { formatDateTime, formatMetric, metricTone } from "@/lib/format";
@@ -21,6 +21,7 @@ function formatParams(params: Record<string, unknown> | undefined): string {
 
 export function AssetTable({
   assets,
+  onView,
   onRename,
   onDelete,
   compact = false,
@@ -29,6 +30,7 @@ export function AssetTable({
   canDelete = false,
 }: {
   assets: ModelAsset[];
+  onView?: (asset: ModelAsset) => void;
   onRename: (asset: ModelAsset) => void;
   onDelete?: (asset: ModelAsset) => void;
   compact?: boolean;
@@ -79,7 +81,8 @@ export function AssetTable({
             <TableCell className="whitespace-nowrap text-right text-caption-1-medium text-text-tertiary">{formatDateTime(asset.created_at)}</TableCell>
             <TableCell>
               <div className="flex items-center gap-1">
-                {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>重命名</Button>}
+                {onView && <Button size="small" variant="secondary" leadingIcon={RiEyeLine} onClick={() => onView(asset)}>详情</Button>}
+                {canManage && <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onRename(asset)}>编辑</Button>}
                 {canDelete && onDelete && (
                   <Button
                     size="small"

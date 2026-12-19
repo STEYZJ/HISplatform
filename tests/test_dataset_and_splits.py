@@ -1,8 +1,16 @@
 from __future__ import annotations
 
-import numpy as np
+import json
 
-from hsi_platform.services.dataset_reader import detect_cube_and_gt, load_array_file, dataset_metadata
+import numpy as np
+import pytest
+
+from hsi_platform.services.dataset_reader import (
+    align_class_names_to_ids,
+    dataset_metadata,
+    detect_cube_and_gt,
+    load_array_file,
+)
 from hsi_platform.services.splits import (
     build_explicit_counts_split,
     build_reference_split,
@@ -93,3 +101,126 @@ def test_explicit_counts_split_rejects_overflow():
     else:
         raise AssertionError("overflow should raise ValueError")
 
+
+
+def test_detect_cube_and_gt_rejects_spatial_mismatch(tmp_path):
+    from scipy.io import savemat
+
+    cube = np.random.default_rng(0).normal(size=(16, 16, 5)).astype(np.float32)
+    gt = np.zeros((8, 8), dtype=np.uint8)
+    gt[1:4, 1:4] = 1
+    gt[4:7, 4:7] = 2
+    savemat(tmp_path / "bad_cube.mat", {"cube": cube})
+    savemat(tmp_path / "bad_gt.mat", {"gt": gt})
+    loaded = [load_array_file(path) for path in sorted(tmp_path.glob("*.mat"))]
+    with pytest.raises(ValueError, match="spatial shape"):
+        detect_cube_and_gt(loaded)
+
+
+def test_ingest_rejects_gt_spatial_mismatch(isolated_platform, tmp_path):
+    from scipy.io import savemat
+    from sqlalchemy import select
+
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.models import Dataset, DatasetVersion
+    from hsi_platform.services.dataset_ingest import ingest_dataset_dir
+
+    root = tmp_path / "bad_ingest"
+    root.mkdir()
+    cube = np.random.default_rng(0).normal(size=(16, 16, 5)).astype(np.float32)
+    gt = np.zeros((8, 8), dtype=np.uint8)
+    gt[1:3, 1:3] = 1
+    gt[4:6, 4:6] = 2
+    savemat(root / "cube.mat", {"cube": cube})
+    savemat(root / "gt.mat", {"gt": gt})
+    session = get_session_factory()()
+    try:
+        with pytest.raises(ValueError, match="spatial shape"):
+            ingest_dataset_dir(session, root, slug="BadShape", name="BadShape")
+        session.rollback()
+        assert session.scalars(select(DatasetVersion)).all() == []
+        assert session.scalars(select(Dataset)).all() == []
+    finally:
+        session.close()
+
+
+def test_noncontiguous_gt_ids_map_to_contiguous_internal_labels():
+    from hsi_platform.services.splits import load_split_npz_bytes, split_npz_bytes
+
+    gt = np.zeros((12, 12), dtype=np.uint8)
+    gt[1:4, 1:6] = 1
+    gt[4:7, 1:6] = 2
+    gt[7:10, 1:6] = 5
+    meta = dataset_metadata(np.zeros((12, 12, 3), dtype=np.float32), gt)
+    assert meta["classes"] == 3
+    assert meta["class_ids"] == [1, 2, 5]
+    assert meta["class_counts"] == {"1": 15, "2": 15, "5": 15}
+    sparse_names = align_class_names_to_ids(["A", "B", "C"], meta["class_counts"])
+    assert sparse_names[0] == "A" and sparse_names[1] == "B" and sparse_names[4] == "C"
+    expected = {1: 0, 2: 1, 5: 2}
+    splits = [
+        build_stratified_ratio_split(gt, 0.3, seed=1, val_ratio=0.2),
+        build_stratified_fixed_count_split(gt, 2, seed=1, val_ratio=0.2, use_train_as_val=False),
+        build_explicit_counts_split(
+            gt, {1: 2, 2: 2, 5: 2}, {1: 1, 2: 1, 5: 1}, {1: 2, 2: 2, 5: 2}, seed=1
+        ),
+    ]
+    for split in splits:
+        for coords, labels in (
+            (split.train_coords, split.train_labels),
+            (split.val_coords, split.val_labels),
+            (split.test_coords, split.test_labels),
+        ):
+            assert int(labels.min()) >= 0
+            assert int(labels.max()) <= 2
+            for (row, col), label in zip(coords, labels):
+                assert expected[int(gt[row, col])] == int(label)
+        assert all(item["class_id"] in expected for item in split.metadata["class_stats"])
+        restored = load_split_npz_bytes(split_npz_bytes(split))
+        assert restored.train_labels.min() >= 0 and restored.train_labels.max() <= 2
+
+
+def test_materialized_cache_validates_manifest_sizes_and_hashes(
+    isolated_platform, synthetic_dataset
+):
+    from hsi_platform.db import get_session_factory
+    from hsi_platform.services.dataset_ingest import ingest_dataset_dir
+    from hsi_platform.services.datasets import load_cube_gt, version_dir
+
+    session = get_session_factory()()
+    try:
+        version = ingest_dataset_dir(session, synthetic_dataset, slug="ToyCache", name="ToyCache")
+        session.commit()
+        cube, gt, _ = load_cube_gt(session, version)
+        assert cube.shape == (24, 24, 20) and gt is not None
+        cache = version_dir(version)
+        marker = cache / ".materialized.json"
+        assert marker.is_file()
+        manifest = json.loads(marker.read_text(encoding="utf-8"))
+        assert manifest["version_id"] == version.id
+        assert all(int(item["size"]) > 0 for item in manifest["files"])
+        cube_item = next(
+            item for item in version.files if item.role in {"cube", "cube_gt"}
+        )
+        cube_path = cache / cube_item.relative_path
+        original = cube_path.read_bytes()
+
+        # Same manifest but corrupted payload -> recomputed from object storage.
+        cube_path.write_bytes(b"corrupted")
+        restored_cube, _, _ = load_cube_gt(session, version)
+        assert cube_path.read_bytes() == original
+        assert np.array_equal(restored_cube, cube)
+
+        # Tampered manifest (wrong hash) + stale file -> manifest and file rebuilt.
+        manifest = json.loads(marker.read_text(encoding="utf-8"))
+        manifest["files"][0]["sha256"] = "0" * 64
+        marker.write_text(json.dumps(manifest), encoding="utf-8")
+        cube_path.write_bytes(b"stale-again")
+        restored_cube2, _, _ = load_cube_gt(session, version)
+        assert cube_path.read_bytes() == original
+        assert np.array_equal(restored_cube2, cube)
+        repaired = json.loads(marker.read_text(encoding="utf-8"))
+        assert repaired["files"][0]["sha256"] != "0" * 64
+        assert repaired["version_id"] == version.id
+    finally:
+        session.close()
