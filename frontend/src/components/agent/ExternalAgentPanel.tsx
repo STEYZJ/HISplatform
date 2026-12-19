@@ -218,15 +218,17 @@ export function ExternalAgentPanel({
           </div>
         </div>
         <div className="rounded-xl bg-background-primary-default p-3 text-caption-1-medium text-text-tertiary">
-          <div className="text-body-medium text-text-primary">工具示例</div>
+          <div className="text-body-medium text-text-primary">全量功能覆盖</div>
           <p className="mt-1">
-            platform_overview、list_datasets、list_models、list_runs、get_run、get_run_metrics、
-            create_split、create_run、create_sweep、cancel_run、retry_run、get_benchmarks、
-            get_leaderboard、list_papers、update_paper 等。
+            提供 121 个语义化工具（输入 schema 由平台 OpenAPI 自动生成，覆盖数据集/划分/可视化、模型/模型资产、
+            实验/推理/实验包/对比/基准、论文/知识/文件、系统/设置/用户/审计、个人 API/工作流/聊天/Orca 等全部领域），
+            以及 list_platform_api_endpoints、describe_platform_api_operation、platform_api_request 3 个通用工具，
+            可发现并调用任意 /api REST 接口（支持查询、JSON 与 Base64 multipart 文件上传）。
           </p>
           <p className="mt-1">
-            所有调用都以 Token 所属用户的角色执行：只读用户不能写；写操作需要 Token 含 write 权限；调用 MCP 需要
-            agent 权限；请求会进入平台审计与限流。
+            所有调用都以 Token 所属用户的角色执行：viewer 只读；写操作需要 Token 含 write 权限；调用 MCP 需要
+            agent 权限；管理员接口按角色鉴权并返回 403；请求会进入平台审计与限流。SSE 事件流、/api/files 大文件流
+            与完整大实验包请使用 SDK/CLI 或 REST（MCP 的 download_run_bundle 仅导出轻量包，响应与上传有大小上限）。
           </p>
         </div>
       </Surface>
