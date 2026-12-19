@@ -108,27 +108,47 @@ HISPLATFORM_BASE_URL=https://<平台域名> HISPLATFORM_TOKEN=hsi_pat_... python
 
 支持环境变量 `HISPLATFORM_BASE_URL` / `HSI_API_URL` 与 `HISPLATFORM_TOKEN` / `HSI_API_TOKEN` / `API_TOKEN`，也支持 `--base-url` / `--token` / `--timeout` 参数；脚本只使用 Python 标准库，不打印任何 Token。
 
-### 3.3 可用工具
+### 3.3 工具覆盖范围：平台全部功能
 
-| 工具 | 说明 | 最低权限 |
-| --- | --- | --- |
-| `platform_overview` | 平台概览统计（数据集/模型/实验/论文） | `read` + `agent` |
-| `list_datasets` / `get_dataset` | 数据集列表与详情 | `read` + `agent` |
-| `list_models` / `get_model` | 模型列表与详情 | `read` + `agent` |
-| `list_splits` / `create_split` | 查看/创建数据集版本划分 | 读/写 + `agent` |
-| `list_runs` / `get_run` | 实验列表/详情 | `read` + `agent` |
-| `get_run_metrics` / `get_run_logs` | 逐 epoch 指标与日志 | `read` + `agent` |
-| `create_run` | 创建训练实验（参数与 `POST /api/runs` 一致） | `write` + 编辑角色 + 配额 |
-| `create_sweep` | 参数网格批量实验 | `write` + 编辑角色 |
-| `cancel_run` / `retry_run` | 取消/重试实验 | `write` + 编辑角色 |
-| `get_benchmarks` / `get_leaderboard` | 基准矩阵与排行榜 | `read` + `agent` |
-| `list_papers` / `get_paper` / `update_paper` | 论文检索、详情、元数据/标签更新 | 读/写 + `agent` |
+MCP 目前提供 **121 个语义化工具 + 3 个通用工具**；语义化工具的输入 schema 由平台 OpenAPI 自动生成（含字段类型、必填项、枚举、范围约束与说明），与真实 REST 接口保持一致：
 
-工具返回 MCP `content`（JSON 文本）与 `structuredContent`（对象或 `{"items": [...]}`）。平台接口返回 4xx/5xx 时工具结果标记 `isError: true` 并包含 HTTP 状态与去重后的错误详情；未知工具返回 JSON-RPC `-32602`。
+| 功能域 | 工具示例（完整列表见 `tools/list` 或 `list_platform_api_endpoints`） |
+| --- | --- |
+| 平台/系统 | `platform_overview`、`get_dashboard`、`get_platform_health`、`get_detailed_health`、`get_system_info`、`get_storage`、`list_gpus`、`get_gpu_detail`、`list_tmux_sessions`、`get_training_schema`、`global_search`、`get_settings`、`update_settings`、`list_audit_logs` |
+| 数据集/划分/可视化 | `list_datasets`、`get_dataset`、`update_dataset`、`delete_dataset`、`ingest_datasets`、`upload_dataset`、`list_dataset_versions`、`get_dataset_version`、`list_dataset_version_files`、`list_splits`、`create_split`、`delete_split`、`list_split_presets`、`create_split_preset`、`delete_split_preset`、`get_pixel_spectrum`、`get_split_map` |
+| 模型/模型资产 | `list_models`、`get_model`、`sync_models`、`delete_model`、`doctor_model`、`import_model_package`、`list_model_assets`、`list_model_asset_groups`、`get_model_asset`、`update_model_asset`、`delete_model_asset` |
+| 实验/对比/基准 | `list_runs`、`get_run`、`get_run_metrics`、`get_run_logs`、`create_run`、`create_sweep`、`cancel_run`、`retry_run`、`delete_run`、`batch_delete_runs`、`create_inference_run`、`download_run_bundle`、`import_run_bundle`、`get_classification_map_tif`、`list_groups`、`get_group`、`delete_group`、`list_comparisons`、`preview_comparison`、`save_comparison`、`get_comparison`、`delete_comparison`、`export_comparison`、`get_benchmarks`、`get_leaderboard`、`export_benchmarks` |
+| 论文/知识/文件 | `list_papers`、`get_paper`、`update_paper`、`delete_paper`、`upload_paper`、`upload_paper_archive`、`inspect_paper`、`import_local_papers`、`enrich_paper`、`paper_duplicates`、`knowledge_graph`、`export_obsidian`、`get_file_meta`、`download_file` |
+| 用户/个人配置 | `get_my_profile`、`update_my_profile`、`get_my_quota`、`list_team`、`get_notification_settings`、`update_notification_settings`、`list_api_tokens`、`create_api_token`、`revoke_api_token`、`list_users`、`create_user`、`update_user`、`get_external_agent_config` |
+| 个人 API/智能体 | `get_llm_config`、`update_llm_config`、`delete_llm_config`、`test_llm_config`、`get_llm_usage`、`get_llm_billing`、`list_agent_tasks`、`retry_agent_task`、`workflow_paper`/`dataset`/`model`/`run`、`adapt_literature`/`paper`/`dataset`/`model`、聊天会话工具、`get_orca_status`/`orca_setup`/`orca_start`/`orca_stop`/`get_orca_web` |
+
+#### 通用发现与调用（覆盖全部 `/api/**` REST 端点）
+
+即使未来新增接口，也可通过以下 3 个工具发现并正确调用平台的一切功能：
+
+| 工具 | 说明 |
+| --- | --- |
+| `list_platform_api_endpoints` | 列出平台全部 `/api` REST 操作（method、path、summary、对应语义化工具、`via` 支持方式、传输排除原因），可传 `q` 关键词与 `limit` 过滤 |
+| `describe_platform_api_operation` | 传入 `method` 与 OpenAPI `path`（如 `/api/datasets/{dataset_id}`），返回解析后的参数与请求体 schema（含 multipart 文件字段格式） |
+| `platform_api_request` | 以当前个人 Token 身份调用任意 `/api/**` 端点；支持 `query` 查询参数、`body` JSON 请求体、`form` 表单字段与 `files`（`field`、`filename`、`content_base64`、`content_type`）multipart 上传 |
+
+推荐流程：先 `list_platform_api_endpoints` 搜索操作 → `describe_platform_api_operation` 查看参数与请求 schema → 优先调用对应语义化工具，若该操作没有专用工具则用 `platform_api_request`。例如修改平台设置可先 `get_settings` 查看可用键与 schema，再调用 `update_settings` 或 `platform_api_request(PATCH, /api/settings, body=...)`；创建用户可用 `create_user` 或 `platform_api_request(POST, /api/users, body=...)`；补充尚未提供专用工具的认证/MFA/OIDC 状态等操作也可通过 `platform_api_request` 完成。
+
+#### 传输边界（不是功能缺失）
+
+以下端点因 MCP 请求/响应模型不适合大文件或长连接而做传输保护，相关功能仍可通过 SDK/CLI 或直接 REST（个人 Token）完成：
+
+- `GET /api/runs/{run_id}/events`（SSE 长连接事件流）：使用 `get_run` / `get_run_logs` 轮询，或直接用 REST SSE 客户端订阅；
+- `GET /api/files/{file_id}` 与 `.../download`（任意大小文件流）：MCP 提供 `download_file`（先校验元数据，单文件 ≤ 8 MB，返回 Base64/图片）与 `get_file_meta`；超过 8 MB 的文件请用 SDK/CLI 或 `Authorization: Bearer hsi_pat_...` 直接请求 REST；
+- `GET /api/runs/{run_id}/bundle`（完整实验包可能包含大 checkpoint/artifacts）：MCP 使用 `download_run_bundle`（固定不含 checkpoint/artifacts 的轻量包，8 MB 响应上限；超限请用 SDK/CLI/REST）；`import_run_bundle` 支持 Base64 上传但单文件上限 64 MB；
+- `POST /api/agent/gateway/v1/chat/completions`：这是给 Agent 作为模型端点直接调用的 OpenAI 兼容接口，不应再经 MCP 嵌套调用（`/models` 可通过通用接口读取）；
+- `/api/mcp` 自身不允许递归调用；`/api/openapi.json` 与 `/api/docs` 请通过发现工具查看。
+
+其他二进制响应（如 `get_split_map`、`get_classification_map_tif`、`export_obsidian`、`download_run_bundle`）以 Base64 + 元数据返回（图片同时附带 MCP `image` 内容块），单次响应上限 8 MB；文件上传以 Base64 传递，单文件上限 64 MB、单次总上限 96 MB；更大文件请使用 `sdk/hsi_client.py` 或直接 REST。工具返回 MCP `content`（JSON 文本）与 `structuredContent`（对象或 `{"items": [...]}`）；平台接口返回 4xx/5xx 时工具结果标记 `isError: true` 并包含 HTTP 状态与去重后的错误详情；未知工具返回 JSON-RPC `-32602`。
 
 ### 3.4 权限与审计
 
-- Token 以所属用户身份执行：viewer Token 即使带 `write` scope，写工具仍被角色规则拒绝；admin/researcher 可写。
+- Token 以所属用户身份执行：viewer Token 即使带 `write` scope，写工具仍被角色规则拒绝；admin/researcher 可写；`get_settings`/`update_settings`/`list_users`/`create_user`/`update_user`/`list_audit_logs`/`get_llm_billing` 等管理员接口对非管理员返回 403 工具错误。
 - 写操作仍受每用户存储配额、活跃实验并发配额、通用 API 限流与数据校验约束，与浏览器操作完全一致。
 - 所有工具调用会进入平台审计日志（记录用户/Token、接口、结果与耗时）；工具在平台进程内转发到 REST 接口，不暴露数据库或服务器文件。
 - 若用户停用、Token 撤销或过期，MCP 与网关立即失效。

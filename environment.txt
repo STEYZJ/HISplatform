@@ -2,7 +2,7 @@ HISplatform environment snapshot
 ================================
 
 采集日期: 2026-12-03
-最后更新: 2026-12-19（第四轮“外部 Agent 接入”：新增用户自装 Agent 接入页签、个人 API Token `read`/`write`/`agent` scope 校验与预设、平台 MCP 服务端 `POST /api/mcp`（20 工具/Streamable HTTP/进程内 ASGI 转发）、零依赖 stdio 桥接 `sdk/hsi_mcp.py`、个人 OpenAI 兼容模型网关 `/api/agent/gateway/v1/*`（流式/工具透传/账本/预算）、`GET /api/agent/external/config` 与 `docs/external-agent.md`；无新增迁移/表，迁移仍 0001-0005、ORM 业务表 47 张、OpenAPI 118 paths / 187340 bytes、测试 221 pytest / 前端 13 文件 155 例；详见 CHANGELOG.md 与 docs/external-agent.md）
+最后更新: 2026-12-19（第四轮“外部 Agent 接入”：新增用户自装 Agent 接入页签、个人 API Token `read`/`write`/`agent` scope 校验与预设、平台 MCP 服务端 `POST /api/mcp`（121 个 OpenAPI schema 语义化工具 + 3 个通用发现/调用工具覆盖全部 /api REST，Streamable HTTP/进程内 ASGI 转发）、零依赖 stdio 桥接 `sdk/hsi_mcp.py`、个人 OpenAI 兼容模型网关 `/api/agent/gateway/v1/*`（流式/工具透传/账本/预算）、`GET /api/agent/external/config` 与 `docs/external-agent.md`；无新增迁移/表，迁移仍 0001-0005、ORM 业务表 47 张、OpenAPI 118 paths / 187340 bytes、测试 225 pytest / 前端 13 文件 155 例；详见 CHANGELOG.md 与 docs/external-agent.md）
 采集方式:
   - ~/miniconda3/envs/hsi-platform/bin/python -m pip freeze
   - conda list -n hsi-platform
@@ -261,12 +261,14 @@ License:        GNU AGPLv3
    平台智能体会话查询，显示“需要登录多用户账号”提示，避免 400 控制台错误。
 
 7) 自动化测试
-   tests/ 当前 221 个 pytest 用例（2026-12-19 更新；在上轮基础上新增
-   tests/test_external_agent.py 7 项：Token scope 校验与执行、外部配置权限、网关配置/
-   非流式账本、预算/非 OpenAI 服务商、流式账本、MCP 协议/工具/角色限制、stdio 桥接；
+   tests/ 当前 225 个 pytest 用例（2026-12-19 更新；新增
+   tests/test_external_agent.py 11 项：Token scope 校验与执行、外部配置权限、网关配置/
+   非流式账本、预算/非 OpenAI 服务商、流式账本、MCP 协议/工具/角色限制、stdio 桥接、
+   全量 MCP 目录与 OpenAPI 发现覆盖、跨领域只读工具、数据集上传/划分/光谱/split 图/实验/轻量 bundle 全链路、
+   通用 platform_api_request 与角色/传输保护；
    上一轮新增 56 项：MFA 6、OIDC 13、个人智能体 6、基准/扫描/实验包 4、
    平台基础设施 4、SDK 8、存储加密 2、Token/通知/可视化 13）。注意：本机环境偶尔会在
-   pytest 汇总后被外部 SIGKILL(137)，逐文件运行全部 221 通过；不要写成“一次全量单进程稳定通过”。
+   pytest 汇总后被外部 SIGKILL(137)，逐文件运行全部 225 通过；不要写成“一次全量单进程稳定通过”。
    覆盖统一 5 GB 上传上限、论文压缩包数量上限、入库（含 ZIP/TAR 数据集压缩包上传与多级目录解压）、
    split 指纹、原生训练、API、外部适配器、Docker 命令构造、模型包导入、论文库、
    知识图谱、认证安全（含 MFA/OIDC/API Token 与 read/write/agent scope）、实验通知、巡检、迁移、保留策略、备份脚本、
@@ -447,7 +449,7 @@ AI Agent / Orca（2026-12-04 验证）
                  使用用户个人 API 并独立记入个人账本；
                - 外部 Agent（2026-12-19 新增）：用户在自己电脑安装 Orca/Claude Code/Codex/
                  OpenCode 等，通过个人 API Token（read/write/agent scope）调用平台 MCP
-                 （/api/mcp，20 工具）与可选个人 OpenAI 兼容模型网关（/api/agent/gateway/v1），
+                 （/api/mcp，121 语义化工具 + 3 通用发现/调用工具覆盖全部 /api REST）与可选个人 OpenAI 兼容模型网关（/api/agent/gateway/v1），
                  模型网关计入个人账本与月度预算；
                - Orca 智能体：嵌入 Orca 自带完整 Web 客户端（iframe），是管理员维护的共享
                  运行时，会话/工具/模型配置仍由本机 Orca 运行时管理，不计入平台个人账本。
@@ -649,7 +651,7 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
   - 默认模型运行时改为 docker（外部模型默认沙箱，host 作为受信任环境回退）。
   - 前端覆盖率：vitest v8 覆盖率阈值（语句/函数/行 85%、分支 75%），CI 前端使用
     npm run test:coverage；后端 CI 保持 --cov-fail-under=55。
-  - 当前测试与快照：后端 221 pytest（2026-12-19 在上轮基础上新增 test_external_agent.py 7 项；
+  - 当前测试与快照：后端 225 pytest（2026-12-19 在上轮基础上新增 test_external_agent.py 11 项；
     上轮含 MFA 6、OIDC 13、个人智能体 6、基准/扫描/实验包 4、平台基础设施 4、SDK 8、
     存储加密 2、Token/通知/可视化 13），前端 13 文件 155 例（新增 external-agent.test.ts 7 例）；
     迁移 0001-0005；ORM 47 张业务表（SQLite 48 张含 alembic_version）；
@@ -673,8 +675,8 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
     backend/hsi_platform/api/mcp.py（POST /api/mcp，Streamable HTTP JSON-RPC 2.0）
     backend/hsi_platform/services/agent/llm_gateway.py（个人 OpenAI 兼容模型网关）
     sdk/hsi_mcp.py（零第三方依赖 stdio 桥接）
-    docs/external-agent.md（架构/配置/20 工具/走账/Orca 边界/排障）
-    tests/test_external_agent.py（7 项测试）
+    docs/external-agent.md（架构/配置/121 语义化工具 + 3 通用工具覆盖全部功能/走账/Orca 边界/排障）
+    tests/test_external_agent.py（11 项测试）
     frontend/src/components/agent/ExternalAgentPanel.tsx（Agent 页「外部 Agent」分段）
     frontend/lib/external-agent.ts、frontend/lib/external-agent.test.ts（纯函数与 7 项测试）
   - 修改文件：
@@ -693,13 +695,17 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
     agent scope；网关/外部配置拒绝 viewer。
   - MCP 服务端：POST /api/mcp，协议 2024-11-05 / 2025-03-26 / 2025-06-18；支持
     initialize、notifications/*（202 空响应）、ping、tools/list、tools/call、批量请求；
-    20 个工具（platform_overview、list_datasets、get_dataset、list_models、get_model、
-    list_splits、create_split、list_runs、get_run、get_run_metrics、get_run_logs、
-    create_run、create_sweep、cancel_run、retry_run、get_benchmarks、get_leaderboard、
-    list_papers、get_paper、update_paper）；通过 httpx.ASGITransport 在进程内转发到既有
+    121 个语义化工具（输入 schema 由 OpenAPI 自动生成，覆盖平台/系统/设置/用户/审计、
+    数据集/划分/可视化、模型/模型资产、实验/推理/实验包/分组/对比/基准、论文/知识/文件、
+    个人 API/智能体/Orca 全部业务域）+ 3 个通用工具（list_platform_api_endpoints、
+    describe_platform_api_operation、platform_api_request，可发现并调用任意 /api/** REST，
+    支持 query/JSON/form/multipart Base64 上传）；通过 httpx.ASGITransport 在进程内转发到既有
     REST API（透传 Authorization/Cookie），复用角色/配额/限流/审计；结果返回 content
-    JSON 文本 + structuredContent；目标接口 4xx/5xx 返回 isError:true 与状态/详情；
-    未知工具 JSON-RPC -32602。端点不套用外层写权限中间件。
+    JSON 文本 + structuredContent（列表包装为 {items}）；目标接口 4xx/5xx 返回 isError:true 与状态/详情；
+    未知工具 JSON-RPC -32602。端点不套用外层写权限中间件；管理接口按用户角色鉴权。
+    传输排除：/api/mcp 自身、SSE /api/runs/{id}/events、/api/files/{id} 及 /download、
+    /api/runs/{id}/bundle（MCP download_run_bundle 固定不含 checkpoint/artifacts 轻量包）、
+    网关 chat/completions 与 OpenAPI 文档；二进制响应上限 8 MB，上传单文件 64 MB/单次 96 MB。
   - stdio 桥接：sdk/hsi_mcp.py 仅用 Python 标准库，按行把 MCP JSON-RPC 转发到
     POST {base}/api/mcp，支持 HISPLATFORM_BASE_URL/HSI_API_URL 与
     HISPLATFORM_TOKEN/HSI_API_TOKEN/API_TOKEN，以及 --base-url/--token/--timeout；
@@ -723,12 +729,12 @@ PNG 瘦身:       导出后量化到 256 色（保留 zTXt "mxGraphModel" 图源
   - 数据与迁移：api_tokens.scopes 字段已存在，无新迁移/新表；迁移仍 0001-0005，
     ORM 业务表 47 张（SQLite 48 张含 alembic_version）；无新增环境变量（.env.example
     仅补充注释说明外部 Agent 用个人 Token/网关/账本，内嵌 Orca 为共享运行时）。
-  - 质量与测试：后端 221 pytest，前端 13 文件 155 例；前端覆盖率通过（语句/分支/函数/行
+  - 质量与测试：后端 225 pytest，前端 13 文件 155 例；前端覆盖率通过（语句/分支/函数/行
     94.68/87.83/97.85/95.68）；OpenAPI 118 paths / 187340 bytes；docs 更新 README 中英文、
     docs/architecture.md、docs/deployment.md、docs/scaling.md、sdk/README.md、CHANGELOG.md、
     environment.txt、.env.example（仅注释）；docs/external-agent.md 为新增专文。
   - 边界说明：模型网关只兼容 OpenAI Chat Completions（不转换 Anthropic/Google，不提供
     /responses 或 embeddings）；Agent 直连自己模型账号时费用在服务商侧，平台只记录 MCP
-    工具调用/审计；MCP 20 工具不含用户管理/平台设置等管理员专属操作；stdio 桥接需用户
+    工具调用/审计；MCP 121 语义化工具 + 通用 REST 发现/调用覆盖全部功能和用户管理/平台设置等管理员接口（按角色鉴权；SSE/大文件流/完整大 bundle 保留 SDK/CLI/REST 传输通道）；stdio 桥接需用户
     机器有 Python 与仓库脚本，或使用远程 HTTP MCP；当前仅个人 API Token Bearer 认证，
     不支持 OAuth 动态客户端注册；内嵌 Orca 仍为共享运行时。
