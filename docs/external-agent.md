@@ -6,7 +6,7 @@
 2. **走用户的账**：可以使用用户自己配置的模型服务商账号（由该服务商向用户计费），也可以把 Agent 的模型地址指向平台**个人模型网关**，由平台使用该用户保存的 API Key 调用并记入该用户的个人账本与月度预算；
 3. **Agent 能操作平台**：通过平台 **MCP 工具**（Streamable HTTP 或本地 stdio 桥接）以个人 API Token 所属用户的身份受控查询/创建实验、发起 Sweep、查基准、管理论文等。
 
-> 内嵌 Orca 页签仍保留为管理员在服务器上维护的共享运行时，其内部账号与模型计费由 Orca 自己管理、不计入平台个人账本。需要“每个用户自带 Agent + 用户个人账本”的场景请使用本页说明的「外部 Agent」页签。
+> 内嵌 Orca 页签仍保留为管理员在服务器上维护的共享运行时，其内部账号与模型计费由 Orca 自己管理、不计入平台个人账本；共享 Orca 的接口、代理与 WebSocket 仅管理员可用（前端 Orca 页签也只对管理员显示），MCP 的 Orca 工具同样仅管理员可调用。需要“每个用户自带 Agent + 用户个人账本”的场景请使用本页说明的「外部 Agent」页签。
 
 ## 1. 架构
 
@@ -120,7 +120,7 @@ MCP 目前提供 **121 个语义化工具 + 3 个通用工具**；语义化工�
 | 实验/对比/基准 | `list_runs`、`get_run`、`get_run_metrics`、`get_run_logs`、`create_run`、`create_sweep`、`cancel_run`、`retry_run`、`delete_run`、`batch_delete_runs`、`create_inference_run`、`download_run_bundle`、`import_run_bundle`、`get_classification_map_tif`、`list_groups`、`get_group`、`delete_group`、`list_comparisons`、`preview_comparison`、`save_comparison`、`get_comparison`、`delete_comparison`、`export_comparison`、`get_benchmarks`、`get_leaderboard`、`export_benchmarks` |
 | 论文/知识/文件 | `list_papers`、`get_paper`、`update_paper`、`delete_paper`、`upload_paper`、`upload_paper_archive`、`inspect_paper`、`import_local_papers`、`enrich_paper`、`paper_duplicates`、`knowledge_graph`、`export_obsidian`、`get_file_meta`、`download_file` |
 | 用户/个人配置 | `get_my_profile`、`update_my_profile`、`get_my_quota`、`list_team`、`get_notification_settings`、`update_notification_settings`、`list_api_tokens`、`create_api_token`、`revoke_api_token`、`list_users`、`create_user`、`update_user`、`get_external_agent_config` |
-| 个人 API/智能体 | `get_llm_config`、`update_llm_config`、`delete_llm_config`、`test_llm_config`、`get_llm_usage`、`get_llm_billing`、`list_agent_tasks`、`retry_agent_task`、`workflow_paper`/`dataset`/`model`/`run`、`adapt_literature`/`paper`/`dataset`/`model`、聊天会话工具、`get_orca_status`/`orca_setup`/`orca_start`/`orca_stop`/`get_orca_web` |
+| 个人 API/智能体 | `get_llm_config`、`update_llm_config`、`delete_llm_config`、`test_llm_config`、`get_llm_usage`、`get_llm_billing`、`list_agent_tasks`、`retry_agent_task`（仅任务创建者或管理员）、`workflow_paper`/`dataset`/`model`/`run`、`adapt_literature`/`paper`/`dataset`/`model`、聊天会话工具、Orca 工具 `get_orca_status`/`orca_setup`/`orca_start`/`orca_stop`/`get_orca_web`（仅管理员） |
 
 #### 通用发现与调用（覆盖全部 `/api/**` REST 端点）
 
@@ -149,9 +149,16 @@ MCP 目前提供 **121 个语义化工具 + 3 个通用工具**；语义化工�
 ### 3.4 权限与审计
 
 - Token 以所属用户身份执行：viewer Token 即使带 `write` scope，写工具仍被角色规则拒绝；admin/researcher 可写；`get_settings`/`update_settings`/`list_users`/`create_user`/`update_user`/`list_audit_logs`/`get_llm_billing` 等管理员接口对非管理员返回 403 工具错误。
-- 写操作仍受每用户存储配额、活跃实验并发配额、通用 API 限流与数据校验约束，与浏览器操作完全一致。
-- 所有工具调用会进入平台审计日志（记录用户/Token、接口、结果与耗时）；工具在平台进程内转发到 REST 接口，不暴露数据库或服务器文件。
+- 管理员专属工具：模型包导入（`import_model_package`）、模型 doctor（`doctor_model`）以及全部 Orca 工具（`get_orca_status`/`orca_setup`/`orca_start`/`orca_stop`/`get_orca_web`）仅管理员可用；共享 Orca 的 REST 接口、`/orca` 代理与 WebSocket 同样仅管理员（researcher 得到 403 或 WS 关闭码 1008），前端 Orca 页签只对管理员展示。模型包已存在同 slug 包或导入适配器时返回 409，不覆盖已有文件；doctor 仅接受点分模块名并在隔离子进程执行。
+- `retry_agent_task` 仅任务创建者或管理员可调用：重试会使用原创建者的个人 LLM 配置并消耗其个人预算，其他编辑者调用返回 403 工具错误。
+- 个人 API 配置、AI 工作流、平台智能体会话与外部 Agent 接入仍对编辑者（admin/researcher）开放；viewer 只读。
+- 写操作仍受每用户存储配额、活跃实验并发配额、通用 API 限流与数据校验约束，与浏览器操作完全一致；`/api/runs/import-bundle` 计入 upload 限流桶，就绪/存活探针豁免限流。
+- 所有工具调用会进入平台审计日志（记录用户/Token、接口、结果与耗时；审计 detail 中的 token/api_key/password 等查询参数会脱敏）；工具在平台进程内转发到 REST 接口，不暴露数据库或服务器文件；文件内容下载需要登录并经过安全 Content-Type/附件策略（HTML/SVG/JS 等强制下载）。
 - 若用户停用、Token 撤销或过期，MCP 与网关立即失效。
+
+### 3.5 共享 Orca 的管理员边界
+
+平台内嵌的「Orca 智能体」是服务器上管理员维护的共享运行时，可以在服务器终端执行命令、访问工作区，因此其状态/配对/启停接口、`/orca/*` 代理与 `/orca/ws` WebSocket 全部要求管理员会话（非管理员 403，WebSocket 直接以 1008 关闭），前端仅管理员看到 Orca 页签。MCP 侧对应 Orca 工具也随之仅管理员可用；`get_settings` 等管理员工具同理。若普通研究员需要使用智能体，请使用「平台智能体」（个人 API 账本）、「外部 Agent」（个人 Token + MCP）或自行配置模型账号，不要共享管理员 Orca 凭据。
 
 ## 4. 个人模型网关（OpenAI 兼容，可选）
 
@@ -173,7 +180,7 @@ export OPENAI_MODEL="<你个人配置的模型名>"
 - 鉴权使用个人 API Token（需要 `agent` scope，POST 还需要 `write` scope；cookie 登录也可在浏览器里调试）；上游调用使用该用户 `UserLLMConfig` 中加密保存的 API Key，Token 与上游 Key 都不会出现在响应或日志里。
 - 请求中的 `model` 会被统一替换为该用户配置的模型（计费与价格按个人配置口径）；`/models` 返回配置模型名，Agent 配置模型名时填它即可。
 - 支持 SSE 流式响应（原样转发 `data:` 事件）；非流式/流式结束后都会解析 `usage`（缺失时按字符数估算）并写入 `agent_usage_events`，`operation` 为 `gateway.chat` 或 `gateway.chat.stream`，`meta` 记录 `requested_model`、是否估算与耗时。
-- 月度预算检查与平台原生智能体共用保守预估 + 并发预留机制；超预算返回 HTTP 402 与 OpenAI 风格错误体 `{"error":{"message":...,"type":"insufficient_quota","code":"insufficient_quota"}}`。上游失败返回 502（`type: upstream_error`），同样记录失败账本与耗时。
+- 月度预算检查与平台原生智能体共用保守预估 + 并发预留机制，检查+预留在同一进程内锁中原子完成（所有成功/失败/异常路径均在 `finally` 释放预留，即使账本写入失败也不泄漏）；超预算返回 HTTP 402 与 OpenAI 风格错误体 `{"error":{"message":...,"type":"insufficient_quota","code":"insufficient_quota"}}`。上游失败返回 502（`type: upstream_error`），同样记录失败账本与耗时。
 - 目前网关只支持 `api_style=openai` 的服务商；Anthropic/Google 协议不转换。使用这些服务商时，让 Agent 直接配置自己的上游 API（费用由模型服务商向用户计费），MCP 工具仍可正常使用。
 - **直连模式说明**：如果 Agent 直接使用自己的模型中转/API Key，而不指向平台网关，模型费用发生在用户自己的服务商账户，平台不会知道具体 token 数，也不会写入 `agent_usage_events`；平台仍通过 MCP Token 记录工具调用与审计。
 
@@ -182,7 +189,7 @@ export OPENAI_MODEL="<你个人配置的模型名>"
 - 任何支持 MCP 的 Agent：按第 3 节添加 `hisplatform` MCP server；在 Agent 中直接提问，例如“列出平台数据和模型，找一个兼容组合提交 3 个学习率的 sweep，完成后汇总基准结果”。
 - 支持自定义 OpenAI 兼容 base URL 的 Agent：把 base URL 指向平台网关并按第 4 节设置环境变量/配置，即可使用个人账本；否则在 Agent 中登录自己的模型服务商账号即可（直连模式）。
 - 如果客户端要求配置工作区配置文件（如项目的 MCP 配置/环境变量），请放在用户自己的机器或工作目录，不要把包含 `hsi_pat_...` 的配置提交到 Git。
-- 内嵌 Orca 页签：由服务器上的共享 Orca 运行时提供（`docs/deployment.md`），会话/终端/账号均归 Orca 管理，不使用平台个人 Token/账本；如果不需要服务器端共享 Orca，可保持 `HISPLATFORM_AGENT_ORCA_MODE=off` 或关闭自动启动，让用户完全使用自己安装的 Agent。
+- 内嵌 Orca 页签：由服务器上的共享 Orca 运行时提供（`docs/deployment.md`），仅管理员可见/可用，会话/终端/账号均归 Orca 管理，不使用平台个人 Token/账本；如果不需要服务器端共享 Orca，可保持 `HISPLATFORM_AGENT_ORCA_MODE=off` 或关闭自动启动，让用户完全使用自己安装的 Agent。
 
 ## 6. 排障
 
@@ -194,4 +201,7 @@ export OPENAI_MODEL="<你个人配置的模型名>"
 | 网关返回 402 | 个人月度预算不足或已超限；请在个人 API 与走账中调整模型/预算/价格或等待下月 |
 | 网关返回 400 `尚未配置个人 LLM API` | 先在「智能体 → 个人 API 与走账」保存并启用个人 API 配置 |
 | stdio 桥接没有输出/退出 | 检查 `HISPLATFORM_BASE_URL` 可达、Token 有效、Python 版本 ≥3.10；桥接错误会以 JSON-RPC error 输出到 stdout，连接失败提示 `无法连接平台 MCP 端点` |
-| 内嵌 Orca 对话没有计入个人账本 | 这是设计边界：内嵌 Orca 是共享运行时；请改用「外部 Agent」或「平台智能体」页签 |
+| 内嵌 Orca 对话没有计入个人账本 | 这是设计边界：内嵌 Orca 是共享运行时且仅管理员可用；请改用「外部 Agent」或「平台智能体」页签 |
+| Orca 工具/接口 403 或 WebSocket 被 1008 关闭 | 共享 Orca 仅管理员可用；普通研究员请使用「平台智能体」或「外部 Agent」接入自己安装的 Agent |
+| 模型包导入 409 或 doctor 403 | 导入模型包与 doctor 仅管理员可用；同 slug 包/导入适配器已存在时返回 409，请先删除旧包或使用新 slug |
+| 重试后台任务 403 | `retry_agent_task` 仅任务创建者或管理员可调用，避免他人消耗原创建者的个人 LLM 预算 |

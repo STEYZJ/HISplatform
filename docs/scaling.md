@@ -10,8 +10,8 @@
 - SQLite 为单机单写入者，不适合多台机器共享；多 API 节点需使用共享数据库。当前自动化测试路径为 SQLite，PostgreSQL 需先在 staging 验证 Alembic 迁移（当前 `0001`–`0005`，47 张 ORM 业务表）与事务行为；通过 `pyproject.toml` 的可选 extra `pip install -e ".[postgres]"` 安装 `psycopg`，应用层 `_ensure_sqlite_columns` 仅用于 SQLite 旧库。
 - 对象存储静态加密默认开启（`HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true`，AES-256-GCM 分块 `HISENC1`）：多节点必须共享同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或同一份只读 `var/storage-encryption.key`），否则跨节点读取对方写入的密文对象会抛 `StorageDecryptError`；历史明文对象仍可兼容读取，启用加密时 `presigned_url()` 返回 `None`。
 - Orca 内嵌客户端为单机共享运行时；多节点时 `/orca/ws` 需要粘滞到同一 API 节点（示例 LB 使用 `ip_hash`），大规模使用建议单独部署 Orca 入口或限制单节点。
-- 外部 Agent 接入：`POST /api/mcp` 与 `/api/agent/gateway/v1/*` 本身是无状态 HTTP 端点，Token/会话、用户 `UserLLMConfig` 与用量账本持久化在共享数据库（月度预算由配置与账本计算），可路由到任意 API 节点；MCP 工具通过进程内 ASGI 转发到**当前节点**的同一 FastAPI 应用，因此复用该节点的角色、配额、内存限流与审计逻辑（用户/Token/会话状态来自数据库）。模型网关同样使用数据库账本（单写入者边界：SQLite 单机只建议单节点，多节点需 PostgreSQL），但并发预算预留沿用进程内内存键控（与平台原生智能体相同），跨节点同用户并发可能需要后续共享状态；上游模型 SSE 流式响应需要反向代理保持 `proxy_buffering off` 与较长读超时（现有 LB 模板已配置），长连接存在时扩缩容/摘除节点需考虑连接排空；内嵌 Orca 的 `/orca/ws` 粘滞要求仅针对共享 Orca，与用户自装外部 Agent 无关。
-- 平台定位单实验室内共享工作区；数据库中原有资源按团队共享（角色权限控制读写）。当前未启用数据库级多租户 RLS；若需要按组织隔离，需迁移到 PostgreSQL 并新增 `tenant_id` 与 RLS 策略，属于独立架构改造。自动伸缩也不是开箱即用：限流/登录失败状态在进程内存中，需要网关或共享存储。
+- 外部 Agent 接入：`POST /api/mcp` 与 `/api/agent/gateway/v1/*` 本身是无状态 HTTP 端点，Token/会话、用户 `UserLLMConfig` 与用量账本持久化在共享数据库（月度预算由配置与账本计算），可路由到任意 API 节点；MCP 工具通过进程内 ASGI 转发到**当前节点**的同一 FastAPI 应用，因此复用该节点的角色、配额、内存限流与审计逻辑（用户/Token/会话状态来自数据库）。模型网关同样使用数据库账本（单写入者边界：SQLite 单机只建议单节点，多节点需 PostgreSQL），但并发预算预留沿用进程内内存锁/键控（与平台原生智能体、网关共用同一进程内原子检查+预留；跨节点同用户并发预算仍需后续共享状态）；上游模型 SSE 流式响应需要反向代理保持 `proxy_buffering off` 与较长读超时（现有 LB 模板已配置），长连接存在时扩缩容/摘除节点需考虑连接排空；内嵌 Orca 的 `/orca/ws` 粘滞要求仅针对共享 Orca，与用户自装外部 Agent 无关。共享 Orca 的状态/配对/启停接口、`/orca` HTTP 代理与 WebSocket 仅管理员可用（researcher 返回 403/WS 1008），MCP 的 Orca 工具随之仅管理员可用；`retry_agent_task` 仅任务创建者或管理员可调用。
+- 平台定位单实验室内共享工作区；数据库中原有资源按团队共享（角色权限控制读写），文件下载需要登录，破坏性操作按管理员/owner 权限规则执行。当前未启用数据库级多租户 RLS；若需要按组织隔离，需迁移到 PostgreSQL 并新增 `tenant_id` 与 RLS 策略，属于独立架构改造。自动伸缩也不是开箱即用：限流/登录失败状态、配额检查锁与 LLM 预算预留在进程内存中，需要网关或共享存储；仪表盘活动日期聚合已按 SQLite/PostgreSQL 方言适配，但 PostgreSQL 仍应先在 staging 验证迁移与事务。
 
 ## 2. 单机拆分：API + 独立 Worker（推荐第一步）
 
@@ -57,8 +57,8 @@
 3. **统一加密密钥**：所有节点必须共用同一 `HISPLATFORM_AGENT_SECRET_KEY`（或共享只读 `var/agent-llm.key`），否则个人 API Key 与 MFA 密文无法互解；同时必须共用同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或同一份只读共享 `var/storage-encryption.key`），否则跨节点读取 `HISENC1` 密文对象会因密钥不一致抛出 `StorageDecryptError`。密钥通过受限 EnvironmentFile/密钥管理注入，不写入仓库、镜像或日志，并纳入离线备份；历史明文对象仍可兼容读取，但所有节点应保持相同 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED` 设置（默认 `true`）。
 4. **只启动一个 Worker**：所有 API 节点设置 `HISPLATFORM_EMBEDDED_SCHEDULER=false`，Worker 只在一个节点/容器运行；`var/worker.lock` 是**本地文件锁，只能约束同机**，无法协调跨主机调度，多机需保证编排层只调度一个 Worker 实例（例如 Kubernetes `replicas: 1` + `strategy: Recreate`，或 systemd 单节点）；不要在多个主机同时启动 Worker。
 5. **负载均衡**：基于 `deploy/nginx/hisplatform-lb.conf.in` 渲染 upstream；会话 Cookie、API Token、用户 LLM 配置与用量账本存数据库，API 无本地会话状态，但 Orca WebSocket 代理需要粘滞（模板默认 `ip_hash`；也可按部署使用专用入口）。外部 Agent 的 `/api/mcp` 与 `/api/agent/gateway/v1/*` 可跨节点路由；MCP 工具只转发到接收请求的同一节点 API，网关流式 SSE 依赖模板的 `proxy_buffering off`/长超时，且进程内预算预留不跨节点共享。
-6. **健康检查**：LB 使用 `GET /api/health`（`/api/v1/health` 也可通过别名访问）；Prometheus 抓取各节点 `/api/health/detailed` 与 `/metrics`（配置 `HISPLATFORM_METRICS_TOKEN`）。API 节点关闭内置调度器后其 `/api/health/detailed` 的 `scheduler.running=false` 属预期，需另行监控 Worker 进程/日志。
-7. **限流**：通用/登录限流为进程内存状态；多节点部署需要网关层（nginx `limit_req`、云 WAF）或引入共享 Redis 限流（当前未内置 Redis 依赖）。单机单节点不受影响。登录限流/告警节流同样不跨节点共享。
+6. **健康检查与就绪探针**：LB/编排器存活检查使用 `GET /api/health/live`（或 `/livez`），就绪检查使用 `GET /api/health/ready`（或 `/readyz`）：就绪探针执行数据库查询并检查对象存储 `ready`，任一失败返回 503 且不泄露内部错误/密钥，成功返回 200；这两个探针不进入 OpenAPI schema、不消耗通用 API 限流额度。`GET /api/health` 保持轻量存活语义；`/api/health/detailed` 返回详细检查并带 `status`（`ok`/`degraded`）；Prometheus 抓取各节点 `/api/health/detailed` 与 `/metrics`（配置 `HISPLATFORM_METRICS_TOKEN`）。API 节点关闭内置调度器后其 `/api/health/detailed` 的 `scheduler.running=false` 属预期，需另行监控 Worker 进程/日志。
+7. **限流与配额**：通用/登录限流为进程内存状态；多节点部署需要网关层（nginx `limit_req`、云 WAF）或引入共享 Redis 限流（当前未内置 Redis 依赖）。单机单节点不受影响；登录限流/告警节流、配额检查的进程内锁同样不跨节点共享。`/api/runs/import-bundle` 计入 upload 桶，`/api/health/live|ready`、`/livez`、`/readyz` 就绪/存活探针豁免限流。
 8. **API 版本与健康检查**：`/api/v1/...` 别名为应用层 HTTP 中间件，对所有 API 节点一致生效并返回 `X-API-Version: v1`；无需在 LB 层做路径改写。
 9. **备份**：只需在一个节点/独立定时任务运行 `scripts/backup.sh`（针对共享数据库与对象存储；SQLite 不再适用时需调整备份脚本为数据库 dump/快照）；备份脚本经 `EncryptedObjectStore` 读出的对象归档为明文，备份目标/异地在恢复前需确保卷/存储加密，并单独保存两类加密密钥。
 
@@ -77,8 +77,8 @@
 - [ ] 使用共享 MinIO/S3（如多节点）
 - [ ] 所有节点同一 `HISPLATFORM_AGENT_SECRET_KEY` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`（或共享密钥文件）
 - [ ] 单一 Worker 实例；检查 `var/worker.lock`/日志；多主机由编排层保证单 Worker（本地 flock 不跨主机）
-- [ ] API 节点使用相同 `HISPLATFORM_EMBEDDED_SCHEDULER=false` 与加密配置
-- [ ] nginx LB 渲染并校验 WebSocket/SSE/大文件上传与 Orca 粘滞（外部 Agent 网关 SSE 要求 `proxy_buffering off` 与长超时；MCP/网关跨节点无需粘滞）
+- [ ] API 节点使用相同 `HISPLATFORM_EMBEDDED_SCHEDULER=false` 与加密配置；就绪探针 `/api/health/ready` 在 DB/对象存储可用时返回 200，故障时返回 503
+- [ ] nginx LB 渲染并校验 WebSocket/SSE/大文件上传与 Orca 粘滞（外部 Agent 网关 SSE 要求 `proxy_buffering off` 与长超时；MCP/网关跨节点无需粘滞）；LB 健康检查配置 `/api/health/live` 与 `/api/health/ready`（或 `/livez`/`/readyz`），就绪失败自动摘除节点
 - [ ] 外部 Agent 使用多节点时确认共享数据库（PostgreSQL）承载 Token/用户配置/账本；如关闭共享 Orca 则设置 `HISPLATFORM_AGENT_ORCA_MODE=off`
 - [ ] Prometheus `/metrics` token 与告警 Webhook 配置
 - [ ] 备份任务只运行一份；备份卷加密；两类密钥单独离线备份；恢复演练

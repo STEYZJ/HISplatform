@@ -105,6 +105,8 @@ with HSIClient(base_url="http://127.0.0.1:8010", token="hsi_pat_xxx") as client:
 
 也可以直接用环境变量初始化：`HSIClient()` 会读取 `HISPLATFORM_TOKEN`（或 `API_TOKEN`）与 `HISPLATFORM_BASE_URL`。
 
+推理实验可通过 REST/通用调用创建：`POST /api/runs/{run_id}/inference`，请求体可选 `split_id`（需属于目标数据集版本）。指定 `split_id` 时只在对应 split 的 test 像元上计算指标并持久化标准 test 指标（`evaluation_scope=test_split`、`split_fingerprint`、`test_samples`）；省略时 `evaluation_scope=full_scene`，全图参考指标只保存在 summary 的 `full_scene_metrics`，不写入标准 test 指标、对比或排行榜。
+
 ## 4. 错误码与超时
 
 - `HSIClientError` 包含 `message`、`status_code`、`detail` 三个属性。

@@ -16,9 +16,9 @@
 原则：
 
 - **不复制 `.env`、访问令牌、私钥等凭据**；备份只包含数据库、对象字节、索引与 manifest。
-- **个人 API Key 与 MFA 依赖独立加密密钥**：`user_llm_configs.api_key_encrypted`、`users.mfa_secret_encrypted` 随 `hsi.db` 备份，但解密它们的 Fernet 密钥不在备份内。密钥优先来自环境变量 `HISPLATFORM_AGENT_SECRET_KEY`（经 SHA-256 派生），未设置时自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或 `var/agent-llm.key` 与数据库备份**分开妥善备份**（保密存放，不要提交 Git 或放进备份目录）；如果恢复数据库时更换/丢失了密钥，旧密文将无法解密，用户需要重新保存 API Key，MFA 密钥无法解密时可用恢复码或管理员重置（历史用量账本仍保留）。
+- **个人 API Key 与 MFA 依赖独立加密密钥**：`user_llm_configs.api_key_encrypted`、`users.mfa_secret_encrypted` 随 `hsi.db` 备份，但解密它们的 Fernet 密钥不在备份内。密钥优先来自 `HISPLATFORM_AGENT_SECRET_KEY`（经 Settings 读取进程环境或 `.env`，环境变量优先，经 SHA-256 派生），未设置时自动生成 `var/agent-llm.key`（权限 `600`）。请把环境变量值或 `var/agent-llm.key` 与数据库备份**分开妥善备份**（保密存放，不要提交 Git 或放进备份目录）；如果恢复数据库时更换/丢失了密钥，旧密文将无法解密，用户需要重新保存 API Key，MFA 密钥无法解密时可用恢复码或管理员重置（历史用量账本仍保留）。
 - **对象存储加密与备份明文**：`HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true`（默认）时，对象写入底层存储为 AES-256-GCM 分块 `HISENC1` 密文；`scripts/backup_objects.py` 通过 `get_object_store()`（`EncryptedObjectStore`）的 `download_to()` 读取，因此 `objects/` 归档是**解密后的明文**，`objects_index.json`/`manifest.json` 记录的是明文逻辑大小与 SHA-256。备份目标目录/卷/异地副本需自行启用磁盘或存储加密。备份同样不包含对象存储加密密钥：`HISPLATFORM_STORAGE_ENCRYPTION_KEY` 或自动生成的 `var/storage-encryption.key`（权限 `600`）必须**单独妥善备份**（与备份目录分开、权限 `600`、不要提交 Git）；丢失/更换密钥后已有 `HISENC1` 密文无法解密，没有原密钥时恢复/读取已有加密对象会失败（抛出 `StorageDecryptError`）。历史无 `HISENC1` 魔数的明文对象仍可兼容读取。恢复脚本写入备份中的明文对象时，会按当前存储配置重新加密（`restore_objects.py` 通过 `EncryptedObjectStore.put_file()`）；如果绕过脚本直接复制或恢复已有加密对象，必须使用同一密钥，否则无法解密。
-- **最稳妥的备份/恢复时机**：先停止 API（脚本部署用 `bash scripts/stop.sh`；systemd 部署用 `sudo systemctl stop hisplatform.service`；使用独立 Worker 时还要 `sudo systemctl stop hisplatform-worker.service`）并等待所有运行中的 run 结束，再进行备份或恢复，即冷备份/冷恢复。`backup.sh` 可以在运行中做 SQLite 热备，但对象可能正在被写入；`restore.sh` 会强制拒绝在 API、活动 run 或 tmux 会话存在时恢复（脚本无法自动识别独立 Worker 进程，需手工先停 Worker）。
+- **最稳妥的备份/恢复时机**：先停止 API（脚本部署用 `bash scripts/stop.sh`；systemd 部署用 `sudo systemctl stop hisplatform.service`；使用独立 Worker 时还要 `sudo systemctl stop hisplatform-worker.service`）并等待所有运行中的 run 结束，再进行备份或恢复，即冷备份/冷恢复。`backup.sh` 可以在运行中做 SQLite 热备，但对象可能正在被写入；`restore.sh` 会强制拒绝在 API 进程、独立 Worker 进程/文件锁/PID 文件、活动 run（含 `queued`/`starting`/`running`/`cancelling`）或 tmux 会话存在时恢复。仍建议在低写入窗口执行备份，并在恢复前彻底停止 API 与 Worker。
 - 默认使用本地对象存储时，未启用加密时 `objects/` 是 `var/objects` 的完整明文副本；启用默认加密时脚本仍通过 `EncryptedObjectStore` 读取并写出解密明文。使用 MinIO 后端时，脚本通过 `list_keys()` + `download_to()` 从 bucket 流式下载所有对象（启用加密时为解密数据），不会一次性把大文件读入内存。
 - 对象备份是增量的：目标 `objects/` 中已存在且大小相同的文件会进一步校验内容，而不是仅凭大小跳过：
   - 未启用加密的本地后端通过源文件 SHA-256 与目标文件 SHA-256 比较；不一致则重新下载覆盖。
@@ -68,7 +68,8 @@ bash scripts/backup.sh --keep 7
    ```
 
    它会向 stdout 输出 JSON 统计（对象数、字节数、下载/跳过数量、后端名称、索引路径），进度输出到 stderr；默认在 `--dest` 的同级目录写 `objects_index.json`。
-3. 生成 `<dest>/manifest.json`，记录数据库大小与 SHA-256、对象数量/总字节、对象索引名与索引 SHA-256，并打印备份路径、对象数量/字节数和耗时。
+3. **交叉校验数据库引用**：读取 `files.object_key` 与 `objects_index.json` 中的对象键集合比较；若数据库引用了未出现在对象备份中的对象（例如备份期间对象被删除或缺失），脚本报错并以非 `0` 退出，不生成 `manifest.json`，避免产生“成功但缺对象”的备份。
+4. 生成 `<dest>/manifest.json`，记录数据库大小与 SHA-256、对象数量/总字节、对象索引名与索引 SHA-256，并打印备份路径、对象数量/字节数和耗时。
 
 脚本成功退出码为 `0`；参数/配置/危险目标错误返回 `2`；数据库或对象备份失败返回非 `0`（例如 `1`）。
 
@@ -125,9 +126,10 @@ sudo systemctl start hisplatform-backup.service
 
 1. 最稳妥：停止平台并等待运行中的 run 结束（脚本部署用 `bash scripts/stop.sh`；systemd 部署用 `sudo systemctl stop hisplatform.service`；使用独立 Worker 时还要 `sudo systemctl stop hisplatform-worker.service` 并确认其已停止，并确认没有运行中的训练/`hsi-run*` tmux 会话）。恢复脚本会拒绝以下任一情况，即使传入 `--yes`：
    - `HISPLATFORM_API_PID_FILE`（默认 `var/api.pid`）指向的 API 进程仍存活；
-   - `pgrep -f 'uvicorn hsi_platform.main:app'` 检测到运行中的 API 进程（排除脚本自身/父进程）；
+   - `pgrep` 检测到运行中的 `uvicorn hsi_platform.main:app` 或 `python -m hsi_platform.worker` 进程（排除脚本自身/父进程）；
+   - Worker 文件锁（默认 `var/worker.lock`，可用 `HISPLATFORM_WORKER_LOCK` 覆盖）被 `flock` 持有（无法打开锁文件时也保守拒绝）；Worker PID 文件（默认 `var/worker.pid`，可用 `HISPLATFORM_WORKER_PID_FILE` 覆盖）指向存活进程；
    - 存在前缀为 `hsi-run` 的 tmux 会话（若系统没有 `tmux` 会跳过检查）；
-   - 目标 SQLite 数据库可读且 `runs` 表中存在 `starting`、`running` 或 `cancelling` 状态的 run。
+   - 目标 SQLite 数据库可读且 `runs` 表中存在 `queued`、`starting`、`running` 或 `cancelling` 状态的 run（仅 `queued` 尚未启动的 run 也会阻断恢复）。
 2. 确认备份目录包含 `manifest.json`、`hsi.db`、`objects/`（对象数为 0 时可无）和 `objects_index.json`（新备份）。恢复前校验会拒绝以下情况：
    - manifest 无法解析或缺少 `database.sha256`（必须非空）；
    - 备份数据库 `PRAGMA integrity_check` 非 `ok`，大小或 SHA-256 与 manifest 不一致；
@@ -150,19 +152,20 @@ bash scripts/restore.sh var/backups/<时间戳> --yes --force
 
 - 交互确认（`--yes` 仅跳过确认，不跳过运行中检查）。
 - 创建恢复前快照/回滚目录：默认 `var/backups/pre-restore-<UTC时间戳>/`（同一秒冲突时追加 PID；测试/运维可用环境变量 `HISPLATFORM_PRE_RESTORE_DIR` 指定确切目录）。目录权限 `700`。
-  - 在修改数据库前尽力快照当前对象：本地对象存储使用 `cp -al` 硬链接快照到 `<pre>/objects`（启用加密时快照的是原始 `HISENC1` 密文文件）；MinIO 后端调用 `backup_objects.py` 快照到 `<pre>/objects`（经 `EncryptedObjectStore` 读取，启用加密时为明文，失败会告警并继续）。
+  - **在修改数据库前快照当前对象**：本地对象存储优先使用 `cp -al` 硬链接快照到 `<pre>/objects`（失败回退普通 `cp -a`；启用加密时快照的是原始 `HISENC1` 密文文件）；MinIO 后端调用 `backup_objects.py` 快照到 `<pre>/objects`（经 `EncryptedObjectStore` 读取，启用加密时为明文）。**对象快照失败会直接中止恢复，不修改数据库或对象**（不再告警后继续）。
 - **数据库替换顺序**：
   1. 先把 `BACKUP_DB` 复制到目标数据库同目录的临时文件（`mktemp <db_dir>/.hsi.db.restore.XXXXXX`，确保与原库同一文件系统、权限 `600`），再次执行 `PRAGMA integrity_check` 与 manifest SHA-256 校验；失败则删除临时文件，不触碰当前库。
   2. 把当前 `DB_PATH` 及其 `-wal`、`-shm`（若存在）完整移动到 `<pre>/hsi.db`、`<pre>/hsi.db-wal`、`<pre>/hsi.db-shm`。
   3. 用 `mv -f` 将同目录临时库原子重命名替换到 `DB_PATH`，随后确认没有旧 `-wal/-shm` 残留并再次校验完整性/SHA-256。
   4. 任一步失败都会尝试把已移动的旧库及 `-wal/-shm` 移回原位并退出非 `0`（若回滚也失败，按 `$PRE` 手动恢复）。
-- 调用 `scripts/restore_objects.py <backup>/objects` 恢复对象（`--force` 会透传）：
-  - 未启用对象存储加密且为本地后端时，直接复制到 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`），使用同目录临时文件替换并设置 `600`；
-  - 启用默认加密时，`get_object_store()` 返回 `EncryptedObjectStore`，恢复脚本按 `stat()` 比较明文 SHA-256/大小，并用 `put_file()` 把备份中的明文对象按当前密钥重新加密写入（本地/MinIO 均走该逻辑）；上传后返回的明文 SHA-256 与索引不一致会报错；
-  - MinIO 后端使用 `put_file` 上传；上传后返回的 SHA-256 与索引不一致会报错；
-  - 目标已存在且大小相同：若有对象索引，必须按索引 `sha256`（未加密本地计算目标文件 SHA-256；加密/远端用 `store.stat` 返回的明文 `sha256` 或 `etag`）确认内容一致才跳过，内容不符则重写；`--force` 无条件重写；旧备份无索引时退化为大小相同跳过；
-  - 对象备份目录为空时会明确输出提示并视为无需恢复（若索引记录了对象则报错）。
-- 恢复后校验目标对象存储：通过 `list_keys()` 列举当前对象，要求对象数量与 manifest 完全一致、每个备份对象的 key 存在且大小正确、总字节一致；不一致则尝试回滚数据库并退出非 `0`（目标存储中多余的孤儿对象也会导致数量校验失败，请先清理或确认后再恢复）。
+- **本地对象恢复（先在暂存目录验证再原子切换）**：
+  - 在 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`）同级创建 `.objects.restore.XXXXXX` 暂存目录（权限 `700`），先复制当前对象目录（`cp -al` 硬链接，失败回退 `cp -a`）以保留跳过逻辑；现有 `var/objects` 不被修改。
+  - 调用 `scripts/restore_objects.py <backup>/objects` 并以 `HISPLATFORM_LOCAL_OBJECTS_DIR=<暂存目录>` 指向暂存目录恢复对象（未加密直接复制；启用默认加密时按当前密钥重新加密写入；按索引 SHA-256/大小跳过或重写；`--force` 透传）。
+  - 对暂存目录按 manifest 对象数量/大小/总字节校验；校验通过后才与 `var/objects` 原子切换（旧目录先移到 `<pre>/objects-live-before-swap`，切换成功后删除；失败则还原旧目录）。
+  - 恢复/校验/切换任一步失败：清理暂存目录、现有对象保持不变（或还原旧对象目录），并回滚数据库。
+- **MinIO 对象恢复**：
+  - 调用 `scripts/restore_objects.py <backup>/objects` 直接写入当前 bucket（`--force` 透传；启用加密时重新加密；按明文 SHA-256/etag 校验跳过或重写）。
+  - 恢复后校验对象数量/大小/总字节；失败时尝试用 `<pre>/objects` 快照执行 `restore_objects.py ... --force` 尽力回滚对象，**并回滚数据库**。MinIO 回滚是 best-effort：恢复期间新写入且原快照中不存在的对象可能残留为孤儿对象，需要按巡检结果清理或人工确认；旧数据库与原有对象的一致性优先恢复。
 - 打印恢复前快照路径与“重启平台”提示。
 
 ### 3.3 手动回滚
@@ -190,7 +193,7 @@ bash scripts/start.sh
 python scripts/check_consistency.py
 ```
 
-注意：本地 `pre-restore` 快照是 `var/objects` 的原始文件副本（默认加密时为密文），回滚需原样复制回 `var/objects` 并保持同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key`；若未启用加密，原样复制同样是正确做法。MinIO 后端的 `<pre>/objects` 是 `backup_objects.py` 生成的解密明文副本，可用 `restore_objects.py "$PRE/objects" --force` 恢复（启用加密时按当前密钥重新加密）。
+注意：本地 `pre-restore` 快照是 `var/objects` 的原始文件副本（默认加密时为密文），回滚需原样复制回 `var/objects` 并保持同一 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key`；若未启用加密，原样复制同样是正确做法。MinIO 后端的 `<pre>/objects` 是 `backup_objects.py` 生成的解密明文副本，可用 `restore_objects.py "$PRE/objects" --force` 恢复（启用加密时按当前密钥重新加密）；脚本自动回滚 MinIO 失败或手工回滚后，可能残留恢复期间新写入的孤儿对象，可用 `python scripts/check_consistency.py --json` 检查并人工确认处理。
 
 ### 3.4 重启平台
 
@@ -203,12 +206,12 @@ bash scripts/start.sh
 # sudo systemctl start hisplatform-worker.service
 ```
 
-恢复后建议执行一次一致性巡检（见下一节）。systemd 部署时还要确认 `/api/health` 正常并查看 `journalctl -u hisplatform.service`（以及使用 Worker 时的 `journalctl -u hisplatform-worker.service`）。启动 API 时 `init_db()` 会自动执行到当前迁移 head `0005`（47 张 ORM 业务表；SQLite 含 `alembic_version` 共 48 张表）。建议同时检查两类密钥：`HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 是否与备份前一致，以及备份目录外是否保存了它们的离线副本；恢复后抽查一个文件/对象的 `/api/files/{id}` 下载确认可读取解密。
+恢复后建议执行一次一致性巡检（见下一节）。systemd 部署时还要确认 `/api/health` 与 `/api/health/ready`（或 `/readyz`）正常并查看 `journalctl -u hisplatform.service`（以及使用 Worker 时的 `journalctl -u hisplatform-worker.service`）。启动 API 时 `init_db()` 会自动执行到当前迁移 head `0005`（47 张 ORM 业务表；SQLite 含 `alembic_version` 共 48 张表）。建议同时检查两类密钥：`HISPLATFORM_AGENT_SECRET_KEY`/`var/agent-llm.key` 与 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 是否与备份前一致，以及备份目录外是否保存了它们的离线副本；恢复后抽查一个文件/对象的 `/api/files/{id}` 下载确认可读取解密。
 
 ## 4. 本地对象存储与 MinIO 说明
 
-- **`HISPLATFORM_STORAGE_BACKEND=local`**：对象位于 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`）。未启用对象存储加密时，备份直接读取该目录下的明文文件，恢复时直接写回；默认 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true` 时，底层文件是 `HISENC1` 密文，备份/恢复/文件接口通过 `EncryptedObjectStore` 透明解密/重新加密（`backup_objects.py` 下载解密明文，`restore_objects.py` 用当前密钥重新加密写入；巡检通过同一存储包装做存在性/列举检查，不读取对象内容）。恢复脚本对 `var/objects` 的恢复前快照使用硬链接，因此要求 `var/backups`（或 `HISPLATFORM_PRE_RESTORE_DIR`）与 `var/objects` 位于同一文件系统；恢复时使用临时文件 + 原子替换，不会原地修改快照硬链接内容。注意本地 `pre-restore` 快照是原始文件（默认加密时为密文），手工回滚应原样复制回 `var/objects`，不要用 `restore_objects.py` 二次加密。
-- **`HISPLATFORM_STORAGE_BACKEND=minio`**：对象位于 MinIO bucket（默认 `hsi-platform`，由 `.env` 配置）。备份前请确保 MinIO 正在运行；脚本按 bucket 内实际对象键下载（启用加密时为解密后的明文），恢复时按相同键上传（启用加密时由 `EncryptedObjectStore` 加密）。MinIO 不可用且平台回退 `local-fallback`（或 `health().ready == false`）时，备份/恢复脚本会中止。
+- **`HISPLATFORM_STORAGE_BACKEND=local`**：对象位于 `HISPLATFORM_LOCAL_OBJECTS_DIR`（默认 `var/objects`）。未启用对象存储加密时，备份直接读取该目录下的明文文件，恢复时写入暂存目录并校验后原子切换；默认 `HISPLATFORM_STORAGE_ENCRYPTION_ENABLED=true` 时，底层文件是 `HISENC1` 密文，备份/恢复/文件接口通过 `EncryptedObjectStore` 透明解密/重新加密（`backup_objects.py` 下载解密明文，`restore_objects.py` 用当前密钥重新加密写入；巡检通过同一存储包装做存在性/列举检查，不读取对象内容）。恢复前的 `pre-restore` 对象快照和恢复暂存目录默认与 `var/objects` 同属 `var/`，使用硬链接时要求 `HISPLATFORM_PRE_RESTORE_DIR` 与 `var/objects` 位于同一文件系统；硬链接失败会自动回退完整复制。注意本地 `pre-restore` 快照是原始文件（默认加密时为密文），手工回滚应原样复制回 `var/objects`，不要用 `restore_objects.py` 二次加密。
+- **`HISPLATFORM_STORAGE_BACKEND=minio`**：对象位于 MinIO bucket（默认 `hsi-platform`，由 `.env` 配置）。备份前请确保 MinIO 正在运行；脚本按 bucket 内实际对象键下载（启用加密时为解密后的明文），恢复时按相同键上传（启用加密时由 `EncryptedObjectStore` 加密）。MinIO 不可用且平台回退 `local-fallback`（或 `health().ready == false`）时，备份/恢复脚本会中止。恢复前 MinIO 对象快照失败会中止恢复；恢复失败时用快照尽力回滚 MinIO 对象并回滚数据库，可能残留少量期间新写入的孤儿对象（见 3.2/3.3）。
 - 恢复不会修改 `.env` 或 MinIO 连接配置；如果备份来自另一套存储后端（例如备份时是本地存储，恢复目标是 MinIO），对象会按当前配置上传到当前后端（并按当前加密配置加密），manifest 中的后端字段仅作记录。
 - 恢复数据库不会恢复加密密钥：请确保恢复环境中的 `HISPLATFORM_AGENT_SECRET_KEY` 与备份前一致，或已把备份前的 `var/agent-llm.key` 恢复到 `var/`（权限 `600`，属主为服务用户）；否则个人 API Key/MFA 密文无法解密（个人 API 提示重新保存 Key，MFA 可用恢复码/管理员重置）。对象存储加密密钥 `HISPLATFORM_STORAGE_ENCRYPTION_KEY`/`var/storage-encryption.key` 同样需保持一致才能读取已有 `HISENC1` 密文；如果密钥不匹配/丢失，读取已有加密对象会抛 `StorageDecryptError`，历史明文对象仍可读取。`restore.sh` 只恢复 `hsi.db` 与对象存储，不会修改/覆盖 key 文件。
 - 备份归档中的对象是明文（因为读取经过 `EncryptedObjectStore` 解密），请自行保护备份存储；不要把备份放到公开目录或未加密的可疑共享盘。
@@ -266,7 +269,7 @@ python scripts/check_consistency.py --fix
 
 - 使用 `deploy/install-systemd.sh` 部署时，会安装 `/etc/logrotate.d/hisplatform`（模板 `deploy/logrotate/hisplatform.in`），轮转 `<仓库根>/var/logs/*.log`（包括独立 Worker 的 `worker.log`）：`size 20M`、`rotate 14`、`compress`、`delaycompress`、`copytruncate`、`missingok`、`notifempty`，并带 `su @USER@ @GROUP@`。
 - `copytruncate` 复制并截断原日志文件，不会新建文件（没有 `create` 指令），轮转副本沿用原文件权限；如需更严格权限，请先收紧 `var/logs/*.log` 权限或调整服务 umask。
-- 模板中的 `su <user> <group>` 用于以 root 身份运行的 logrotate 切换到应用用户读取/轮转日志；如果你的 wrapper 不支持 `su`，删除该行并保持由 root 运行 logrotate。
+- 模板中的 `su <user> <group>` 用于以 root 身份运行的 logrotate 切换到应用用户读取/轮转日志；如果你的 wrapper 不支持 `su`，删除该行并保持由 root 运行 logrotate。systemd API/Worker/备份 unit 已设置 `UMask=0077`，安装脚本会把 `.env`、`var/` 状态目录、日志、备份、数据库与密钥文件权限收紧为 `600`/`700`，`copytruncate` 轮转副本沿用收紧后的模式。
 - 发行版一般由 `logrotate.timer` 或 cron 每日执行 `/etc/logrotate.d/*`；手动检查配置（调试模式不修改文件）可运行：
 
 ```bash
